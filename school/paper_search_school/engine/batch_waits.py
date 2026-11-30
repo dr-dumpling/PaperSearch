@@ -126,6 +126,7 @@ class UserWaitMixin:
         automatic: dict[str, Any] = {}
         interaction = ExitStack()
         manual = False
+        turn = False  # this window's turn to ask for the user (并行下载), once its wait needs the user
         state = ""
         reporter = None
         attention_key = f"pdf-step:{id(self)}:{result.doi}"
@@ -222,6 +223,13 @@ class UserWaitMixin:
                         page.wait_for_timeout(min(1000, max(0, (deadline - time.time()) * 1000)))
                         continue
                 activity.automatic_for(0)
+                if state in ("verification", "login") and not turn:
+                    # Another window asking for the user first: this one waits for its turn, its time after it.
+                    with watchdog.pause_operation():
+                        waited = self._take_user_turn(tab, result)
+                    if waited is not None:
+                        turn = True
+                        deadline += waited
                 if state == "verification":
                     self._verification_attention(result, deadline)
                 result._attention_page = tab
@@ -277,6 +285,8 @@ class UserWaitMixin:
             if activity_owned:
                 activity.close()
             interaction.close()
+            if turn:
+                self._give_user_turn()
             if shown and reporter is not None:
                 try:
                     reporter.clear_attention(attention_key)
@@ -365,7 +375,9 @@ class UserWaitMixin:
         # "your IP address has been blocked automatically".
         if "ip address" in text and "block" in text:
             return True
-        return False
+        # The site's words for a blocked or throttled address in the page's visible text, which may
+        # come after a long header (Optica's, 2026-11-26: 41 KB into its 200 answer to the PDF address).
+        return self._ip_blocked_text(self._visible_text_excerpt(body_or_text, 20_000))
 
     @property
     def _user_away(self) -> bool:
@@ -403,10 +415,14 @@ class UserWaitMixin:
         return min(bounds)
 
     def _wait_ran_out(self, result: DownloadResult) -> None:
-        """A wait on the user ended unanswered: the article reports a timeout."""
+        """A wait on the user ended unanswered: the article reports a timeout (and a window waiting for its turn
+        to ask for the user knows the user seems away)."""
         if not getattr(result, "_user_wait_expired", False):
             result._user_wait_expired = True
             self._event(result, "user_wait_expired", "short wait" if self._user_away else "")
+            from ..browser import user_turn
+
+            user_turn.note_expired()
 
     def _automatic_challenge_step(self, page: Any, result: DownloadResult,
                                   attempt: dict[str, Any], deadline: float) -> bool:
@@ -746,6 +762,7 @@ class UserWaitMixin:
         started, phase_before = time.time(), ""
         verification_wait = None
         verification_deadline = None
+        turn = False  # this window's turn to ask for the user (并行下载)
         try:
             waited = False
             state_before = result.state
@@ -783,6 +800,22 @@ class UserWaitMixin:
                     if not auto_pending:
                         activity.automatic_for(0)
                     activity.check()
+                    if not auto_pending and not manual and not automatic.get("school_reloaded") and self._is_idp_host(
+                            (urlparse(str(getattr(page, "url", "") or "")).hostname or "").lower()):
+                        # The school's own page, its check (Cloudflare's) not passed by the program's steps: loaded
+                        # once more and its steps tried again before the user is asked (user, 2026-11-28).
+                        if automatic.get("service_cleanup") is not None:
+                            automatic["service_cleanup"].close()
+                        automatic.clear()
+                        automatic["school_reloaded"] = True
+                        self._event(result, "challenge_observation", "school page reloaded once for its check")
+                        try:
+                            page.reload(wait_until="domcontentloaded", timeout=15_000)
+                        except (watchdog.BrowserUnresponsive, watchdog.CallAbandoned):
+                            raise
+                        except Exception as exc:  # noqa: BLE001 - a reload that fails leaves the wait as it was
+                            self._event(result, "challenge_observation", f"reload failed: {type(exc).__name__}")
+                        continue
                     if not auto_pending and not manual and hand_over_only:
                         # Not passed by the program's own steps (the captcha service's
                         # included): no wait on the user in the PDF step (ba77bb4e; the
@@ -793,6 +826,11 @@ class UserWaitMixin:
                         result._attention_page = page
                         interaction.enter_context(watchdog.pause_operation())
                         manual = True
+                        # Another window asking for the user first: this one waits for its turn, its time after it.
+                        turn_waited = self._take_user_turn(page, result)
+                        if turn_waited is not None:
+                            turn = True
+                            deadline += turn_waited
                         from .login_wait import LoginWait
                         verification_deadline = deadline
                         verification_wait = result._verification_wait = LoginWait(
@@ -847,6 +885,8 @@ class UserWaitMixin:
                     result._user_wait_deadline += excluded
                 result._verification_wait = None
             interaction.close()
+            if turn:
+                self._give_user_turn()
             if waited:
                 self._phase(result, phase_before or "open")
                 self._note_wait(result, "verification", started, "passed" if result.state != "challenge_or_viewer_timeout"

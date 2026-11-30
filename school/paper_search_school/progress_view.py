@@ -443,6 +443,140 @@ def _switch_note(state: dict[str, Any], now: float) -> str:
     return f"换{raw['school']}再试"
 
 
+#: A file arriving is shown once it has taken this long (a small one comes and goes unshown), and said to have
+#: stopped once no byte has come for this long (user, 2026-11-26).
+TRANSFER_SHOWN_SEC = 3
+TRANSFER_STALLED_SEC = 20
+
+
+def _megabytes(count: float) -> str:
+    value = count / (1024 * 1024)
+    return f"{value:.0f}" if value >= 100 else f"{value:.1f}"
+
+
+def transfer_view(raw: Any, now: float) -> dict[str, Any] | None:
+    """The card's row for a file arriving (progress_reporter.Transfer), or None while there is none or it is
+    new: what it is (PDF, or which supplementary file of how many), its share of its size (None when the site
+    gave none), what has come in MB, and whether it has stopped (nothing for TRANSFER_STALLED_SEC; ``said``
+    says so on hover). Numbers only on the card, the same in every language (user, 2026-11-26)."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        started, at = float(raw["started"]), float(raw["at"])
+        done, size = max(0, int(raw.get("done") or 0)), max(0, int(raw.get("size") or 0))
+    except (KeyError, TypeError, ValueError):
+        return None
+    if now - started < TRANSFER_SHOWN_SEC:
+        return None
+    known = 0 < size and done <= size  # a compressed answer may bring more than its stated size
+    quiet = max(0.0, now - at)
+    kind = "supplement" if raw.get("kind") == "supplement" else "pdf"
+    index, count = _count(raw.get("index")), _count(raw.get("count"))
+    stalled = quiet >= TRANSFER_STALLED_SEC
+    return {"kind": kind, "label": "PDF" if kind == "pdf" else (f"{index}/{count}" if index and count else ""),
+            "share": round(100 * done / size, 1) if known else None,
+            "amount": f"{_megabytes(done)} / {_megabytes(size)} MB" if known else f"{_megabytes(done)} MB",
+            "stalled": stalled, "said": f"{int(quiet)} 秒没有新数据" if stalled else "",
+            "name": str(raw.get("name") or "")[:120]}
+
+
+def _step(state: dict[str, Any]) -> tuple[dict[str, Any] | None, tuple[str, ...]]:
+    """A running paper's step on the card (None: none to show) and the steps it is among, from its part and stage."""
+    part_key = str(state.get("part") or "")
+    stage = str(state.get("stage") or "")
+    if part_key == "markdown":
+        # Its steps as a PDF's are shown, up to the page's read (it had none, 2026-11-16).
+        if state.get("page_reading"):
+            return {"index": 2, "label": "读全文网页"}, MARKDOWN_STEPS
+        if stage == "access_ready":
+            return {"index": 2, "label": "全文网页已读取"}, MARKDOWN_STEPS
+        if stage in STAGE_STEP and STAGE_STEP[stage][0] <= 1:
+            index, label = STAGE_STEP[stage]
+            return {"index": index, "label": label}, MARKDOWN_STEPS
+        return None, MARKDOWN_STEPS
+    if part_key == "supplements":
+        found = state.get("supplements_total")
+        label = (f"补充材料 {_count(state.get('supplements_saved'))}/{found}"
+                 if isinstance(found, int) else "查找补充材料")
+        return {"index": 4, "label": label}, STEPS
+    if part_key == "main" and stage in STAGE_STEP:
+        index, label = STAGE_STEP[stage]
+        return {"index": index, "label": label}, STEPS
+    return None, STEPS
+
+
+def _prompt(item: dict[str, Any], now: float, more: int) -> dict[str, Any]:
+    """What a reminder asks of the user, short (the capsule's words), with its countdown; ``more``: the others."""
+    message = str(item.get("message") or "请查看浏览器，可能需要手动操作")
+    # The surrounding SSO/verification stage is not evidence of the action
+    # being requested. In particular, an idle page is not a school login.
+    short = ("页面暂时无进展" if "无进展" in message or "没有进展" in message else
+             "请选择学校" if "选择学校" in message else
+             "请登录学校" if "登录" in message else
+             "请完成验证" if "验证" in message else "需要你处理")
+    if message.startswith("学校登录页只能用") and "扫码登录" in message:
+        app = message.split("只能用", 1)[1].split("扫码登录", 1)[0]
+        short = {"微信": "请用微信扫码", "企业微信": "请用企业微信扫码", "钉钉": "请用钉钉扫码"}.get(app, "请在浏览器扫码登录")
+    elif message == "学校登录页只能用短信验证码登录，请在浏览器窗口完成。":
+        short = "请用短信验证码登录"
+    elif message == "学校登录页需要扫码或短信验证，请在浏览器窗口完成。":
+        short = "请完成扫码或短信验证"
+    deadline = item.get("deadline")
+    remaining = (max(0, int(deadline - now))
+                 if isinstance(deadline, (int, float)) and not isinstance(deadline, bool) else None)
+    ways = [str(way) for way in item.get("ways") or [] if str(way)]
+    if ways:
+        short = "选择登录方式"  # picked in the window itself (user, 2026-11-29)
+    prompt = {"message": message, "short": short, "more": more,
+              "remaining": fmt_clock(remaining) if remaining is not None else "",
+              "login": short in ("请登录学校", "选择登录方式") or message.startswith("学校登录页")}
+    if ways:
+        prompt.update(ways=ways, school=str(item.get("school") or ""))
+    return prompt
+
+
+def _notice(state: dict[str, Any], now: float) -> str:
+    """The download's answer to a click on this paper, for NOTICE_SECONDS."""
+    raw = state.get("notice")
+    if isinstance(raw, dict) and str(raw.get("current") or "") == str(state.get("current") or ""):
+        try:
+            if now - float(raw.get("at") or 0) < NOTICE_SECONDS:
+                return str(raw.get("text") or "")
+        except (TypeError, ValueError):
+            pass
+    return ""
+
+
+def _papers(state: dict[str, Any], attention: list[dict[str, Any]], now: float) -> list[dict[str, Any]]:
+    """并行下载 (user, 2026-11-29): the papers downloading at once, a row each on the card from two on (one alone is
+    the card's own paper): its journal and title, its step, the file arriving or its line, the download's answer to a
+    click, and what it asks of the user (``ask``). The one asking first, the others in their windows' order, so that a
+    row stays where it is while its paper runs."""
+    raw = state.get("papers")
+    if not isinstance(raw, dict) or len(raw) < 2:
+        return []
+    rows = []
+    for window, paper in sorted(raw.items(), key=lambda item: int(item[0]) if str(item[0]).isdigit() else 0):
+        if not isinstance(paper, dict):
+            continue
+        current = str(paper.get("current") or "")
+        asking = [item for item in attention if current and str(item.get("current") or "").lower() == current.lower()]
+        step, steps = (None, STEPS) if asking else _step(paper)
+        journal, publisher = str(paper.get("journal") or ""), str(paper.get("publisher") or "")
+        transfer = None if asking else transfer_view(paper.get("transfer"), now)
+        rows.append({
+            "window": str(window), "current": current, "title": str(paper.get("title") or ""),
+            "journal": journal or publisher.removeprefix("site:") or current,
+            "step": step, "steps": list(steps), "transfer": transfer,
+            # Neither a step nor a file: what it is doing ("没权限，换××"), without the part the card's line names.
+            "line": "" if asking or step or transfer else str(paper.get("phase") or "")
+                    or STAGE_TEXT.get(str(paper.get("stage") or ""), ""),
+            "notice": _notice(paper, now),
+            "ask": _prompt(asking[-1], now, len(asking) - 1) if asking else None,
+        })
+    return sorted(rows, key=lambda row: row["ask"] is None)
+
+
 def view(state: dict[str, Any] | None, now: float) -> dict[str, Any]:
     """Everything the capsule shows for one snapshot of the progress file.
 
@@ -489,7 +623,9 @@ def view(state: dict[str, Any] | None, now: float) -> dict[str, Any]:
         mode, tone, headline = "done", "ok", "下载完成"
 
     part_key = str(state.get("part") or "")
-    if running and not awaiting and part_key in PARTS:
+    papers = _papers(state, attention, now) if running and not awaiting else []
+    # Papers listed: what the batch fetches, not the part one of them is at.
+    if running and not awaiting and part_key in PARTS and not papers:
         part = CONTENT_LABELS[part_key]
     else:
         part = content_label(str(state.get("content") or "main"), bool(state.get("markdown")))
@@ -505,58 +641,14 @@ def view(state: dict[str, Any] | None, now: float) -> dict[str, Any]:
     if held_wait:
         publisher = journal = current = title = ""  # the last paper is over
 
-    step = None
-    steps = STEPS
-    if running and not attention and not awaiting:
-        if part_key == "markdown":
-            # Its steps as a PDF's are shown, up to the page's read (it had none, 2026-11-16).
-            steps = MARKDOWN_STEPS
-            stage = str(state.get("stage") or "")
-            if state.get("page_reading"):
-                step = {"index": 2, "label": "读全文网页"}
-            elif stage == "access_ready":
-                step = {"index": 2, "label": "全文网页已读取"}
-            elif stage in STAGE_STEP and STAGE_STEP[stage][0] <= 1:
-                index, label = STAGE_STEP[stage]
-                step = {"index": index, "label": label}
-        elif part_key == "supplements":
-            found = state.get("supplements_total")
-            label = (f"补充材料 {_count(state.get('supplements_saved'))}/{found}"
-                     if isinstance(found, int) else "查找补充材料")
-            step = {"index": 4, "label": label}
-        elif part_key == "main" and str(state.get("stage") or "") in STAGE_STEP:
-            index, label = STAGE_STEP[str(state.get("stage"))]
-            step = {"index": index, "label": label}
+    step, steps = _step(state) if running and not attention and not awaiting else (None, STEPS)
 
     started = _time(state.get("started_at"))
     ended = now if running else _time(state.get("finished_at"))
     elapsed = fmt_clock(ended - started) if started is not None and ended is not None else ""
 
-    prompt = None
-    if attention:
-        item = attention[-1]
-        message = str(item.get("message") or "请查看浏览器，可能需要手动操作")
-        # The surrounding SSO/verification stage is not evidence of the action
-        # being requested. In particular, an idle page is not a school login.
-        short = ("页面暂时无进展" if "无进展" in message or "没有进展" in message else
-                 "请选择学校" if "选择学校" in message else
-                 "请登录学校" if "登录" in message else
-                 "请完成验证" if "验证" in message else "需要你处理")
-        deadline = item.get("deadline")
-        remaining = (max(0, int(deadline - now))
-                     if isinstance(deadline, (int, float)) and not isinstance(deadline, bool) else None)
-        prompt = {"message": message, "short": short, "more": len(attention) - 1,
-                  "remaining": fmt_clock(remaining) if remaining is not None else "",
-                  "login": short == "请登录学校"}
-
-    notice = ""
-    raw = state.get("notice")
-    if isinstance(raw, dict) and str(raw.get("current") or "") == str(state.get("current") or ""):
-        try:
-            if now - float(raw.get("at") or 0) < NOTICE_SECONDS:
-                notice = str(raw.get("text") or "")
-        except (TypeError, ValueError):
-            pass
+    prompt = _prompt(attention[-1], now, len(attention) - 1) if attention else None
+    notice = _notice(state, now)
     # Held by the hourly limit the user set: the capsule and the card say so, and that
     # it is the user's setting, not the publisher's (2026-11-12).
     line = status_text(state, running) if running else ""
@@ -589,6 +681,8 @@ def view(state: dict[str, Any] | None, now: float) -> dict[str, Any]:
         "title": title, "current": current,
         "run_id": str(state.get("run_id") or ""),
         "step": step, "steps": list(steps), "line": line,
+        "transfer": transfer_view(state.get("transfer"), now) if running and not attention and not awaiting and not hold else None,
+        "papers": papers,
         "elapsed": elapsed, "attention": prompt, "notice": notice, "hold": bool(hold),
         "completion_detail": str(state.get("phase") or "")
             if not running and state.get("stage") == "supplements_checked" else "",

@@ -58,6 +58,18 @@ describe('SecurityUtils', () => {
       const result = sanitizeDoi('10.1000/xyz123');
       expect(result.valid).toBe(true);
     });
+
+    // Older papers' SICI DOIs (Wiley's, 2026-11-29): their angle brackets are the DOI's own; none other passes.
+    it('should accept SICI DOIs and nothing else in angle brackets', () => {
+      for (const doi of ['10.1002/1529-0131(199804)41:4<687::AID-ART16>3.0.CO;2-2',
+        '10.1002/(SICI)1097-0258(19980430)17:8<857::AID-SIM777>3.0.CO;2-E', '10.1175/1520-0442(2001)014<0232:AOMOTE>2.0.CO;2']) {
+        expect(sanitizeDoi(doi)).toEqual({ valid: true, sanitized: doi });
+      }
+      for (const doi of ['10.1002/x<687::AID-ART16/onerror=alert(1)>', '10.1002/x<svg/onload=alert(1)>', '10.1002/x<687::AID>3<b>',
+        '10.1002/x<script>alert(1)</script>']) {
+        expect(sanitizeDoi(doi).valid).toBe(false);
+      }
+    });
   });
 
   describe('escapeQueryValue', () => {

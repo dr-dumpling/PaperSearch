@@ -4,7 +4,7 @@ description: |
   Literature work with the local paper-search command: search papers, verify DOI/PMID, full-text snippets, journal IF and quartiles, citations and references, download full texts and supplementary files.
   Also for "start setup" and Chinese requests (找文献、查期刊、下载论文、请开始配置).
 metadata:
-  version: "0.8.0"
+  version: "0.8.1"
 ---
 
 # Literature search and download (paper-search)

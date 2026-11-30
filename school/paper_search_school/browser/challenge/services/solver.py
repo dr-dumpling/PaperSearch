@@ -20,6 +20,11 @@ DEFAULT_MAX_PER_RUN = 20
 KEY_FILE = Path.home() / ".config" / "paper-search-cli" / "yescaptcha.key"
 SOFT_ID = 149362
 IMAGE_TASK = "ImageToTextTaskOcrBase"
+#: The image task that takes requirements (``math``: a sum's result answered; ``numeric``: 1 digits only, 2 no digits;
+#: ``maxLength``), asynchronous and 4 points against 2 (docs.yescaptcha.com/zh/tasks/image-to-text, 2026-11-26).
+#: Used for school sign-in codes whose page states them.
+OPTIONS_TASK = "ImageToTextTask"
+M1_TASK = "ImageToTextTaskM1"
 GRID_TASK = "AwsClassification"
 TASKS = {
     "image_code": IMAGE_TASK,
@@ -111,12 +116,27 @@ def get_balance(config: dict[str, Any] | None, *, post: Callable[..., Any] | Non
 
 def solve_image(image: bytes, config: dict[str, Any] | None, *,
                 post: Callable[..., Any] | None = None,
-                timeout: float | None = None, checkpoint: Any = None) -> str | None:
-    """Return recognized characters, or None on failure."""
+                timeout: float | None = None, checkpoint: Any = None,
+                math: bool = False, numeric: int = 0, max_length: int = 0, m1: bool = False) -> str | None:
+    """Return recognized characters, or None on failure. ``math``: the picture is a sum, its result returned;
+    ``numeric`` (1 digits only, 2 no digits) and ``max_length``: what the answer may be. Any of them asks
+    OPTIONS_TASK; none, the plain IMAGE_TASK as before. ``m1`` opts into M1 with case preserved,
+    including requirements."""
     if not image:
         return None
-    solution = _solve_task({"type": IMAGE_TASK, "body": base64.b64encode(image).decode("ascii")},
-                           config, timeout=timeout, post=post, checkpoint=checkpoint)
+    body = base64.b64encode(image).decode("ascii")
+    task: dict[str, Any] = {"type": IMAGE_TASK, "body": body}
+    if m1 or math or numeric or max_length:
+        task = {"type": M1_TASK if m1 else OPTIONS_TASK, "body": body}
+        if m1:
+            task["case"] = True
+        if math:
+            task["math"] = True
+        if numeric in (1, 2):
+            task["numeric"] = numeric
+        if max_length > 0:
+            task["maxLength"] = int(max_length)
+    solution = _solve_task(task, config, timeout=timeout, post=post, checkpoint=checkpoint)
     if not solution or not isinstance(solution.get("text"), str):
         return None
     return solution["text"].strip() or None

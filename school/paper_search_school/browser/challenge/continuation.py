@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .services import solver
+from . import pro
 
 
 class Expired(Exception):
@@ -41,7 +42,9 @@ def resume(page: Any, config: dict, *, kind: str, limits: Limits, observation: A
     IdP boundary before local actions and before every service continuation.
     """
     note = observation
-    if kind not in {"awswaf", "recaptcha", "hcaptcha", "image_code", "turnstile"}:
+    extension = pro.verification()
+    handler = extension.HANDLERS.get(kind) if extension is not None else None
+    if not callable(handler) and kind not in {"awswaf", "recaptcha", "hcaptcha", "image_code", "turnstile"}:
         note(f"service unsupported: {kind}; no handler")
         return False
     if not solver.configured(config):
@@ -49,6 +52,21 @@ def resume(page: Any, config: dict, *, kind: str, limits: Limits, observation: A
         return False
     try:
         limits.remaining()
+        if callable(handler):
+            try:
+                result = handler(page, config, kind=kind, limits=limits, observation=note)
+                if not isinstance(result, bool):
+                    raise TypeError('invalid Pro handler result')
+                return result
+            except Expired:
+                raise
+            except Exception as exc:
+                limits.remaining()  # Cancellation and expiry remain authoritative.
+                pro.log.warning("PaperSearch Pro verification handler failed (%s); using public handler",
+                                type(exc).__name__)
+        if kind not in {"awswaf", "recaptcha", "hcaptcha", "image_code", "turnstile"}:
+            note(f"service unsupported: {kind}; no public fallback")
+            return False
         if kind == "turnstile":
             from .handlers import turnstile
             return turnstile.solve(page, config, limits=limits, observation=note)

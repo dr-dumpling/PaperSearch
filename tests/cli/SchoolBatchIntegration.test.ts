@@ -89,9 +89,12 @@ describe("School backend serial batch through the CLI", () => {
     const downloads = calls.filter((call) => call.tool === "school_download").map((call) => call.arguments);
     // Item two's PDF not its own (原因不明): failed, no retry at the end with 失败后自动重试 off (the default, user 2026-11-24;
     // the retry itself: BatchOtherSchools.test.ts, DownloadBatch.test.ts).
+    // Each paper once, in the order the open-access lane missed them (it checks three at once since 2026-11-29).
+    expect(downloads.map((args) => args.identifier).sort()).toEqual(["10.1000/one", "10.1000/two"]);
+    const oneFirst = downloads[0].identifier === "10.1000/one";
     expect(downloads).toEqual([
-      expect.objectContaining({ identifier: "10.1000/one", batch_index: 1, batch_total: 2, batch_done: 0, batch_succeeded: 0 }),
-      expect.objectContaining({ identifier: "10.1000/two", batch_index: 2, batch_total: 2, batch_done: 1, batch_succeeded: 1 }),
+      expect.objectContaining({ batch_index: 1, batch_total: 2, batch_done: 0, batch_succeeded: 0 }),
+      expect.objectContaining({ batch_index: 2, batch_total: 2, batch_done: 1, batch_succeeded: oneFirst ? 1 : 0 }),
     ]);
     expect(downloads[0].batch_id).toBe(downloads[1].batch_id);
     // The stretch's end, then the whole batch for the finished window; this
@@ -103,7 +106,7 @@ describe("School backend serial batch through the CLI", () => {
     ]);
     expect(progress[1]).not.toHaveProperty("results");
     // Item two's open-access check may still run when item one's download starts.
-    expect(result.stderr).toMatch(/\[批量\] 机构下载( 2\/2|第 2 篇（开放来源还在查）)：10\.1000\/two/);
+    expect(result.stderr).toMatch(/\[批量\] 机构下载( 2\/2|第 2 篇（开放来源还在查）)：10\.1000\/(one|two)/);
   });
 
   it("keeps one backend through the CLI progress wrapper until the batch ends", () => {

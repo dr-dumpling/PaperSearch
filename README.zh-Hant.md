@@ -7,7 +7,7 @@
 <p align="center"><b>輕量、全自動的 AI 文獻全能工具</b><br>
 一句話讓AI完成文獻檢索、核對、下載全文和補充材料，後台自動完成。</p>
 
-<p align="center"><a href="README.md">简体中文</a> | 繁體中文 | <a href="README.en.md">English</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.fr.md">Français</a></p>
+<p align="center"><a href="README.md">English</a> | <a href="README.zh.md">简体中文</a> | 繁體中文 | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.fr.md">Français</a></p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/papersearch"><img src="https://badgen.net/npm/v/papersearch?style=flat" alt="npm"></a>
@@ -210,9 +210,6 @@ paper-search school status --format text   # 查看是否裝好
 | 檢索論文、核對 DOI 是否真實 | `CROSSREF_MAILTO` | 不用申請（[Crossref 說明](https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/)） |
 | 學校訂閱下載時自動辨識圖片驗證碼 | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)（[申請教程](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)） |
 
-YesCaptcha 填好後，可在設定裡按「測試」查看剩餘點數。它只收到驗證的題目圖片與題目（AWS WAF 九宮格、字元驗證碼、reCAPTCHA 和 hCaptcha 的圖片題），答案回到本機填寫或點選；學校登入頁不會傳送給辨識服務。
-
-嵌入式 Turnstile 支援本機驗證未完成後的服務接續，只傳送公開網站根網址和元件參數；整頁 Cloudflare 保留本機處理。
 
 #### 下載訂閱全文（非必須）
 

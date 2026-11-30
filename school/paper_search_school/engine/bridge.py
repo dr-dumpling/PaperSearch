@@ -394,13 +394,12 @@ def _try_builtin_institutional(
     from .. import rate_limit
     rate_key = publisher_name or (urlparse(resolved_url).hostname or "")
     limit = int(config.get("publisher_hourly_limit", rate_limit.DEFAULT_LIMIT) or 0)
-    wait = rate_limit.wait_seconds(rate_key, limit)
+    wait = rate_limit.take(rate_key, limit)
     if wait:
         log.info("   [Institutional] %s: %d articles this hour, a new hour in %d s", rate_key, limit, wait)
         return {"success": False, "identifier": doi, "doi": doi, "source": "institutional:rate_limit",
                 "error_type": "rate_limited", "reason": "publisher_hourly_limit", "action": "wait",
                 "retry_after_sec": wait, "publisher": rate_key, "limit": limit}
-    rate_limit.record(rate_key)
 
     def accept(result: dict[str, Any] | None, source: str) -> bool:
         if not result:

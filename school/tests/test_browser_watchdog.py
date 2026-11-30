@@ -33,6 +33,72 @@ class WatchdogTests(unittest.TestCase):
         dump.assert_called_once()  # every thread's stack, once
         self.assertIn("Page.title", dump.call_args.args[0])
 
+    def test_a_windows_call_past_its_time_ends_that_windows_paper_alone(self):
+        """Windows, 2026-11-30 (并行下载): one window's call past its time ended every window's browser calls, and the
+        watch stopped there; another window's stuck call then waited for the 20-minute item timeout. Each window's
+        call is cancelled and its paper ends; the process's browser and the watch go on."""
+        now = time.monotonic()
+        loop = MagicMock(); loop.is_closed.return_value = False
+        first, second, fine = object(), object(), object()
+        for thread in (901, 902):
+            watchdog._states[thread] = watchdog._ThreadState()
+            watchdog._states[thread].window = True
+            self.addCleanup(watchdog._states.pop, thread, None)
+        self.addCleanup(watchdog._window_cancelled.clear)
+        watchdog._inflight.update({1: (now - 300, "Page.screenshot", [], loop, first, None, 901),
+                                   2: (now - 5, "Page.title", [], loop, fine, None, 903)})
+        with patch("paper_search_school.log.dump_stacks") as dump:
+            self.assertFalse(watchdog.check(90))
+            watchdog._inflight[3] = (now - 200, "Page.goto", [], loop, second, None, 902)
+            self.assertFalse(watchdog.check(90))  # the watch goes on: the other window's stuck call too
+            self.assertFalse(watchdog.check(90))
+        self.assertIsNone(watchdog.fired)
+        self.assertEqual(watchdog._states[901].fired["call"], "Page.screenshot")
+        self.assertEqual(watchdog._states[902].fired["call"], "Page.goto")
+        self.assertEqual([c.args[1] for c in loop.call_soon_threadsafe.call_args_list], [first, second])  # each once
+        self.assertEqual(dump.call_count, 2)
+        # A paper not in a window: the process's, as before.
+        watchdog._inflight[4] = (now - 300, "Page.evaluate", [], loop, object(), None, 904)
+        with patch("paper_search_school.log.dump_stacks"):
+            self.assertTrue(watchdog.check(90))
+        self.assertEqual(watchdog.fired["call"], "Page.evaluate")
+
+    def test_a_window_whose_call_ran_past_its_time_raises_there_alone(self):
+        import threading
+
+        class Fake:
+            def _sync(self, coro):
+                coro.close()
+                return "done"
+
+        async def evaluate():
+            return None
+
+        seen = {}
+
+        def window(name, stuck):
+            watchdog.in_window(True)
+            if stuck:
+                watchdog._states[threading.get_ident()].fired = {"call": "Page.screenshot", "seconds": 91}
+            try:
+                seen[name] = Fake()._sync(evaluate())
+            except watchdog.BrowserUnresponsive as exc:
+                seen[name] = (type(exc).__name__, watchdog.failure_code())
+            seen[name + " next paper"] = watchdog.in_window(True)  # its last paper's call ran past its time
+
+        # Made before install_on, which stands a mock in for threading.Thread (the watch's).
+        threads = [threading.Thread(target=window, args=(name, name == "a")) for name in ("a", "b")]
+        self.install_on(Fake)
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(5)
+            self.addCleanup(watchdog._states.pop, thread.ident, None)
+        self.assertEqual(seen["a"], ("BrowserUnresponsive", "browser_unresponsive"))
+        self.assertEqual(seen["b"], "done")
+        self.assertEqual((seen["a next paper"], seen["b next paper"]), (True, False))
+        self.assertIsNone(watchdog.fired)
+
     def test_operation_deadline_cancels_a_call_shorter_than_the_global_limit(self):
         now = time.monotonic()
         loop = MagicMock(); loop.is_closed.return_value = False

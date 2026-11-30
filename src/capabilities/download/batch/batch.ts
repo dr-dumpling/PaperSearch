@@ -26,6 +26,7 @@ import { loadMarkdownPro, markdownBlocked } from "../content/markdown/pro.js";
 import { PaperList } from "./batchPapers.js";
 import { networkReachable, pastNetworkLoss, type NetworkWatch } from "./networkLoss.js";
 import { openBatchFolder, type BatchFolderRecord } from "./batchFolder.js";
+import { isParallel, publisherKey, WindowPlan, type ParallelSetting } from "./windowPlan.js";
 import type {
   DownloadContent,
   DownloadBatchPosition,
@@ -35,6 +36,8 @@ import type {
 
 /** From this many items the progress window opens at the start, in the open-access stretch. */
 export const OPEN_PROGRESS_MIN_ITEMS = 5;
+/** The open-access lane's papers checked at once (user, 2026-11-29: fixed, not a setting). */
+export const OPEN_AT_ONCE = 3;
 /** Every source that needs no browser: open access, publisher APIs, Sci-Hub when on (the guide's 开放下载). */
 const OPEN_CHANNEL = "开放下载";
 
@@ -255,6 +258,8 @@ export const KEEP_SESSION_EVERY_MS = 10 * 60_000;
  * 2026-11-19). Each ask reads the backend's settings and count only.
  */
 export const HOURLY_RECHECK_EVERY_MS = 10_000;
+/** How often a batch's first paper, starting the backend, has the batch ask it for 同时下载 (并行下载). */
+export const PARALLEL_ASK_EVERY_MS = 1_000;
 
 /**
  * Runs the item again after each wait the publisher's hourly limit asks for. During a
@@ -362,6 +367,58 @@ function withoutAccess(result: DownloadWithFallbackResult | undefined): boolean 
   return school?.status === "error" && classifyFailureCode(school.code) === "no_access";
 }
 
+/** 没权限 for a paper's Markdown: the school's own reasons for no page (no route, refused, not enabled), or a page showing no access. */
+function markdownWithoutAccess(result: DownloadWithFallbackResult | undefined): boolean {
+  return !!result?.markdown && result.markdown.status !== "ok" && markdownMissing(result.markdown).cls === "no_access";
+}
+
+/**
+ * 没权限 for a paper's supplementary files: none saved, the visit for them refused for the school (it fails for the page,
+ * not file by file; a list with some saved is kept as it is).
+ */
+function filesWithoutAccess(result: DownloadWithFallbackResult | undefined): boolean {
+  const files = result?.supplements ?? [];
+  return files.some((file) => classifyFailureCode(file.reason) === "no_access") && !files.some((file) => file.status === "saved");
+}
+
+/**
+ * A paper whose PDF stands (open access, Sci-Hub) still lacking its Markdown or supplementary files under 没权限: another
+ * saved school may have them, and the batch's end asks it for those alone, the PDF not downloaded again (user,
+ * 2026-11-29: five SAGE papers' PDFs from Sci-Hub, their Markdown 出版社没开通本校 with the default school, never tried
+ * with the two others saved). ``saved``: no PDF in the batch (the Markdown or the files alone), whatever its status.
+ */
+function partsWithoutAccess(result: DownloadWithFallbackResult | undefined, saved = result?.status === "ok"): boolean {
+  return !!result && saved && !stoppedByUser(result) && (markdownWithoutAccess(result) || filesWithoutAccess(result));
+}
+
+/** What ``partsAgain`` asks for, as the log says it. */
+function partsNamed(result: DownloadWithFallbackResult): string {
+  const files = filesWithoutAccess(result);
+  const markdown = markdownWithoutAccess(result);
+  return files && markdown ? "补充材料和 Markdown" : files ? "补充材料" : "Markdown";
+}
+
+/**
+ * A saved paper's supplementary files and Markdown that lacked access, asked for again with ``request``'s school, its PDF
+ * standing: the files' visit reads the page for the Markdown too when that is wanted again, as a paper's first visit
+ * does (``finishOpenItem``); else the Markdown's own visit (``visit``).
+ */
+async function partsAgain(
+  item: DownloadBatchItemResult,
+  request: DownloadWithFallbackOptions,
+  backend: SchoolBackend | undefined,
+  searchers: Searchers,
+  visit: FulltextPageVisit | undefined,
+  watch: NetworkWatch,
+): Promise<void> {
+  const markdown = markdownWithoutAccess(item);
+  if (filesWithoutAccess(item)) {
+    delete item.supplements;
+    await filesPastNetworkLoss(item, { ...request, fulltext: markdown && request.fulltext }, backend, searchers, watch);
+  }
+  if (markdown && !stoppedByUser(item)) await markdownPastNetworkLoss(item, request, searchers, visit, watch);
+}
+
 /**
  * 原因不明 (FailureClass unexplained) at the school's stage: tried once more at the batch's end, with the school it had,
  * before any other school (user, 2026-11-22: "原因不明的也最后再试一次"); not a paper the user stopped.
@@ -409,13 +466,19 @@ async function laterSchools(
   schools: SchoolTurn[],
   waiting: () => number[],
   announce: (school: SchoolTurn, count: number) => Promise<void>,
-  visit: (offset: number, school: SchoolTurn) => Promise<void>,
+  visit: (offset: number, school: SchoolTurn, lane?: SchoolBackend) => Promise<void>,
   stopped: () => boolean,
+  together?: (offsets: number[], each: (offset: number, lane?: SchoolBackend) => Promise<void>) => Promise<void>,
 ): Promise<void> {
   for (const school of schools) {
     const offsets = waiting();
     if (!offsets.length || stopped()) return;
     await announce(school, offsets.length);
+    // A batch whose papers ran at once: a school's papers in its windows (``together``).
+    if (together) {
+      await together(offsets, (offset, lane) => visit(offset, school, lane));
+      continue;
+    }
     for (const offset of offsets) {
       if (stopped()) return;
       await visit(offset, school);
@@ -707,38 +770,75 @@ async function downloadSerialBatch(
   /** Papers whose Markdown lacks figures, recorded after their second try at the end (figuresAtTheEnd). */
   const figuresLater: Array<{ offset: number; entry: RunItem; request: DownloadWithFallbackOptions; mainPath?: string }> = [];
   let stopped = false;
+  // 没权限时换下一所学校 (PaperSearch Pro): papers whose Markdown or files lacked access wait for the other saved schools,
+  // tried at the end for those alone, one school at a time (``laterSchools``; user, 2026-11-29: the Markdown's 没权限
+  // said so and none was tried).
+  let turns: Promise<SchoolTurn[]> | undefined;
+  const otherSchools = () => (turns ??= schoolsAfterDefault(backend, options));
+  const waiting = new Map<number, { entry: RunItem; request: DownloadWithFallbackOptions & { doi: string } }>();
+  const later = (): SchoolBatchLater => ({ noAccess: waiting.size, unexplained: 0, blocked: 0, login: 0,
+    papers: { noAccess: [...waiting.values()].map(({ request }) => request.doi ?? "").filter(Boolean), unexplained: [], blocked: [],
+      login: [] } });
+  /**
+   * A paper's files, its Markdown or both, with ``request``'s school. ``before``: what it had, at the batch's end with
+   * another school; only what lacked access is asked for again, the rest kept.
+   */
+  const fetchOnce = async (item: DownloadBatchItem, request: DownloadWithFallbackOptions & { doi: string }, entry: RunItem,
+    before?: DownloadWithFallbackResult): Promise<DownloadWithFallbackResult> => {
+    // 接着下 (resume.ts): a paper whose PDF a batch saved before gets its Markdown beside it, not the PDF again.
+    // Done again after a network loss, from what was there before it (``from`` copied each time).
+    const markdown = (from: DownloadWithFallbackResult) => pastNetworkLoss(() => {
+      const copy = { ...from, attempts: [...from.attempts] };
+      return item.mainPath
+        ? markdownBeside(copy, item.mainPath, recorded(request, ledger, entry), searchers, pageVisit(backend, request, log, pause))
+        : fulltextAlone(copy, recorded(request, ledger, entry), searchers, pageVisit(backend, request, log, pause));
+    }, watch);
+    if (content === "markdown") return markdown(before ?? { status: "error", attempts: [] });
+    const markdownAgain = !before || markdownWithoutAccess(before);
+    let result: DownloadWithFallbackResult = before ?? { status: "error", attempts: [] };
+    if (!before || filesWithoutAccess(before)) {
+      // The files' visit reads the page for the Markdown too, when that is asked for again.
+      const files = await pastNetworkLoss(() => downloadSupplementsOnly(
+        recorded({ ...request, ...(markdownAgain ? {} : { fulltext: false }) }, ledger, entry), backend, searchers, item.mainPath), watch);
+      result = before ? { ...files, attempts: [...before.attempts, ...files.attempts], ...(before.markdown ? { markdown: before.markdown } : {}) }
+        : files;
+    }
+    if (options.fulltext && markdownAgain && !stoppedByUser(result)) result = await markdown(result);
+    return result;
+  };
+  /** A paper finished: counted, shown, recorded (its figures once more at the end first). */
+  const finish = async (offset: number, entry: RunItem, request: DownloadWithFallbackOptions & { doi: string }, result: DownloadWithFallbackResult) => {
+    const item = options.items[offset];
+    const done = succeeded + failed;
+    // The window's end when the last paper is finished, not the last in the list (some wait for the end).
+    await reportBatchItem({ ...request, batch: { id: batchId, index: done + 1, total, done, succeeded, failed } }, result, backend);
+    if (result.status === "ok") succeeded += 1;
+    else failed += 1;
+    items[offset] = itemResult(result, offset + 1, request);
+    if (figuresMissing(result)) figuresLater.push({ offset, entry, request, ...(item.mainPath ? { mainPath: item.mainPath } : {}) });
+    else ledger?.item(entry, result);
+    papers.set(offset, batchPaper(request, items[offset], undefined, content, item.mainPath));
+  };
   for (const [offset, item] of options.items.entries()) {
-    const batch = { id: batchId, index: offset + 1, total, done: offset, succeeded, failed };
+    // Papers waiting for the end are not done yet: the counts are of those finished.
+    const batch = { id: batchId, index: offset + 1, total, done: succeeded + failed, succeeded, failed };
     const request = { ...itemOptions(item, options), batch, ...(away ? { shortUserWait: true } : {}) };
     const entry = runItem(offset + 1, request);
     log(`[批量] ${content === "markdown" ? "Markdown" : options.fulltext ? "补充材料和 Markdown" : "补充材料"} ${offset + 1}/${total}：${request.doi || request.paperId}`);
-    // 接着下 (resume.ts): a paper whose PDF a batch saved before gets its Markdown beside it, not the PDF again.
-    // Done again after a network loss, from what was there before it (``before`` copied each time).
-    const markdown = (before: DownloadWithFallbackResult) => pastNetworkLoss(() => {
-      const from = { ...before, attempts: [...before.attempts] };
-      return item.mainPath
-        ? markdownBeside(from, item.mainPath, recorded(request, ledger, entry), searchers, pageVisit(backend, request, log, pause))
-        : fulltextAlone(from, recorded(request, ledger, entry), searchers, pageVisit(backend, request, log, pause));
-    }, watch);
-    let result: DownloadWithFallbackResult;
-    if (content === "markdown") {
-      result = await markdown({ status: "error", attempts: [] });
-    } else {
-      result = await pastNetworkLoss(
-        () => downloadSupplementsOnly(recorded(request, ledger, entry), backend, searchers, item.mainPath), watch);
-      if (options.fulltext && !stoppedByUser(result)) result = await markdown(result);
-    }
+    const result = await fetchOnce(item, request, entry);
     if (!away && waitedOutOnUser(result)) {
       away = true;
       log(AWAY_NOTICE);
     }
-    await reportBatchItem(request, result, backend);
-    if (result.status === "ok") succeeded += 1;
-    else failed += 1;
-    items.push(itemResult(result, offset + 1, request));
-    if (figuresMissing(result)) figuresLater.push({ offset, entry, request, ...(item.mainPath ? { mainPath: item.mainPath } : {}) });
-    else ledger?.item(entry, result);
-    papers.set(offset, batchPaper(request, items[items.length - 1], undefined, content, item.mainPath));
+    if (partsWithoutAccess(result, true) && (await otherSchools()).length) {
+      // Not finished: it waits for the other schools at the end.
+      items[offset] = itemResult(result, offset + 1, request);
+      waiting.set(offset, { entry, request });
+      papers.set(offset, batchPaper(request, items[offset], "school", content, item.mainPath));
+      await papers.send();
+      continue;
+    }
+    await finish(offset, entry, request, result);
     if (stoppedByUser(result)) {
       stopped = true;
       for (const [rest, item] of options.items.entries()) {
@@ -747,7 +847,7 @@ async function downloadSerialBatch(
         const skipped = itemResult({ status: "error", attempts: [notReached()],
           ...(content === "supplements" ? { supplements: [{ status: "skipped" as const, label: "", reason: "batch_stopped" }] } : {}) },
           rest + 1, request);
-        items.push(skipped);
+        items[rest] = skipped;
         ledger?.item(runItem(rest + 1, request), skipped);
         papers.set(rest, batchPaper(request, skipped, undefined, content, item.mainPath));
       }
@@ -756,6 +856,32 @@ async function downloadSerialBatch(
     }
     await papers.send();
   }
+  // The papers whose Markdown or files lacked access go to the other saved schools, one school at a time.
+  if (waiting.size && !stopped) {
+    await laterSchools(await otherSchools(), () => [...waiting.keys()], async (school, count) => {
+      log(`[批量] 没权限的 ${count} 篇换${school.name}再试`);
+      ledger?.phase(`没权限的 ${count} 篇换${school.name}再试`);
+      await backend?.reportBatchProgress?.({ id: batchId, total, done: succeeded + failed, succeeded, failed, current: "",
+        finished: false, switchTo: school.name, laterOnly: true, later: later() }).catch(() => false);
+    }, async (offset, school) => {
+      const { entry } = waiting.get(offset)!;
+      const item = options.items[offset];
+      const batch = { id: batchId, index: offset + 1, total, done: succeeded + failed, succeeded, failed };
+      const request = { ...itemOptions(item, options), school: school.entityId, batch, ...(away ? { shortUserWait: true } : {}) };
+      log(`[批量] 换${school.name}补${partsNamed(items[offset])}：${request.doi || request.paperId}`);
+      const result = await fetchOnce(item, request, entry, items[offset]);
+      items[offset] = itemResult(result, offset + 1, request);
+      if (stoppedByUser(result)) stopped = true;
+      if (!stopped && partsWithoutAccess(result, true)) return;
+      const { request: asked } = waiting.get(offset)!;
+      waiting.delete(offset);
+      await finish(offset, entry, asked, result);
+      await papers.send();
+    }, () => stopped);
+  }
+  // Without access with every school (or the batch stopped first): as they were.
+  for (const [offset, { entry, request }] of waiting) await finish(offset, entry, request, items[offset]);
+  waiting.clear();
   // Markdown saved without some figures: those once more, unless the user stopped the batch (user, 2026-11-23).
   if (!stopped) {
     await figuresAtTheEnd(figuresLater.map(({ offset, entry, request }) =>
@@ -801,6 +927,8 @@ async function downloadPerItem(
   let retryOn: Promise<boolean> | undefined;
   const retrying = () => (retryOn ??= retrySetting(backend));
   const waiting = new Map<number, RunItem>();
+  /** Of the waiting papers, those whose PDF stands, waiting for their Markdown or files alone (partsWithoutAccess). */
+  const partsOnly = new Set<number>();
   const schoolsTried = new Map<number, number>();
   /** Papers failed for a reason not known, waiting for their one more try at the end (user, 2026-11-22). */
   const unexplainedYet = new Map<number, RunItem>();
@@ -854,9 +982,11 @@ async function downloadPerItem(
         pageVisit(backend, { ...request, batch }, log, pause), watch);
     }
     items.push(finished);
-    if (withoutAccess(finished) && !stoppedByUser(finished) && (await otherSchools()).length) {
-      // Not finished: it waits for the other schools at the end.
+    const partsLacking = partsWithoutAccess(finished);
+    if ((withoutAccess(finished) && !stoppedByUser(finished) || partsLacking) && (await otherSchools()).length) {
+      // Not finished: it waits for the other schools at the end (its Markdown or files alone when its PDF stands).
       waiting.set(offset, entry);
+      if (partsLacking) partsOnly.add(offset);
       papers.set(offset, batchPaper(request, finished, "school", content));
       await papers.send();
       await reportLater();
@@ -919,6 +1049,18 @@ async function downloadPerItem(
     if (stoppedByUser(result)) stopped = true;
     return finished;
   };
+  /** A paper whose PDF stands, its Markdown or files without access, with another school: those alone. */
+  const partsAt = async (offset: number, entry: RunItem, school: SchoolTurn) => {
+    await reportLater();
+    const request = { ...itemOptions(options.items[offset], options), school: school.entityId };
+    const batch = { id: batchId, index: offset + 1, total, done: succeeded + failed, succeeded, failed };
+    const item = items[offset];
+    log(`[批量] 换${school.name}补${partsNamed(item)}：${request.doi || request.paperId}`);
+    await partsAgain(item, recorded({ ...request, batch, ...(away ? { shortUserWait: true } : {}) }, ledger, entry), backend,
+      searchers, pageVisit(backend, { ...request, batch, ...(away ? { shortUserWait: true } : {}) }, log, pause), watch);
+    if (stoppedByUser(item)) stopped = true;
+    return item;
+  };
   /** A paper finished at the end: counted, recorded, shown. */
   const finish = async (offset: number, entry: RunItem) => {
     const request = itemOptions(options.items[offset], options);
@@ -952,6 +1094,12 @@ async function downloadPerItem(
       await reportLater(school);
     }, async (offset, school) => {
       const entry = waiting.get(offset)!;
+      if (partsOnly.has(offset)) {
+        if (!stopped && partsWithoutAccess(await partsAt(offset, entry, school))) return;
+        waiting.delete(offset);
+        await finish(offset, entry);
+        return;
+      }
       const finished = await again(offset, entry, school);
       schoolsTried.set(offset, (schoolsTried.get(offset) ?? 1) + 1);
       if (!stopped && withoutAccess(finished)) {
@@ -1094,50 +1242,14 @@ async function downloadTwoPhase(
     return reports;
   } };
 
+  // The open-access lane checks OPEN_AT_ONCE papers at once (user, 2026-11-29), each site within its own limit
+  // (infrastructure/http/hostGate.ts); a paper it misses goes to the browser's lane as soon as it is known.
+  let nextOpen = 0;
   const openLane = async () => {
     try {
-      for (const [offset, request] of requests.entries()) {
-        if (stopped) break;
-        log(`[批量] 开放来源 ${offset + 1}/${total}：${id(offset)}`);
-        const tiers = createTiers(backend).filter((tier) => tier.stage !== "entitled_access" && tier.stage !== "preprint");
-        let result: DownloadWithFallbackResult;
-        try {
-          result = await pastNetworkLoss(() => downloadWithFallback(searchers, recorded(request, ledger, entries[offset]), tiers), watch);
-        } catch (error) {
-          result = laneError("open_access", error);
-          log(`[批量] 开放来源出错（${id(offset)}）：${result.attempts[0].message}；这一篇转机构下载`);
-        }
-        results[offset] = itemResult(result, offset + 1, request);
-        checked = offset + 1;
-        if (result.status === "ok") {
-          openFound += 1;
-          // Its Markdown from the open sources now; the browser's part, if any, in its queue.
-          const later = wantsFiles || wantsMarkdown &&
-            await fulltextForItem(results[offset]!, recorded(request, ledger, entries[offset]), searchers, "later") === "later";
-          // The window lists its PDF as saved now, as it did (its files' shortfall, if any, later).
-          settle(offset);
-          if (later) {
-            finishing.add(offset);
-            queue.push(offset);
-            notify();
-          } else {
-            openSettled += 1;
-            record(offset);
-          }
-        } else {
-          settle(offset, "school");
-          if (!missed.length) {
-            log(`[批量] 开放来源没有找到 ${id(offset)}，机构下载同时开始`);
-            ledger?.phase("机构下载开始，开放来源同时进行");
-          }
-          missed.push(offset);
-          queue.push(offset);
-          notify();
-        }
-        await reportProgress(id(offset));
-        takeRequests();
-        await sendPapers();
-      }
+      await Promise.all(Array.from({ length: Math.min(OPEN_AT_ONCE, total) }, async () => {
+        for (let offset = nextOpen++; offset < total && !stopped; offset = nextOpen++) await openItem(offset);
+      }));
     } finally {
       openRunning = false;
       notify();
@@ -1148,12 +1260,55 @@ async function downloadTwoPhase(
       ledger?.phase(`开放来源查完：${missed.length} 篇转机构下载`);
     }
   };
+  /** One paper's open-access check, and where it goes then. */
+  const openItem = async (offset: number) => {
+    const request = requests[offset];
+    log(`[批量] 开放来源 ${offset + 1}/${total}：${id(offset)}`);
+    const tiers = createTiers(backend).filter((tier) => tier.stage !== "entitled_access" && tier.stage !== "preprint");
+    let result: DownloadWithFallbackResult;
+    try {
+      result = await pastNetworkLoss(() => downloadWithFallback(searchers, recorded(request, ledger, entries[offset]), tiers), watch);
+    } catch (error) {
+      result = laneError("open_access", error);
+      log(`[批量] 开放来源出错（${id(offset)}）：${result.attempts[0].message}；这一篇转机构下载`);
+    }
+    results[offset] = itemResult(result, offset + 1, request);
+    checked += 1;
+    if (result.status === "ok") {
+      openFound += 1;
+      // Its Markdown from the open sources now; the browser's part, if any, in its queue.
+      const later = wantsFiles || wantsMarkdown &&
+        await fulltextForItem(results[offset]!, recorded(request, ledger, entries[offset]), searchers, "later") === "later";
+      // The window lists its PDF as saved now, as it did (its files' shortfall, if any, later).
+      settle(offset);
+      if (later) {
+        finishing.add(offset);
+        queue.push(offset);
+        notify();
+      } else {
+        openSettled += 1;
+        record(offset);
+      }
+    } else {
+      settle(offset, "school");
+      if (!missed.length) {
+        log(`[批量] 开放来源没有找到 ${id(offset)}，机构下载同时开始`);
+        ledger?.phase("机构下载开始，开放来源同时进行");
+      }
+      missed.push(offset);
+      queue.push(offset);
+      notify();
+    }
+    await reportProgress(id(offset));
+    takeRequests();
+    await sendPapers();
+  };
 
   /**
    * The browser's part of an open-access paper: its supplementary files (the visit also
    * saves the page when the Markdown is wanted), then its Markdown.
    */
-  const finishOpenItem = async (offset: number) => {
+  const finishOpenItem = async (offset: number, laneBackend: SchoolBackend | undefined = backend) => {
     finishing.delete(offset);
     const done = settledOk() + failed;
     const request = { ...requests[offset], batch: { id: batchId, index: done + 1, total, done, succeeded: settledOk(), failed },
@@ -1165,11 +1320,11 @@ async function downloadTwoPhase(
     let pageWait: unknown;
     let markdownFrom = item.attempts.length;
     try {
-      extra = await filesPastNetworkLoss(item, recorded(request, ledger, entries[offset]), backend, searchers, watch);
+      extra = await filesPastNetworkLoss(item, recorded(request, ledger, entries[offset]), laneBackend, searchers, watch);
       markdownFrom = item.attempts.length;
       if (wantsMarkdown && !stoppedByUser(item)) {
         await markdownPastNetworkLoss(item, recorded(request, ledger, entries[offset]), searchers,
-          pageVisit(backend, request, log, pause, (trace) => { pageWait = trace?.loginWaitPage; learnPublisher(offset, trace?.publisher); }), watch);
+          pageVisit(laneBackend, request, log, pause, (trace) => { pageWait = trace?.loginWaitPage; learnPublisher(offset, trace?.publisher); }), watch);
       }
     } catch (error) {
       log(`[批量] 补充材料或 Markdown 出错（${id(offset)}）：${error instanceof Error ? error.message : String(error)}`);
@@ -1197,6 +1352,13 @@ async function downloadTwoPhase(
         await sendPapers();
         return;
       }
+    }
+    // Its Markdown or files without access (partsWithoutAccess): not finished, it waits for the other schools at the end.
+    if (!stopped && partsWithoutAccess(item) && (await otherSchools()).length) {
+      partsYet.add(offset);
+      settle(offset, "school");
+      await sendPapers();
+      return;
     }
     openSettled += 1;
     if (extra) await reportBatchItem(request, extra, backend);
@@ -1434,6 +1596,11 @@ async function downloadTwoPhase(
   const retrying = () => (retryOn ??= retrySetting(backend));
   /** Papers without access with the schools tried so far, waiting for the next one. */
   const withoutAccessYet = new Set<number>();
+  /**
+   * Open-access papers whose PDF stands, their Markdown or files without access with the schools tried so far
+   * (partsWithoutAccess): waiting for the next one, for those alone.
+   */
+  const partsYet = new Set<number>();
   /** Papers failed for a reason not known, waiting for their one more try at the end. */
   const unexplainedYet = new Set<number>();
   /** Each waiting paper's schools tried, the default one counted. */
@@ -1446,9 +1613,10 @@ async function downloadTwoPhase(
     const until = [...blockedUntil].filter(([key]) => held.get(key)?.length).map(([, at]) => at);
     const dois = (offsets: Iterable<number>) => [...offsets].map((offset) => requests[offset].doi).filter(Boolean);
     const blocked = waiting(true), login = waiting(false);
-    return { noAccess: withoutAccessYet.size, unexplained: unexplainedYet.size, blocked: blocked.length, login: login.length,
-      ...(until.length ? { blockedAt: Math.min(...until) } : {}),
-      papers: { noAccess: dois(withoutAccessYet), unexplained: dois(unexplainedYet), blocked: dois(blocked), login: dois(login) } };
+    return { noAccess: withoutAccessYet.size + partsYet.size, unexplained: unexplainedYet.size, blocked: blocked.length,
+      login: login.length, ...(until.length ? { blockedAt: Math.min(...until) } : {}),
+      papers: { noAccess: dois([...withoutAccessYet, ...partsYet]), unexplained: dois(unexplainedYet), blocked: dois(blocked),
+        login: dois(login) } };
   };
   /** What the window was last told of them. */
   let laterSaid = JSON.stringify(later());
@@ -1470,7 +1638,161 @@ async function downloadTwoPhase(
   // 2026-11-21; kept with the switch at the end, user 2026-11-22). Asked until the backend has run a paper and can say.
   let groupJournals: boolean | undefined;
   let lastJournal = "";
-  const entitledLane = async () => {
+  /**
+   * One paper's school visit (``offset``, not an open-access paper's browser part: ``finishOpenItem``), its Markdown,
+   * and where it ends: saved, failed, held with its publisher, waiting for the end. ``lane``: a window of a batch whose
+   * papers run at once (并行下载): its backend names the window, and a paper its publisher's hour holds goes back
+   * (``lane.limited``) instead of waiting.
+   */
+  /** Papers of the school lane being downloaded now (several in a batch whose papers run at once). */
+  let inFlight = 0;
+  const runOne = async (offset: number, lane?: { backend: SchoolBackend | undefined;
+    limited: (offset: number, waitSec: number, publisher?: string) => void }, first?: SchoolBackend) => {
+    const laneBackend = lane ? lane.backend : first ?? backend;
+    const request = requests[offset];
+    // Papers waiting for the end (without access, 原因不明) counted too: the log goes 1/7, 2/7 … as the window does
+    // (Windows 2026-11-22: every line said 1/7 while the papers waited); those downloading beside it too (并行下载: four
+    // starting at once each said 2/21, user's Mac 2026-11-29).
+    const step = succeeded + failed + withoutAccessYet.size + unexplainedYet.size + inFlight;
+    log(openRunning
+      ? `[批量] 机构下载第 ${step} 篇（开放来源还在查）：${id(offset)}`
+      : `[批量] 机构下载 ${step}/${missed.length}：${id(offset)}`);
+    const done = settledOk() + failed;
+    // Its place among the papers gone through, those waiting for the end counted (the window's "k / N" goes on);
+    // the counts are of those finished.
+    const batch = { id: batchId, index: done + withoutAccessYet.size + partsYet.size + unexplainedYet.size + 1, total, done,
+      succeeded: settledOk(), failed };
+    let result: DownloadWithFallbackResult;
+    try {
+      // Reported to the window once it is known whether the paper waits for the end (``reportBatchItem`` below).
+      const visit = () =>
+        downloadWithFallback(
+          searchers,
+          watchingSchool(recorded({ ...request, batch, ...(away ? { shortUserWait: true } : {}) }, ledger, entries[offset]), offset),
+          createTiers(laneBackend).filter((tier) => tier.stage === "entitled_access" || mode !== "entitled_only" && tier.stage === "preprint"),
+        );
+      // A window of a batch whose papers run at once does not wait for its publisher's hour: the paper goes back and
+      // the window takes another publisher (windowPlan.ts); one after another, the batch waits for it here.
+      result = await pastNetworkLoss(() => lane ? visit() : pastHourlyLimit(visit, log, pause, backend), watch);
+    } catch (error) {
+      result = laneError("entitled_access", error);
+      log(`[批量] 机构下载出错（${id(offset)}）：${result.attempts[0].message}`);
+    }
+    const hourly = lane ? rateLimitWait(result) : undefined;
+    if (lane && hourly) {
+      lane.limited(offset, hourly.wait, hourly.publisher);
+      return;
+    }
+    if (result.status === "ok" && result.version === "preprint") preprints += 1;
+    if (!away && waitedOutOnUser(result)) {
+      away = true;
+      log(AWAY_NOTICE);
+    }
+    const open = results[offset]!;
+    results[offset] = itemResult(
+      {
+        ...result,
+        attempts: [...open.attempts, ...result.attempts],
+        ...(result.review ?? open.review ? { review: result.review ?? open.review } : {}),
+      },
+      offset + 1,
+      request,
+    );
+    const school = result.attempts.find((attempt) => attempt.stage === "entitled_access");
+    const holding = result.status !== "ok" && wentThrough(offset) && school?.code === LOGIN_LAPSED_CODE
+      && waitEnded.get(offset) === SCHOOL_SIGN_IN_PAGE && !stoppedByUser(result) && await canHold() && !heldAgain(offset);
+    // Its publisher's site blocked it: it waits with the publisher's other papers, once (BLOCKED_PAUSE_MS).
+    const blocked = !holding && siteBlocked(result);
+    const pausing = blocked && !triedAgain.has(publisherOf(offset)) && await retrying();
+    if (!blocked) blockedInRow.delete(publisherOf(offset));
+    // Its Markdown now, from the page this visit saved, or the open sources (only these
+    // while its school login is in doubt or its site blocks); a paused paper's when it is tried again.
+    if (wantsMarkdown && !stoppedByUser(result) && !pausing) {
+      await markdownPastNetworkLoss(results[offset]!, recorded({ ...request, batch }, ledger, entries[offset]), searchers,
+        holding || blocked ? undefined
+          : pageVisit(laneBackend, { ...request, batch, ...(away ? { shortUserWait: true } : {}) }, log, pause), watch);
+    }
+    if (result.status === "ok") {
+      succeeded += 1;
+      record(offset);
+      settle(offset);
+      if (school?.status === "ok") cameThrough(offset);
+      // Saved, its files refused as too many requests (BMJ Open's, 2026-11-23, the paper before gut.bmj.com's check):
+      // the publisher's other papers wait all the same.
+      const key = publisherOf(offset);
+      if (result.supplements?.some((file) => file.reason === "http_429") && !blockedUntil.has(key) && !triedAgain.has(key)) {
+        // Without 失败后自动重试: no pause; one of BLOCKED_IN_ROW in a row (blockedOnce).
+        if (await retrying()) pauseBlocked(key, `${id(offset)} 的附录：请求太多`);
+        else blockedOnce(offset);
+      }
+    } else if (holding) {
+      hold(offset);
+    } else if (pausing) {
+      pauseBlocked(publisherOf(offset), `${id(offset)}：人机验证没过或拦截页`, offset);
+    } else if (blocked) {
+      // Blocked again after its pause: this one fails 被网站拦截, its publisher's others are not tried. Without 失败后自动
+      // 重试: this one fails, its publisher's others go on until BLOCKED_IN_ROW in a row (blockedOnce).
+      if (triedAgain.has(publisherOf(offset))) giveUp(offset);
+      else blockedOnce(offset);
+      failed += 1;
+      record(offset);
+      settle(offset);
+    } else if (withoutAccess(result) && !stoppedByUser(result) && (await otherSchools()).length) {
+      withoutAccessYet.add(offset);
+      settle(offset, "school");
+    } else if (unexplainedFailure(result) && await retrying()) {
+      unexplainedYet.add(offset);
+      settle(offset, "school");
+    } else {
+      failed += 1;
+      record(offset);
+      settle(offset);
+    }
+    // The window's line, not for a paper that waits for the end or its publisher's pause (it would close the batch
+    // early when last).
+    if (!withoutAccessYet.has(offset) && !unexplainedYet.has(offset) && !pausing) {
+      await reportBatchItem({ ...request, batch: { ...batch, index: batch.done + 1 } }, result, backend);
+    }
+    if (stoppedByUser(result)) {
+      stopped = true;
+      return;
+    }
+    // More to come: the lanes line goes on (after the last item the window has its end).
+    if (openRunning || queue.length || lane) await reportProgress("");
+    if (held.size) await reportHeld();
+    takeRequests();
+    await sendPapers();
+  };
+
+  const runEntitled = async (...args: Parameters<typeof runOne>) => {
+    inFlight += 1;
+    try {
+      return await runOne(...args);
+    } finally {
+      inFlight -= 1;
+    }
+  };
+
+  /**
+   * The batch's backend for a paper in window ``window`` (并行下载): its downloads name the window, and whether the batch
+   * runs its papers at once (``parallel``: the first paper, before the batch knows, does not say).
+   */
+  const windowBackend = (window: number, parallel = true): SchoolBackend | undefined => backend && new Proxy(backend, {
+    get(target, name) {
+      if (name === "downloadLegalDoi") {
+        return (request: Parameters<SchoolBackend["downloadLegalDoi"]>[0]) =>
+          target.downloadLegalDoi({ ...request, window, ...(parallel ? { parallel: true } : {}) });
+      }
+      const value = Reflect.get(target, name, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+
+  /**
+   * ``first``: the lane's first paper goes through it (window 0, the batch not knowing yet whether it runs papers at
+   * once), ``taken`` told which paper that is.
+   */
+  const entitledLane = async (first?: SchoolBackend, taken?: (offset: number) => void) => {
     for (;;) {
       while (!queue.length && openRunning && !stopped) await new Promise<void>((resume) => { wake = resume; });
       if (groupJournals === undefined && backend?.schoolSwitch) {
@@ -1495,123 +1817,173 @@ async function downloadTwoPhase(
         continue;
       }
       await reportLater();
+      taken?.(offset);
       if (finishing.has(offset)) {
-        await finishOpenItem(offset);
+        await finishOpenItem(offset, first ?? backend);
         if (stopped) return;
+        if (first) return;
         if (held.size) await reportHeld();
         takeRequests();
         continue;
       }
-      const request = requests[offset];
-      // Papers waiting for the end (without access, 原因不明) counted too: the log goes 1/7, 2/7 … as the window does
-      // (Windows 2026-11-22: every line said 1/7 while the papers waited).
-      const step = succeeded + failed + withoutAccessYet.size + unexplainedYet.size + 1;
-      log(openRunning
-        ? `[批量] 机构下载第 ${step} 篇（开放来源还在查）：${id(offset)}`
-        : `[批量] 机构下载 ${step}/${missed.length}：${id(offset)}`);
-      const done = settledOk() + failed;
-      // Its place among the papers gone through, those waiting for the end counted (the window's "k / N" goes on);
-      // the counts are of those finished.
-      const batch = { id: batchId, index: done + withoutAccessYet.size + unexplainedYet.size + 1, total, done,
-        succeeded: settledOk(), failed };
-      let result: DownloadWithFallbackResult;
-      try {
-        // Reported to the window once it is known whether the paper waits for the end (``reportBatchItem`` below).
-        result = await pastNetworkLoss(() => pastHourlyLimit(
-          () =>
-            downloadWithFallback(
-              searchers,
-              watchingSchool(recorded({ ...request, batch, ...(away ? { shortUserWait: true } : {}) }, ledger, entries[offset]), offset),
-              createTiers(backend).filter((tier) => tier.stage === "entitled_access" || mode !== "entitled_only" && tier.stage === "preprint"),
-            ),
-          log,
-          pause,
-          backend,
-        ), watch);
-      } catch (error) {
-        result = laneError("entitled_access", error);
-        log(`[批量] 机构下载出错（${id(offset)}）：${result.attempts[0].message}`);
-      }
-      if (result.status === "ok" && result.version === "preprint") preprints += 1;
-      if (!away && waitedOutOnUser(result)) {
-        away = true;
-        log(AWAY_NOTICE);
-      }
-      const open = results[offset]!;
-      results[offset] = itemResult(
-        {
-          ...result,
-          attempts: [...open.attempts, ...result.attempts],
-          ...(result.review ?? open.review ? { review: result.review ?? open.review } : {}),
-        },
-        offset + 1,
-        request,
-      );
-      const school = result.attempts.find((attempt) => attempt.stage === "entitled_access");
-      const holding = result.status !== "ok" && wentThrough(offset) && school?.code === LOGIN_LAPSED_CODE
-        && waitEnded.get(offset) === SCHOOL_SIGN_IN_PAGE && !stoppedByUser(result) && await canHold() && !heldAgain(offset);
-      // Its publisher's site blocked it: it waits with the publisher's other papers, once (BLOCKED_PAUSE_MS).
-      const blocked = !holding && siteBlocked(result);
-      const pausing = blocked && !triedAgain.has(publisherOf(offset)) && await retrying();
-      if (!blocked) blockedInRow.delete(publisherOf(offset));
-      // Its Markdown now, from the page this visit saved, or the open sources (only these
-      // while its school login is in doubt or its site blocks); a paused paper's when it is tried again.
-      if (wantsMarkdown && !stoppedByUser(result) && !pausing) {
-        await markdownPastNetworkLoss(results[offset]!, recorded({ ...request, batch }, ledger, entries[offset]), searchers,
-          holding || blocked ? undefined
-            : pageVisit(backend, { ...request, batch, ...(away ? { shortUserWait: true } : {}) }, log, pause), watch);
-      }
-      if (result.status === "ok") {
-        succeeded += 1;
-        record(offset);
-        settle(offset);
-        if (school?.status === "ok") cameThrough(offset);
-        // Saved, its files refused as too many requests (BMJ Open's, 2026-11-23, the paper before gut.bmj.com's check):
-        // the publisher's other papers wait all the same.
-        const key = publisherOf(offset);
-        if (result.supplements?.some((file) => file.reason === "http_429") && !blockedUntil.has(key) && !triedAgain.has(key)) {
-          // Without 失败后自动重试: no pause; one of BLOCKED_IN_ROW in a row (blockedOnce).
-          if (await retrying()) pauseBlocked(key, `${id(offset)} 的附录：请求太多`);
-          else blockedOnce(offset);
-        }
-      } else if (holding) {
-        hold(offset);
-      } else if (pausing) {
-        pauseBlocked(publisherOf(offset), `${id(offset)}：人机验证没过或拦截页`, offset);
-      } else if (blocked) {
-        // Blocked again after its pause: this one fails 被网站拦截, its publisher's others are not tried. Without 失败后自动
-        // 重试: this one fails, its publisher's others go on until BLOCKED_IN_ROW in a row (blockedOnce).
-        if (triedAgain.has(publisherOf(offset))) giveUp(offset);
-        else blockedOnce(offset);
-        failed += 1;
-        record(offset);
-        settle(offset);
-      } else if (withoutAccess(result) && !stoppedByUser(result) && (await otherSchools()).length) {
-        withoutAccessYet.add(offset);
-        settle(offset, "school");
-      } else if (unexplainedFailure(result) && await retrying()) {
-        unexplainedYet.add(offset);
-        settle(offset, "school");
-      } else {
-        failed += 1;
-        record(offset);
-        settle(offset);
-      }
-      // The window's line, not for a paper that waits for the end or its publisher's pause (it would close the batch
-      // early when last).
-      if (!withoutAccessYet.has(offset) && !unexplainedYet.has(offset) && !pausing) {
-        await reportBatchItem({ ...request, batch: { ...batch, index: batch.done + 1 } }, result, backend);
-      }
-      if (stoppedByUser(result)) {
-        stopped = true;
-        return;
-      }
-      // More to come: the lanes line goes on (after the last item the window has its end).
-      if (openRunning || queue.length) await reportProgress("");
-      if (held.size) await reportHeld();
-      takeRequests();
-      await sendPapers();
+      await runEntitled(offset, undefined, first);
+      if (stopped) return;
+      if (first) return;  // the first paper alone: the batch asks for 同时下载 now (``lane``)
     }
+  };
+
+  /**
+   * 并行下载 (user, 2026-11-29): the browser lane with several papers at once, each in a window of its own of the one
+   * browser, as many and of which publishers as windowPlan.ts says. A window set free takes the next paper at once;
+   * one no longer needed closes. Each paper goes as one after another would (``runEntitled``, ``finishOpenItem``), but
+   * one its publisher's hour holds goes back and the window takes another publisher; only when nothing else is left
+   * does the batch wait for that hour.
+   */
+  const parallelLane = async (setting: ParallelSetting, publishersOf: Record<string, string>,
+    first?: { offset: number; run: Promise<void> }) => {
+    const keyOf = (offset: number) => publisherKey(requests[offset].doi, publishersOf) || `paper:${offset}`;
+    /** Each publisher's last journal taken, for one journal's papers one after another (``groupJournals``). */
+    const lastOf = new Map<string, string>();
+    const plan = new WindowPlan<number>(setting, keyOf, now, (waiting, key) => {
+      if (!groupJournals) return 0;
+      const at = waiting.findIndex((offset) => journalOfDoi(requests[offset].doi) === lastOf.get(key));
+      return at < 0 ? 0 : at;
+    });
+    /** Papers that went to a window before: one coming back (its publisher's pause over, 登录并继续) goes first. */
+    const dispatched = new Set<number>();
+    /** Each publisher's name as its hour was counted (rate_limited's hourlyPublisher), for its wait. */
+    const hourlyName = new Map<string, string>();
+    /** Windows downloading now, each its paper's run; the windows opened (closed again when no longer needed). */
+    const running = new Map<number, Promise<void>>();
+    const opened = new Set<number>([0]);
+    const limited = (offset: number, waitSec: number, publisher?: string) => {
+      const key = keyOf(offset);
+      if (publisher) hourlyName.set(key, publisher);
+      plan.limit(key, now() + waitSec * 1000);
+      plan.add(offset, true);
+      log(`[批量] ${publisher || key} 一小时内的下载已到上限（防止学校被暂停访问），${clockTime(now() + waitSec * 1000)} 前改下其他出版社`);
+    };
+    /** The papers that came in (the open-access lane's, those going on again) join the plan. */
+    const feed = () => {
+      while (queue.length) {
+        const offset = queue.shift()!;
+        plan.add(offset, dispatched.has(offset));
+      }
+    };
+    /** After a paper: the window's counts and lines (the backend counts none of a window's papers itself). */
+    const reportCounts = () => {
+      if (!backend?.reportBatchProgress || settledOk() + failed >= total) return reports;
+      const update = withLater({ id: batchId, total, done: settledOk() + failed, succeeded: settledOk(), failed, current: "",
+        finished: false, lanes: lanes() });
+      reports = reports.then(() => backend.reportBatchProgress!(update)).catch(() => false);
+      return reports;
+    };
+    /** One paper in ``window``: the paper's run, then the window is free for the next. */
+    const inWindow = (window: number, offset: number, key: string) => (async () => {
+      opened.add(window);
+      dispatched.add(offset);
+      lastOf.set(key, journalOfDoi(requests[offset].doi));
+      try {
+        await reportLater();
+        if (finishing.has(offset)) await finishOpenItem(offset, windowBackend(window));
+        else await runEntitled(offset, { backend: windowBackend(window), limited });
+      } catch (error) {
+        log(`[批量] 机构下载出错（${id(offset)}）：${error instanceof Error ? error.message : String(error)}`);
+      } finally {
+        plan.done(key);
+        running.delete(window);
+        await reportCounts();
+        if (held.size) await reportHeld();
+        notify();
+      }
+    })();
+    /** Windows no longer needed close (the first stays: it holds the browser). */
+    const closeIdle = () => {
+      const keep = Math.max(1, plan.target());
+      for (const window of [...opened].sort((a, b) => b - a)) {
+        if (opened.size <= keep) break;
+        if (window === 0 || running.has(window)) continue;
+        opened.delete(window);
+        void backend?.closeWindow?.(window);
+      }
+    };
+    /** A paper the plan gave a window that needs none: its publisher held or given up. True when it was one. */
+    const noWindow = async (offset: number, key: string) => {
+      if (held.has(publisherOf(offset))) {
+        held.get(publisherOf(offset))!.push(offset);
+        plan.done(key);
+        return true;
+      }
+      if (givenUp.has(publisherOf(offset))) {
+        untried(offset, "blocked_paused");
+        if (finishing.delete(offset)) openSettled += 1;
+        else failed += 1;
+        record(offset);
+        settle(offset);
+        plan.done(key);
+        await sendPapers();
+        return true;
+      }
+      return false;
+    };
+    if (first) {
+      // The batch's first paper, still downloading in window 0: its publisher has that window.
+      const key = keyOf(first.offset);
+      plan.begin(key);
+      dispatched.add(first.offset);
+      lastOf.set(key, journalOfDoi(requests[first.offset].doi));
+      running.set(0, first.run.catch(() => undefined).finally(async () => {
+        plan.done(key);
+        running.delete(0);
+        await reportCounts();
+        notify();
+      }));
+    }
+    for (;;) {
+      takeRequests();
+      feed();
+      if (!stopped) {
+        for (let next = plan.take(running.size); next; next = plan.take(running.size)) {
+          if (await noWindow(next.item, next.key)) continue;
+          let window = 0;
+          while (running.has(window)) window += 1;
+          running.set(window, inWindow(window, next.item, next.key));
+        }
+      }
+      closeIdle();
+      if (!running.size) {
+        if (stopped || (!plan.waiting && !queue.length && !openRunning)) break;
+        if (queue.length) continue;  // came in meanwhile
+        const hour = plan.hourlyWait();
+        if (hour) {
+          // Only that publisher is left: the batch waits for its hour, going on at once when the setting lets it
+          // or another paper comes in.
+          const name = hourlyName.get(hour.key) ?? hour.key;
+          log(`[批量] 只剩 ${name} 的篇目，一小时内的下载已到上限，${clockTime(hour.until)} 继续`);
+          let sinceKeep = 0;
+          let over = false;
+          while (!over && !queue.length && !stopped) {
+            const step = Math.min(HOURLY_RECHECK_EVERY_MS, Math.max(1, hour.until - now()));
+            await pause(step);
+            sinceKeep += step;
+            const asked = backend?.hourlyWait ? await backend.hourlyWait(name).catch(() => undefined) : undefined;
+            over = now() >= hour.until || asked?.waitSec === 0;
+            if (sinceKeep >= KEEP_SESSION_EVERY_MS) {
+              sinceKeep = 0;
+              await backend?.keepSession?.().catch(() => false);
+            }
+            takeRequests();
+          }
+          // The hour over, or the setting lets it go on now; a paper come in meanwhile goes first, the limit kept.
+          if (over) plan.lift(hour.key);
+          continue;
+        }
+      }
+      await new Promise<void>((resume) => { wake = resume; });
+    }
+    await Promise.all(running.values());
+    // Stopped: the papers no window took are as the lane left them (not reached).
+    for (const offset of plan.waitingItems()) if (!queue.includes(offset)) queue.push(offset);
   };
 
   if (mode === "entitled_only") {
@@ -1624,7 +1996,52 @@ async function downloadTwoPhase(
     ledger?.phase(`机构下载 ${total} 篇`);
   } else ledger?.phase(`开放来源 ${total} 篇`);
   void sendPapers();
-  await Promise.all([mode === "entitled_only" ? undefined : openLane(), entitledLane()]);
+  // 同时下载 (the settings' 下载 page), asked once the browser has a first paper: its papers at once when the backend
+  // can and the user set it, else one after another.
+  let parallel: ParallelSetting & { prefixes: Record<string, string> } | null | undefined;
+  /** 同时下载 as the batch's backend says it, once it can (a backend process the batch has); undefined until then. */
+  const askParallel = async () => {
+    const said = backend?.parallelSetting ? await backend.parallelSetting().catch(() => undefined) : undefined;
+    if (said === undefined) return;
+    parallel = isParallel(said) ? said : null;
+    if (parallel) {
+      log(`[批量] 同时下载：不同出版社 ${parallel.publishers} 家 × 同一出版社 ${parallel.perPublisher} 篇`);
+      ledger?.phase(`同时下载：${parallel.publishers} 家 × ${parallel.perPublisher} 篇`);
+    }
+  };
+  const lane = async (): Promise<void> => {
+    while (!queue.length && openRunning && !stopped) await new Promise<void>((resume) => { wake = resume; });
+    if (!queue.length || stopped) return;
+    if (parallel === undefined) await askParallel();
+    if (parallel === undefined && backend?.parallelSetting) {
+      // No backend process to ask yet (none is started for it): the first paper goes in window 0 and starts it, the
+      // backend launching the browser as its own settings say. As soon as the backend is up the batch asks, and papers
+      // at once open the other windows beside the first while it goes on (user, 2026-11-29: "为什么只有一篇在开始呢？",
+      // they waited for it to end, 1 min 45 s on a school sign-in); one after another, the lane goes on after it. The
+      // school's sign-in asks the user in one window at a time whatever the windows (user_turn.py).
+      let firstOffset: number | undefined;
+      let firstDone = false;
+      const firstRun = entitledLane(windowBackend(0, false), (offset) => { firstOffset = offset; })
+        .finally(() => { firstDone = true; });
+      // ``parallel`` as askParallel left it (set there, not here).
+      const said = () => parallel;
+      while (!firstDone && said() === undefined && !stopped) {
+        await Promise.race([firstRun.catch(() => undefined), pause(PARALLEL_ASK_EVERY_MS)]);
+        if (!firstDone) await askParallel();
+      }
+      const setting = said();
+      if (setting && !firstDone && firstOffset !== undefined) {
+        return parallelLane(setting, setting.prefixes, { offset: firstOffset, run: firstRun });
+      }
+      await firstRun;
+      if (stopped) return;
+      if (parallel === undefined) await askParallel();
+      parallel ??= null;
+      return lane();
+    }
+    return parallel ? parallelLane(parallel, parallel.prefixes) : entitledLane();
+  };
+  await Promise.all([mode === "entitled_only" ? undefined : openLane(), lane()]);
 
   // The held publishers wait for the user as long as it takes (user, 2026-11-15): the
   // window shows 登录并继续 and 终止. 登录并继续 downloads them, the school's login asking
@@ -1648,13 +2065,14 @@ async function downloadTwoPhase(
     await pause(HOLD_POLL_MS);
     takeRequests();
     if (queue.length && !stopped) {
-      await entitledLane();
+      await lane();
     }
     dropEmptyPauses();
   }
 
   /** A paper's school stage once more, with another saved school when given; merged into its result. */
-  const visitAgain = async (offset: number, school?: SchoolTurn) => {
+  const visitAgain = async (offset: number, school?: SchoolTurn, lane?: SchoolBackend) => {
+    const visitBackend = lane ?? backend;
     await reportLater();
     const request = { ...requests[offset], ...(school ? { school: school.entityId } : {}) };
     const done = settledOk() + failed;
@@ -1666,7 +2084,7 @@ async function downloadTwoPhase(
         () => downloadWithFallback(
           searchers,
           watchingSchool(recorded({ ...request, batch, ...(away ? { shortUserWait: true } : {}) }, ledger, entries[offset]), offset),
-          createTiers(backend).filter((tier) => tier.stage === "entitled_access"),
+          createTiers(visitBackend).filter((tier) => tier.stage === "entitled_access"),
         ),
         log,
         pause,
@@ -1688,7 +2106,7 @@ async function downloadTwoPhase(
     // Its Markdown from the page this visit saved, unless the open sources gave it already.
     if (wantsMarkdown && result.status === "ok" && item.markdown?.status !== "ok") {
       await markdownPastNetworkLoss(item, recorded({ ...request, batch }, ledger, entries[offset]), searchers,
-        pageVisit(backend, { ...request, batch, ...(away ? { shortUserWait: true } : {}) }, log, pause), watch);
+        pageVisit(visitBackend, { ...request, batch, ...(away ? { shortUserWait: true } : {}) }, log, pause), watch);
     }
     if (stoppedByUser(result)) stopped = true;
     // Its publisher's site blocks the batch's end too: no more visits go there (no pause at the end).
@@ -1705,16 +2123,59 @@ async function downloadTwoPhase(
       results[offset]!, backend);
   };
 
+  /**
+   * The batch's end (原因不明 once more, the papers without access with another school): in windows by the lane's
+   * rules when its papers ran at once (user, 2026-11-29: "重试的内容不会继续并行吗？", they went one after another),
+   * else one after another. ``anotherSchool``: the first paper alone in window 0, the others after it: going to another
+   * school starts the browser again (the last school's sign-in forgotten), and a paper beginning meanwhile in another
+   * window lost its browser (user's Mac, 2026-11-29: 浏览器被关闭, 2.5 s into it, in both rounds).
+   */
+  const atTheEnd = async (offsets: number[], visit: (offset: number, lane?: SchoolBackend) => Promise<void>,
+    anotherSchool = false) => {
+    if (!parallel) {
+      for (const offset of offsets) {
+        if (stopped) return;
+        await visit(offset);
+      }
+      return;
+    }
+    if (anotherSchool && offsets.length > 1) {
+      await visit(offsets[0], windowBackend(0)).catch((error) => {
+        log(`[批量] 机构下载出错（${id(offsets[0])}）：${error instanceof Error ? error.message : String(error)}`);
+      });
+      offsets = offsets.slice(1);
+    }
+    const prefixes = parallel.prefixes;
+    const plan = new WindowPlan<number>(parallel, (offset) => publisherKey(requests[offset].doi, prefixes) || `paper:${offset}`, now);
+    for (const offset of offsets) plan.add(offset);
+    const running = new Map<number, Promise<void>>();
+    while (!stopped) {
+      for (let next = plan.take(running.size); next && !stopped; next = plan.take(running.size)) {
+        const { item, key } = next;
+        let window = 0;
+        while (running.has(window)) window += 1;
+        running.set(window, visit(item, windowBackend(window)).catch((error) => {
+          log(`[批量] 机构下载出错（${id(item)}）：${error instanceof Error ? error.message : String(error)}`);
+        }).finally(() => {
+          plan.done(key);
+          running.delete(window);
+        }));
+      }
+      if (!running.size) break;
+      await Promise.race(running.values());
+    }
+    await Promise.all(running.values());
+  };
+
   // 原因不明 once more, the default school still signed in, before any other school (user, 2026-11-22). Not where the
   // site still blocks: those end as they were.
   const unexplainedAgain = [...unexplainedYet].filter(visitable);
   if (unexplainedAgain.length && !stopped) {
     log(`[批量] 原因不明的 ${unexplainedAgain.length} 篇再试一次`);
     ledger?.phase(`原因不明的 ${unexplainedAgain.length} 篇再试一次`);
-    for (const offset of unexplainedAgain) {
-      if (stopped) break;
-      if (!visitable(offset)) continue;
-      const item = await visitAgain(offset);
+    await atTheEnd(unexplainedAgain, async (offset, lane) => {
+      if (stopped || !visitable(offset)) return;
+      const item = await visitAgain(offset, undefined, lane);
       unexplainedYet.delete(offset);
       if (!stopped && item.status !== "ok" && withoutAccess(item) && (await otherSchools()).length) {
         withoutAccessYet.add(offset);
@@ -1726,7 +2187,7 @@ async function downloadTwoPhase(
         settle(offset);
       }
       await sendPapers();
-    }
+    });
   }
   for (const offset of unexplainedYet) {
     await reportSettled(offset);
@@ -1735,11 +2196,38 @@ async function downloadTwoPhase(
   }
   unexplainedYet.clear();
 
+  /** An open-access paper's Markdown or files done, at the end: its PDF stood all along. */
+  const partsSettled = async (offset: number) => {
+    await reportSettled(offset);
+    openSettled += 1;
+    record(offset);
+    settle(offset);
+  };
+  /** A paper waiting for its Markdown or files (``partsYet``) with ``school``: those alone, its PDF standing. */
+  const partsWithSchool = async (offset: number, school: SchoolTurn, lane?: SchoolBackend) => {
+    const visitBackend = lane ?? backend;
+    await reportLater();
+    const item = results[offset]!;
+    const done = settledOk() + failed;
+    const request = { ...requests[offset], school: school.entityId,
+      batch: { id: batchId, index: done + 1, total, done, succeeded: settledOk(), failed }, ...(away ? { shortUserWait: true } : {}) };
+    log(`[批量] 换${school.name}补${partsNamed(item)}：${id(offset)}`);
+    await partsAgain(item, recorded(request, ledger, entries[offset]), visitBackend, searchers,
+      pageVisit(visitBackend, request, log, pause, (trace) => learnPublisher(offset, trace?.publisher)), watch);
+    if (stoppedByUser(item)) stopped = true;
+    // Its publisher's site blocks the batch's end: no more visits go there.
+    if (item.markdown?.code && blockedBySite(item.markdown.code)) giveUp(offset);
+    if (!stopped && partsWithoutAccess(item)) return;
+    partsYet.delete(offset);
+    await partsSettled(offset);
+    await sendPapers();
+  };
   // The papers without access go to the other saved schools, one school at a time; not where the site still blocks
   // (they end without access, with the schools tried so far).
-  const withSchool = async (offset: number, school: SchoolTurn) => {
-    if (!visitable(offset)) return;
-    const item = await visitAgain(offset, school);
+  const withSchool = async (offset: number, school: SchoolTurn, lane?: SchoolBackend) => {
+    if (stopped || !visitable(offset)) return;
+    if (partsYet.has(offset)) return partsWithSchool(offset, school, lane);
+    const item = await visitAgain(offset, school, lane);
     schoolsTried.set(offset, (schoolsTried.get(offset) ?? 1) + 1);
     if (!stopped && withoutAccess(item)) {
       triedSchools(item, schoolsTried.get(offset)!);
@@ -1753,8 +2241,8 @@ async function downloadTwoPhase(
     }
     await sendPapers();
   };
-  if (withoutAccessYet.size && !stopped) {
-    await laterSchools(await otherSchools(), () => [...withoutAccessYet].filter(visitable), async (school, count) => {
+  if ((withoutAccessYet.size || partsYet.size) && !stopped) {
+    await laterSchools(await otherSchools(), () => [...withoutAccessYet, ...partsYet].filter(visitable), async (school, count) => {
       log(`[批量] 没权限的 ${count} 篇换${school.name}再试`);
       ledger?.phase(`没权限的 ${count} 篇换${school.name}再试`);
       if (!backend?.reportBatchProgress) return;
@@ -1763,7 +2251,7 @@ async function downloadTwoPhase(
         finished: false, switchTo: school.name, laterOnly: true });
       reports = reports.then(() => backend.reportBatchProgress!(update)).catch(() => false);
       await reports;
-    }, withSchool, () => stopped);
+    }, withSchool, () => stopped, (offsets, each) => atTheEnd(offsets, each, true));
   }
   // Without access with every school (or the batch stopped first): failed.
   for (const offset of withoutAccessYet) {
@@ -1772,6 +2260,9 @@ async function downloadTwoPhase(
     record(offset);
   }
   withoutAccessYet.clear();
+  // Their Markdown or files without access with every school: saved all the same, their PDF standing.
+  for (const offset of partsYet) await partsSettled(offset);
+  partsYet.clear();
   // Markdown saved without some figures: those once more, unless the user stopped the batch (user, 2026-11-23);
   // recorded before a stop's own marks on the papers not recorded yet.
   figuresTried = true;

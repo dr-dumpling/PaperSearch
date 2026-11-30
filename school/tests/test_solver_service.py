@@ -10,6 +10,32 @@ CONFIG = {"captcha_service": "yescaptcha", "captcha_service_url": "https://cn.ye
           "captcha_key": "key-fixture", "captcha_timeout": 30, "captcha_max_per_run": 2}
 
 
+def test_an_image_code_with_requirements_uses_the_task_that_takes_them():
+    # School sign-in codes (2026-11-26): a sum's result, digits only, at most so many characters; none of them, the
+    # plain 2-point task as before.
+    post = Mock(return_value=response({'errorId': 0, 'status': 'ready', 'solution': {'text': '18'}}))
+    assert captcha.solve_image(b'png', CONFIG, post=post) == '18'
+    assert post.call_args.kwargs['json']['task'] == {'type': 'ImageToTextTaskOcrBase', 'body': base64.b64encode(b'png').decode()}
+    captcha.solve_image(b'png', CONFIG, post=post, math=True)
+    assert post.call_args.kwargs['json']['task'] == {'type': 'ImageToTextTask', 'body': base64.b64encode(b'png').decode(), 'math': True}
+    captcha.solve_image(b'png', CONFIG, post=post, numeric=1, max_length=4)
+    task = post.call_args.kwargs['json']['task']
+    assert task['type'] == 'ImageToTextTask' and task['numeric'] == 1 and task['maxLength'] == 4 and 'math' not in task
+
+
+def test_m1_image_task_preserves_case_and_does_not_change_the_default():
+    post = Mock(return_value=response({'errorId': 0, 'status': 'ready', 'solution': {'text': 'wF8y'}}))
+    assert captcha.solve_image(b'png', CONFIG, post=post, m1=True) == 'wF8y'
+    assert post.call_args.kwargs['json']['task']['type'] == 'ImageToTextTaskM1'
+    assert post.call_args.kwargs['json']['task']['case'] is True
+    captcha.solve_image(b'png', CONFIG, post=post, m1=True, math=True, numeric=1, max_length=4)
+    task = post.call_args.kwargs['json']['task']
+    assert task['type'] == 'ImageToTextTaskM1' and task['math'] is True
+    assert task['numeric'] == 1 and task['maxLength'] == 4 and task['case'] is True
+    captcha.solve_image(b'png', CONFIG, post=post)
+    assert post.call_args.kwargs['json']['task']['type'] == 'ImageToTextTaskOcrBase'
+
+
 def test_turnstile_uses_its_own_task_and_preserves_soft_id():
     post = Mock(return_value=response({'errorId': 0, 'solution': {'token': 'test-token', 'userAgent': 'Browser/1.0'}}))
     result = captcha.solve_turnstile('https://publisher.example/', '0x4AAAAAAATestWidgetKey', CONFIG,

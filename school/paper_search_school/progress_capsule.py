@@ -275,8 +275,11 @@ class Api:
                 # Asked for from a reminder, or from the paper on the card at any
                 # time while it has a browser (user request, 2026-11-08).
                 state = read_state() or {}
-                if (state.get("status") != "running"
-                        or str(state.get("current") or "") != current
+                # Papers downloading at once (user, 2026-11-29): each row's own, not only the card's.
+                papers = state.get("papers") if isinstance(state.get("papers"), dict) else {}
+                downloading = {str(state.get("current") or "")} | {
+                    str(paper.get("current") or "") for paper in papers.values() if isinstance(paper, dict)}
+                if (state.get("status") != "running" or current not in downloading
                         or str(state.get("run_id") or "") != run_id):
                     return "当前没有正在下载的浏览器"
                 if not state.get("attention") and state.get("channel"):
@@ -309,6 +312,21 @@ class Api:
 
             request_action(str(current), str(action), str(run_id))
             return progress_view.ACTION_FEEDBACK[str(action)]
+        except Exception as exc:
+            return f"记录失败：{type(exc).__name__}"
+
+    def choose_way(self, index: int, current: str, run_id: str = "") -> str:
+        """The way the user picked on the 选择登录方式 card (a sign-in chooser's, user 2026-11-29), for the paper
+        asked for; the running download presses it in the browser and keeps it for the school."""
+        try:
+            from .entitlements import request_way
+
+            state = read_state() or {}
+            if (state.get("status") != "running" or str(state.get("current") or "") != str(current)
+                    or str(state.get("run_id") or "") != str(run_id)):
+                return "这篇已不在等待选择"
+            request_way(str(current), int(index), str(run_id))
+            return ""
         except Exception as exc:
             return f"记录失败：{type(exc).__name__}"
 
@@ -442,6 +460,8 @@ class Api:
             "notify": user_settings.notify_enabled(),
             "hourly_now": user_settings.hourly_now(),
             "retry": user_settings.retry_enabled(),
+            # 同时下载: serial or parallel; its two numbers are fields (page "parallel").
+            "parallel": user_settings.parallel_enabled(),
             "download_dir": download_directory.current(),
             "language": self._lang,
             # Whether the settings have the Markdown page (PaperSearch Pro's, edition.py).
@@ -535,9 +555,11 @@ class Api:
             return False
         return True
 
-    def save_settings(self, values: dict[str, Any], download_dir: str | None = None) -> dict[str, Any]:
+    def save_settings(self, values: dict[str, Any], download_dir: str | None = None,
+                      parallel: bool | None = None) -> dict[str, Any]:
         """Check the fields of one settings page, then save them all; nothing is
-        saved when one is wrong. The notification switch saves on its own."""
+        saved when one is wrong. The notification switch saves on its own.
+        ``parallel``: the 下载 page's 同时下载, serial (False) or parallel (True)."""
         checked, errors = {}, {}
         for field in user_settings.FIELDS:
             if field.name not in (values or {}):
@@ -558,6 +580,8 @@ class Api:
             if download_dir is not None:
                 download_directory.save(download_dir)
             user_settings.save(checked)
+            if isinstance(parallel, bool):
+                user_settings.set_parallel(parallel)
         except Exception as exc:
             return {"ok": False, "errors": {"": f"保存失败：{type(exc).__name__}"}}
         return {"ok": True}
@@ -644,7 +668,8 @@ class Api:
                                "current": saved_schools.is_current(config, entry), "entity": bool(entity_id),
                                "saved": bool(account), "username": school_login.masked(account.get("username", "")) if account else "",
                                "enabled": bool(account.get("enabled")), "off": str(account.get("off") or ""),
-                               "status": school_login.school_status(entity_id, pro) if pro is not None else ""})
+                               "status": school_login.school_status(entity_id, pro) if pro is not None else "",
+                               **(school_login.entry_for(entity_id, pro) if pro is not None else {})})
             listed.sort(key=lambda school: not school["current"])
             current = next((school for school in listed if school["current"]), {})
             from . import school_switch
@@ -1141,7 +1166,10 @@ class Api:
         def read():
             point = AppKit.NSEvent.mouseLocation()
             frame = self._window.native.frame()
+            # Also the pointer in the page (from its top left): the window not active, the page gets no pointer
+            # moves, and the row under it is found from here (并行下载, user's Mac 2026-11-29).
             return {"x": point.x, "y": point.y,
+                    "page_x": point.x - frame.origin.x, "page_y": frame.origin.y + frame.size.height - point.y,
                     "inside": frame.origin.x + 10 <= point.x < frame.origin.x + frame.size.width - 10
                     and frame.origin.y + 10 <= point.y < frame.origin.y + frame.size.height - 10}
         return _cocoa_call(read)

@@ -69,7 +69,12 @@ class UserRequestsMixin:
         publisher = str(getattr(getattr(self, "profile", None), "name", "") or "")
         since = getattr(self, "_item_started", 0.0)
         scheduled: set[str] = set()
-        if sys.platform == "darwin":
+        from ..browser import user_turn
+
+        # A window after the first (并行下载) joined the first's Chrome: its driver sees none of its processes; the
+        # first window's stand for all of them.
+        joined = bool(user_turn.window())
+        if sys.platform == "darwin" and not joined:
             from ..browser.foreground import mac_browser_pid
 
             try:
@@ -78,7 +83,7 @@ class UserRequestsMixin:
                 self._event(result, "browser_focus_unavailable", type(exc).__name__)
                 pid = 0
             progress_reporter.update(browser_pid=pid)
-        elif os.name == "nt":
+        elif os.name == "nt" and not joined:
             # The window raises the browser itself, as on macOS: a request left for this
             # article's watch was lost once the watch had ended (Windows, 2026-11-16).
             from ..browser.foreground import browser_pids
@@ -90,7 +95,11 @@ class UserRequestsMixin:
                 pids = []
             progress_reporter.update(browser_pids=pids)
 
+        # This article's browser thread: what the watch asks for runs there (a batch's windows each have theirs).
+        owner = threading.get_ident()
+
         def watch() -> None:
+            watchdog.adopt(owner)
             while not stop.wait(1.0):
                 activity.check()
                 try:
@@ -114,6 +123,41 @@ class UserRequestsMixin:
         threading.Thread(target=watch, name="user-requests", daemon=True).start()
         return stop
 
+    def _take_user_turn(self, page: Any, result: DownloadResult) -> float | None:
+        """并行下载 (user, 2026-11-29): this window's turn to ask for the user (browser/user_turn.py), before the
+        school's login or a verification handed to the user. Waits while another window has it, its page answering
+        and the user's buttons read; the article's waits on the user start after it (their deadlines move on by the
+        time waited). An absent user's wait run out meanwhile makes this one's short. None: no turns taken (not a
+        batch of windows at once); else the seconds waited."""
+        from ..browser import user_turn
+
+        if not user_turn.active():
+            return None
+        since = time.monotonic()
+
+        def pump() -> None:
+            self._check_user_decision(result, page)
+            page.wait_for_timeout(int(user_turn.POLL_SEC * 1000))
+
+        if user_turn.holder() not in (None, user_turn.window()):
+            self._event(result, "user_turn_wait", "another window is asking for you first")
+        waited = user_turn.acquire(pump)
+        if waited >= 1:
+            self._event(result, "user_turn", f"its turn after {waited:.0f} s")
+            for attribute in ("_user_wait_deadline", "_school_login_deadline"):
+                if isinstance(getattr(result, attribute, None), (int, float)):
+                    setattr(result, attribute, getattr(result, attribute) + waited)
+            if user_turn.expired_since(since) and not self._user_away:
+                self.config["user_wait"] = "short"
+                self._event(result, "user_seems_away", "another window's wait on you ran out meanwhile")
+        return waited
+
+    def _give_user_turn(self) -> None:
+        """The step that took this window's turn ended (``_take_user_turn``)."""
+        from ..browser import user_turn
+
+        user_turn.release()
+
     def _observe_page_activity(self, page: Any, result: DownloadResult) -> tuple[PageActivity, bool]:
         activity = getattr(result, "_page_activity", None)
         owned = activity is None or activity.closed
@@ -122,7 +166,8 @@ class UserRequestsMixin:
 
             result._page_activity = activity = PageActivity(result.doi, self.config)
             watched = activity
-            watched.on_idle = lambda: watchdog.run_soon(lambda: self._remind_on_unknown_page(watched, result))
+            owner = threading.get_ident()  # its reminder runs on this article's browser thread, from any thread
+            watched.on_idle = lambda: watchdog.run_soon(lambda: self._remind_on_unknown_page(watched, result), thread=owner)
         if page is not None:
             activity.observe(page)
         return activity, owned

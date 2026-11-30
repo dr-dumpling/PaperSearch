@@ -24,6 +24,7 @@ from urllib.parse import unquote, urlparse
 from ..adapters.base import SupplementLink
 from ..browser.watchdog import BrowserUnresponsive, BrowserOperationTimeout
 from ..browser import watchdog
+from .. import progress_reporter
 from ..entitlements import UserMarkedNoEntitlement, UserSkippedArticle, UserStoppedBatch
 
 MAX_FILES = 50
@@ -242,7 +243,11 @@ def collect(request: Any, links: Iterable[SupplementLink], output_dir: Path, doi
                     size = 0
                     try:
                         chunks = response.chunks() if callable(getattr(response, "chunks", None)) else [response.body()]
-                        with tempfile.NamedTemporaryFile(dir=target, prefix=".supplement-", suffix=".part", delete=False) as fh:
+                        # Which file of how many, its size and how far it has come, on the window's card (user,
+                        # 2026-11-26: a big one is seen coming, or seen stopped).
+                        with tempfile.NamedTemporaryFile(dir=target, prefix=".supplement-", suffix=".part", delete=False) as fh, \
+                                progress_reporter.Transfer("supplement", length, index=index + 1, count=len(unique),
+                                                           name=name) as arriving:
                             temporary = Path(fh.name)
                             for chunk in chunks:
                                 _check_interrupted()
@@ -253,6 +258,7 @@ def collect(request: Any, links: Iterable[SupplementLink], output_dir: Path, doi
                                     continue
                                 size += len(chunk)
                                 fh.write(chunk)
+                                arriving.add(len(chunk))
                                 last_progress = now
                                 if activity is not None:
                                     activity()

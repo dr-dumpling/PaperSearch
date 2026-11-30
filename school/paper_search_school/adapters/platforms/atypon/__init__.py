@@ -162,9 +162,10 @@ class AtyponAdapter(PublisherAdapter):
             open_page(page, landing, timeout_ms=30_000)
         return []
 
-    def listed_supplement_links(self, page: Any, doi: str) -> list[SupplementLink]:
-        """The files this page lists itself, read without leaving it."""
-        return self._listed_supplements(page, doi)[0]
+    def listed_supplement_links(self, page: Any, doi: str) -> list[SupplementLink] | None:
+        """The files this page lists itself, read without leaving it; None without any (a
+        landing page of them, or none at all: this page cannot say)."""
+        return self._listed_supplements(page, doi)[0] or None
 
     def _listed_supplements(self, page: Any, doi: str) -> tuple[list[SupplementLink], str]:
         """``(files, landing page)`` linked from this page for this article."""

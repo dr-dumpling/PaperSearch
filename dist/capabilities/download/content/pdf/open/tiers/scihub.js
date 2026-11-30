@@ -1,3 +1,4 @@
+import { sciHubGate } from '../../../../../../infrastructure/http/hostGate.js';
 export function createSciHubTier() {
     return {
         id: 'scihub',
@@ -11,7 +12,8 @@ async function trySciHub(context) {
     }
     const identifier = context.doi || context.title || context.paperId;
     try {
-        const path = await context.searchers.scihub.downloadPdf(identifier, { savePath: context.savePath });
+        // At most two at once, whichever mirror (a batch's open-access lane checks three papers at once).
+        const path = await sciHubGate.run(() => context.searchers.scihub.downloadPdf(identifier, { savePath: context.savePath }));
         return { status: 'ok', path, message: path };
     }
     catch (error) {

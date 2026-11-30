@@ -86,6 +86,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "publisher_hourly_limit_now": False,
     # 失败后自动重试：原因不明的批量最后再试一次，被网站拦截的 10 分钟后再试一次；默认关（用户 2026-11-24）。
     "batch_retry_failed": False,
+    # 同时下载（设置窗口“下载”页；用户 2026-11-29）：默认串行；并行时同时下几家出版社（不同出版社）、每家同时几篇（同一出版社），
+    # 各至少 1、不设上限（user_settings.py）。
+    "batch_parallel": False,
+    "batch_parallel_publishers": 1,
+    "batch_parallel_per_publisher": 1,
     # 验证码识别服务（用户 2026-11-25 定）：见 browser/challenge/services/solver.py。
     # 没权限时换下一所学校 (school_switch.py; user, 2026-11-21): on unless turned off.
     "school_switch": True,

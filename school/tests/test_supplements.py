@@ -51,6 +51,34 @@ class CollectTests(unittest.TestCase):
         # No size cap on a file written to disk (2026-11-17): a large one is no reason to skip it.
         self.assertFalse(hasattr(supplements, "MAX_FILE_BYTES"))
 
+    def test_each_file_arriving_is_said_with_its_place_and_size(self):
+        # User, 2026-11-26: which file of how many, its size and how far it has come, on the window's card.
+        seen = []
+
+        class Arriving:
+            def __init__(self, kind, size=0, *, index=0, count=0, name=""):
+                self.row = [kind, size, index, count, name, 0]
+                seen.append(self.row)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                pass
+
+            def add(self, count):
+                self.row[5] += count
+
+        replies = {SUPP: response(b"%PDF-1.7 a", length=10),
+                   "https://x.example/b.xlsx": response(b"xlsx", ctype="application/vnd.ms-excel", length=4,
+                                                        disposition='attachment; filename="Table S1.xlsx"')}
+        request = MagicMock(); request.get.side_effect = lambda url, **kw: replies[url]
+        links = [SupplementLink(url, url[-6:]) for url in replies]
+        with patch.object(supplements.progress_reporter, "Transfer", Arriving):
+            supplements.collect(request, links, self.out, DOI)
+        self.assertEqual(seen, [["supplement", 10, 1, 2, "art70156-sup-0001-Disclosureform.pdf", 10],
+                                ["supplement", 4, 2, 2, "Table S1.xlsx", 4]])
+
     def test_a_page_instead_of_the_file_is_recorded_as_it_was(self):
         """Which page Figshare's download address answered, for the record (2026-11-08)."""
         page = SimpleNamespace(ok=True, status=202, url="https://ndownloader.figshare.com/files/51439886?token=secret",

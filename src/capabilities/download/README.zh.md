@@ -33,6 +33,7 @@ download/
 │       └── shortfall.ts                   没生成的原因
 └── batch/                         多篇一起下的调度
     ├── batch.ts                       调度：开放来源和学校订阅下载两条线、暂停、接着下
+    ├── windowPlan.ts                  并行下载时学校订阅下载这一路同时开几个窗口、各下哪家（只有规则）
     ├── resume.ts                      接着下：上一批缺什么
     ├── batchFolder.ts                 批量文件夹里的 _run/ 和清单
     ├── batchSummary.ts、batchPapers.ts   结束卡片和进度窗口上的论文清单

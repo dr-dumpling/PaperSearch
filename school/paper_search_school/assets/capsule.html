@@ -123,8 +123,82 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .paper-status .steps { flex: 1; min-width: 0; margin-top: 0; }
 .paper-status .line { flex: 1; min-width: 0; margin-top: 0; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .paper-link:hover .name { text-decoration: underline; }
+/* 并行下载 (user, 2026-11-29, 乙): the papers downloading at once in the one paper's block, its height kept (its own
+   lines there, unseen, under the list). Two papers on two lines each; three and more on a line each (journal, step),
+   four to the block, more scrolling inside it with a thin bar and the edge with more faded. The one asking for the
+   user first, a small tag in its step's place; on a row, its own 跳过 (a click on the row shows its browser). */
+.paper.listing { position: relative; }
+.paper.listing > .name, .paper.listing > .where, .paper.listing > .paper-status { visibility: hidden; }
+.plist { position: absolute; top: 0; bottom: 0; left: -8px; right: -8px; padding: 0 8px; overflow: hidden;
+         display: flex; flex-direction: column; justify-content: space-between; }
+.pp { position: relative; margin: 0 -8px; padding: 0 8px; border-radius: 8px; cursor: pointer; }
+.pp.hover { background: var(--hover); }
+.pp:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.plist:not(.compact) .pp.hover { box-shadow: 0 0 0 4px var(--hover); }
+.pp .t { font-size: 13px; line-height: 18px; height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pp .s { display: flex; align-items: center; gap: 8px; height: 18px; margin-top: 3px; font-size: 12px; }
+.pp .j, .pp .jt { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; max-width: 48%; }
+.pp .jt { display: none; }
+.pp .s .steps, .pp .s .xfer { flex: 1; min-width: 0; margin-top: 0; }
+.pp .row-line, .pp .row-note { margin-left: auto; min-width: 0; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ask-tag { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 8px; box-sizing: border-box;
+           border-radius: 999px; border: 0.5px solid var(--warn-line); background: var(--warn-bg); color: var(--warn); font-size: 11.5px; white-space: nowrap; }
+.ask-tag svg.i { width: 12px; height: 12px; }
+.ask-tag .attention-countdown { margin-left: 2px; }
+.row-tools { display: none; gap: 3px; flex: none; }
+.pp.hover .row-tools { display: flex; }
+.row-tools button { display: inline-flex; align-items: center; gap: 3px; font: inherit; font-size: 11px; color: var(--dim); background: var(--bg);
+                    border: 0.5px solid var(--line); border-radius: 6px; padding: 1px 6px; cursor: pointer; }
+.row-tools button:hover { color: var(--fg); }
+.row-tools svg.i { width: 12px; height: 12px; }
+.plist:not(.compact) .row-tools { position: absolute; right: 6px; top: -2px; }
+.plist:not(.compact) .pp.hover .t { padding-right: 60px; }
+.plist.compact { display: block; }
+.plist.compact .pp { height: 25%; display: flex; align-items: center; }
+.plist.compact .pp .s { flex: 1; min-width: 0; margin-top: 0; }
+.plist.compact .j, .plist.compact .jt { flex: 1; max-width: none; color: var(--fg); font-size: 12.5px; }
+.plist.compact .s .steps, .plist.compact .s .xfer { flex: 0 0 132px; }
+.plist.compact .xfer .what { display: none; }
+.plist.compact .row-line, .plist.compact .row-note { max-width: 60%; }
+/* A row on a line of its own, pointed at (user's Mac, 2026-11-29: "可以变成2行…看到它大概的内容"): it opens into two
+   lines over the next row, the rows staying where they are: its title across the card, then its journal and its own
+   跳过 (its step is on the row the rest of the time). The lowest row opens upward. The line over the other row lets the
+   pointer through to that row, so every row can be pointed at. */
+.plist.compact .pp.hover { z-index: 2; }
+.plist.compact .pp.hover .s { position: absolute; left: 0; right: 0; top: 0; height: 200%; margin: 0; padding: 0 8px; box-sizing: border-box;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr 1fr; align-items: center; column-gap: 8px;
+  border-radius: 8px; border: 0.5px solid var(--line); background: linear-gradient(var(--hover), var(--hover)), var(--bg);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.14); pointer-events: none; }
+.plist.compact .pp.hover.up .s { top: -100%; }
+.plist.compact .pp.hover .jt { display: block; grid-area: 1 / 1 / 2 / 3; max-width: none; color: var(--fg); font-size: 13px; }
+.plist.compact .pp.hover .j { grid-area: 2 / 1; color: var(--faint); font-size: 12px; }
+.plist.compact .pp.hover .row-tools { grid-area: 2 / 2; pointer-events: auto; }
+.plist.compact .pp.hover .s > .steps, .plist.compact .pp.hover .s > .xfer, .plist.compact .pp.hover .s > .ask-tag,
+.plist.compact .pp.hover .s > .row-line, .plist.compact .pp.hover .s > .row-note { display: none; }
+/* The one asking for the user keeps its tag, in its journal's place. */
+.plist.compact .pp.asking.hover .s > .j { display: none; }
+.plist.compact .pp.asking.hover .s > .ask-tag { display: inline-flex; grid-area: 2 / 1; justify-self: start; margin-left: 0; }
+.plist.scrolls { overflow-y: auto; overscroll-behavior: contain; scroll-snap-type: y mandatory; padding-right: 6px; }
+.plist.scrolls .pp { scroll-snap-align: start; }
+.plist::-webkit-scrollbar { width: 4px; background: transparent; }
+.plist::-webkit-scrollbar-thumb { background: var(--faint); border-radius: 2px; }
+.plist.more-below { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent); }
+.plist.more-above { -webkit-mask-image: linear-gradient(to top, #000 calc(100% - 12px), transparent); mask-image: linear-gradient(to top, #000 calc(100% - 12px), transparent); }
+.plist.more-above.more-below { -webkit-mask-image: linear-gradient(transparent, #000 12px, #000 calc(100% - 12px), transparent); mask-image: linear-gradient(transparent, #000 12px, #000 calc(100% - 12px), transparent); }
 .paper-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .steps { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+/* A file arriving (the PDF, a supplementary file): how far it has come of its size, numbers only, the same in every
+   language; amber with a pause when nothing has come for a while, its words on hover (user, 2026-11-26). */
+.xfer { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; font-size: 12px; }
+.xfer .what, .xfer .amount { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.xfer .what { color: var(--dim); }
+.xfer svg.i { width: 13px; height: 13px; }
+.xfer .bar { flex: 1; min-width: 40px; height: 3px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.xfer .bar span { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
+.xfer .bar.unknown span { width: 30%; opacity: .55; }
+.xfer .amount { color: var(--accent); font-variant-numeric: tabular-nums; }
+.xfer.stalled .bar span { background: var(--warn-dot); }
+.xfer.stalled .amount { color: var(--warn); }
 .steps .bars { display: flex; gap: 3px; flex: 1; }
 .steps .bars span { flex: 1; height: 3px; border-radius: 2px; background: var(--track); }
 .steps .bars span.done { background: var(--ok); }
@@ -173,6 +247,25 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
                   background: var(--hover); border: 0.5px solid var(--line); border-radius: 6px; padding: 0 8px; }
 .settings input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .settings .err { color: var(--bad); font-size: 11px; text-align: right; margin: -6px 0 6px; }
+/* 同时下载 (user, 2026-11-29): serial or parallel in two buttons; parallel, its two numbers on a light grey panel,
+   each with − and + about a box that takes typing, their units in a column of their own (subgrid) so the boxes line up. */
+.settings .seg { display: inline-flex; border: 0.5px solid var(--line); border-radius: 7px; overflow: hidden; }
+.settings .seg button { font: inherit; font-size: 12px; padding: 3px 11px; border: none; background: transparent; color: var(--dim); cursor: pointer; }
+.settings .seg button.on { background: var(--accent); color: #fff; }
+.settings .sub-panel { background: var(--fill); border-radius: 8px; padding: 0 10px; margin: -2px 0 8px;
+                       display: grid; grid-template-columns: 1fr auto auto; column-gap: 6px; }
+.settings .sub-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding: 6px 0; font-size: 12px; color: var(--dim); }
+.settings .sub-row + .sub-row { border-top: 0.5px solid var(--line); }
+.settings .stepper { display: inline-flex; align-items: center; height: 24px; border: 0.5px solid var(--line); border-radius: 6px; background: var(--bg); overflow: hidden; }
+.settings .stepper button { width: 22px; height: 24px; border: none; background: none; color: var(--dim); font: inherit; font-size: 14px; line-height: 1; padding: 0; cursor: pointer; }
+.settings .stepper button:disabled { color: var(--faint); cursor: default; }
+.settings .stepper input { width: 30px; height: 24px; border: none; border-left: 0.5px solid var(--line); border-right: 0.5px solid var(--line); border-radius: 0; background: transparent; text-align: center; padding: 0; }
+.settings .sub-panel + .err { margin-top: -4px; }
+/* A tip of two columns, the left as wide as its words. */
+.mini-tip.wide { white-space: normal; word-break: keep-all; width: max-content; max-width: 286px; }
+.tip-grid { display: grid; grid-template-columns: max-content 1fr; column-gap: 10px; row-gap: 2px; }
+.tip-grid .k { min-width: 0; }
+.tip-after { margin-top: 4px; }
 /* The check of system notifications under its switch: a test, and what to change when they do not show. */
 #notify-test-button { margin-left: auto; margin-right: 10px; }
 #notify-test-button .btn { padding: 2px 9px; }
@@ -217,6 +310,7 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .nav-row svg.i:last-child { color: var(--faint); }
 .nav-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .nav-sub { font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-sub + .nav-sub { margin-top: 1px; }
 .settings-note { font-size: 11px; color: var(--ok); margin-top: 8px; }
 .key-group { font-size: 11px; color: var(--faint); margin: 12px 0 2px; }
 /* The home page's last line (user, 2026-11-21): PaperSearch Pro, a blue link at its left; the language at its
@@ -493,6 +587,16 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .attention-head { display: flex; align-items: center; gap: 6px; margin-bottom: 14px; color: var(--fg); }
 .attention-head b { flex: 1; font-size: 12px; }
 #root.card.warn { background: var(--bg); }
+/* 选择登录方式 (user, 2026-11-29): a sign-in chooser's ways, picked here, in a list of their own. */
+.prompt.choose-head { cursor: default; }
+.ways { margin-top: 10px; background: var(--bg); border: 0.5px solid var(--line); border-radius: 11px; overflow: hidden; }
+.way-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 12px; border: none; border-top: 0.5px solid var(--line);
+           background: none; font: inherit; font-size: 13px; color: var(--fg); text-align: left; cursor: pointer; }
+.way-row:first-child { border-top: none; }
+.way-row:hover { background: var(--hover); }
+.way-row:disabled { cursor: default; color: var(--dim); background: none; }
+.way-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.way-row svg.i { width: 15px; height: 15px; color: var(--faint); }
 
 /* The finished card: totals, failures by reason, what was saved. No text wraps. */
 .done-stats { margin-top: 12px; }
@@ -627,6 +731,7 @@ const ICONS = {
   skip: '<path d="M6 6l8 6-8 6z"/><path d="M18 6v12"/>',
   stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2"/>',
   pause: '<path d="M9 6.5v11M15 6.5v11"/>',
+  clip: '<path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/>',
   dots: '<circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/>',
   left: '<path d="M15 6l-6 6 6 6"/>',
   external: '<path d="M7 17L17 7M9 7h8v8"/>',
@@ -835,7 +940,9 @@ function pill() {
   if (v.mode === "attention") {
     const a = v.attention;
     return '<div class="pillrow icon-first capsule-drag-region">' + icon(a.login ? "lock" : "shield")
-      + '<button type="button" class="pill-prompt attention-target" data-act="show_browser" title="点击切到下载浏览器" aria-label="打开下载浏览器">'
+      // 选择登录方式: the card with the ways, not the browser (user, 2026-11-29).
+      + (a.ways ? '<button type="button" class="pill-prompt attention-target" data-act="expand" aria-label="选择登录方式">'
+        : '<button type="button" class="pill-prompt attention-target" data-act="show_browser" title="点击切到下载浏览器" aria-label="打开下载浏览器">')
       + '<b>' + esc(a.short) + '</b><span class="attention-countdown"></span></button></div>';
   }
   if (v.held_wait) {
@@ -851,7 +958,8 @@ function pill() {
       + (v.bad ? '<span class="dim">' + v.bad + " 篇失败</span>" : "") + "</div>";
   }
   if (v.mode === "running") {
-    const where = [v.part, v.publisher].filter(Boolean).join(" · ");
+    // Papers listed: how many at once in the publisher's place.
+    const where = [v.part, papersAtOnce() ? "同时 " + v.papers.length + " 篇" : v.publisher].filter(Boolean).join(" · ");
     return '<div class="pillrow capsule-drag-region">' + ring(v.pct, 24, 3, "")
       + '<span class="count">' + (v.total ? v.done + "/" + v.total : v.done) + "</span>"
       + (where ? '<span class="dim">' + esc(where) + "</span>" : "") + '<span class="dot"></span>'
@@ -882,7 +990,62 @@ function header(title, sub, closable, note) {
     + '" title="' + (closable ? "关闭" : "最小化到程序坞") + '">' + icon(closable ? "close" : "minimize") + "</button></div></div>";
 }
 
+// A file arriving, in the row of the paper's step: what it is (PDF, or a supplementary file's place among them),
+// its share of its size, what has come (progress_view.transfer_view).
+function transferRow(t) {
+  const tip = t.stalled ? t.said : t.name;
+  const share = t.share === null || t.share === undefined ? null : Math.max(2, Math.min(100, Number(t.share)));
+  return '<div class="xfer' + (t.stalled ? " stalled" : "") + '"' + (tip ? ' title="' + esc(tip) + '"' : "") + ">"
+    + '<span class="what">' + (t.kind === "supplement" ? icon("clip") : "") + esc(t.label) + "</span>"
+    + '<div class="bar' + (share === null ? " unknown" : "") + '"><span' + (share === null ? "" : ' style="width:' + share + '%"') + "></span></div>"
+    + '<span class="amount">' + (t.stalled ? icon("pause") : "") + esc(t.amount) + "</span></div>";
+}
+
+// A paper's step among its steps: the bars, done, now and to come, and the step's name.
+const stepsRow = (step, steps) => '<div class="steps"><div class="bars">' + steps.map((_, i) =>
+  "<span" + (i < step.index ? ' class="done"' : i === step.index ? ' class="now"' : "") + "></span>").join("")
+  + '</div><span class="label">' + esc(step.label) + "</span></div>";
+
+// 并行下载 (user, 2026-11-29): papers downloading at once, listed from two on (progress_view._papers); a prompt
+// picked from in the card itself (选择登录方式) is the card's.
+const papersAtOnce = () => (V.papers || []).length > 1 && !(V.attention && V.attention.ways)
+  && (V.mode !== "attention" || V.papers.some((p) => p.ask));
+let hoverRow = "", rowNote = null;  // the row the pointer is on, the answer to a click on a row's button
+function paperRow(p, compact) {
+  const said = rowNote && rowNote.current === p.current && Date.now() < rowNote.until ? rowNote.text : p.notice;
+  const title = p.title || p.current;
+  let right = "";
+  if (p.ask) {
+    right = '<span class="ask-tag">' + icon(p.ask.login ? "lock" : "shield") + "<span>" + esc(p.ask.short) + "</span>"
+      + (p.current === V.current ? '<span class="attention-countdown"></span>' : "") + "</span>";
+  } else if (said) right = '<span class="row-note" title="' + esc(said) + '">' + esc(said) + "</span>";
+  else if (p.transfer) right = transferRow(p.transfer);
+  else if (p.step) right = stepsRow(p.step, p.steps);
+  else if (p.line) right = '<span class="row-line" title="' + esc(p.line) + '">' + esc(p.line) + "</span>";
+  // Its own 跳过 (a click on the row itself shows its browser; user's Mac, 2026-11-29: no 浏览器 button beside it).
+  const tools = '<span class="row-tools"><button type="button" data-act="skip_item" data-current="' + esc(p.current)
+    + '" aria-label="跳过本篇">' + icon("skip") + "跳过</button></span>";
+  // A click on the row shows its browser window, as the one paper's block does. No tooltip of the whole title (user's
+  // Mac, 2026-11-29: "那个有点丑"; the paper's page in its window says it).
+  return '<div class="pp' + (p.ask ? " asking" : "") + '" role="button" tabindex="0" data-act="show_browser" data-current="'
+    + esc(p.current) + '" aria-label="' + esc(title) + '">' + (compact ? "" : '<div class="t">' + esc(title) + "</div>")
+    + '<div class="s"><span class="j">' + esc(p.journal) + "</span>" + (compact ? '<span class="jt">' + esc(title) + "</span>" : "")
+    + right + tools + "</div></div>";
+}
+function paperRows() {
+  const papers = V.papers, compact = papers.length > 2;
+  return '<div class="paper listing"><div class="name"></div><div class="where"></div><div class="paper-status"></div>'
+    + '<div class="plist' + (compact ? " compact" : "") + (papers.length > (compact ? 4 : 2) ? " scrolls" : "") + '">'
+    + papers.map((p) => paperRow(p, compact)).join("") + "</div></div>";
+}
+// The list's edges with more beyond them, faded.
+function fadeEdges(list) {
+  list.classList.toggle("more-below", list.scrollTop + list.clientHeight < list.scrollHeight - 2);
+  list.classList.toggle("more-above", list.scrollTop > 2);
+}
+
 function paperBlock() {
+  if (papersAtOnce()) return paperRows();
   const v = V;
   const note = flash.text && Date.now() < flash.until ? flash.text : v.notice;
   // The paper being downloaded: a click shows its browser while it has one (user request, 2026-11-08).
@@ -896,10 +1059,10 @@ function paperBlock() {
   // The step or the lane's line in one row of its own height, there when neither is (see .paper-status); a line
   // longer than the row says the rest on hover.
   html += '<div class="paper-status">';
-  if (v.step) {
-    html += '<div class="steps"><div class="bars">' + v.steps.map((_, i) =>
-      "<span" + (i < v.step.index ? ' class="done"' : i === v.step.index ? ' class="now"' : "") + "></span>").join("")
-      + '</div><span class="label">' + esc(v.step.label) + "</span></div>";
+  if (v.transfer) {
+    html += transferRow(v.transfer);
+  } else if (v.step) {
+    html += stepsRow(v.step, v.steps);
   } else if (v.line) {
     html += '<div class="line" title="' + esc(v.line) + '">' + esc(v.line) + "</div>";
   }
@@ -917,7 +1080,8 @@ function actionsBlock() {
     + (V.folder ? '<button class="btn link" data-act="folder">' + icon("folder") + "文件夹</button>" : "")
     + '<span class="grow"></span>';
   if (V.actions) {
-    html += '<button class="btn" data-act="skip_item">' + icon("skip") + "跳过</button>"
+    // Papers listed: each row skips its own (on the row).
+    html += (papersAtOnce() ? "" : '<button class="btn" data-act="skip_item">' + icon("skip") + "跳过</button>")
       + '<button class="btn" data-act="confirm">' + icon("stop") + "终止</button>"
       // Only the problem report is left behind it: whether the school has access the download
       // finds itself, the "no access" marks are gone (user, 2026-11-16).
@@ -1003,7 +1167,11 @@ function runningCard() {
   // paper; once 登录并继续 is pressed, what comes next (user, 2026-11-15).
   const asked = v.held_wait && resumeAsked();
   const paper = v.held_wait ? '<div class="paper"><div class="line">' + esc(asked ? "如需登录，会打开学校登录页" : v.line) + "</div></div>" : paperBlock();
-  return '<div class="card-body">' + header(asked ? "正在继续下载" : v.headline, sub, false, v.switch_note) + paper + heldBlock()
+  // Papers listed: how many at once, and an answer to a click on the card in the line under it (no paper's line to say it).
+  const listed = !v.held_wait && papersAtOnce();
+  const title = asked ? "正在继续下载" : listed ? "同时下载 " + v.papers.length + " 篇" : v.headline;
+  const note = listed && flash.text && Date.now() < flash.until ? flash.text : v.switch_note;
+  return '<div class="card-body">' + header(title, sub, false, note) + paper + heldBlock()
     + '<div class="stats">' + stat("ok", v.ok, "成功", "var(--ok)")
     + stat("failed", v.bad, "失败", "var(--bad)")
     + (holding() ? stat(retryCount() ? "retry" : "", retryCount(), "重试", retryCount() ? "var(--warn-dot)" : "") : "")
@@ -1011,8 +1179,32 @@ function runningCard() {
     + actionsBlock() + "</div>";
 }
 
+// A way's name without the school's, the card's line saying it already ("Hongmulan University - Staff": "Staff").
+function wayName(way, school) {
+  const rest = school && way.startsWith(school) ? way.slice(school.length) : "";
+  return /^\s*[-–—:：|]\s*\S/.test(rest) ? rest.replace(/^\s*[-–—:：|]\s*/, "") : way;
+}
+// 选择登录方式 (user, 2026-11-29): the ways a sign-in chooser offers, one picked here; pressed in the browser by the
+// download and kept for the school, so asked once a school.
+function chooseCard() {
+  const a = V.attention, picked = wayPicked === V.current + "|" + (a.school || "");
+  let html = '<div class="card-body"><div class="attention-head capsule-drag-region"><b>PaperSearch</b>'
+    + '<div class="tools">' + pinButton()
+    + '<button class="iconbtn" data-act="minimize" aria-label="最小化">' + icon("minimize") + '</button>'
+    + '<button class="iconbtn" data-act="close" aria-label="关闭">' + icon("close") + '</button></div></div>'
+    + '<div class="prompt attention-target choose-head">' + icon("lock")
+    + '<div class="attention-copy"><div class="t">' + esc(a.short) + '</div><div class="s">' + esc(a.school || "") + '</div></div></div>'
+    + '<div class="ways">' + a.ways.map((way, i) => '<button type="button" class="way-row" data-act="choose_way" data-way="' + i + '"'
+      + (picked ? " disabled" : "") + '><span>' + esc(wayName(way, a.school || "")) + '</span>' + icon("right") + '</button>').join("") + '</div>';
+  html += '<div class="actions"><button class="iconbtn' + (newerVersion() ? " has-dot" : "") + '" data-act="settings" aria-label="设置">' + icon("gear")
+    + '</button><span class="grow"></span>';
+  if (V.actions) html += '<button class="btn" data-act="skip_item">跳过本篇</button><button class="btn" data-act="confirm">终止</button>';
+  return html + "</div></div>";
+}
+
 function attentionCard() {
   const a = V.attention;
+  if (a.ways) return chooseCard();
   const title = a.short;
   let html = '<div class="card-body"><div class="attention-head capsule-drag-region"><b>PaperSearch</b>'
     + '<div class="tools">' + pinButton()
@@ -1216,12 +1408,11 @@ const field = (name) => settings.fields.find((f) => f.name === name);
 // The user's own folder as ~ on the home page's line (user, 2026-11-21: /Users/<name>/Downloads and the hourly limit
 // did not fit one line in English); the download page shows the folder whole.
 const shortPath = (path) => String(path || "").replace(/^(?:\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)(?=[\/\\]|$)/, "~");
-// The folder on that line whole when it fits; else its middle folders left out, the first ones first, then all but its
-// own name (user, 2026-11-24, 乙: D:\Project-XY\References and the hourly limit cut short in English). Measured once
-// the page is drawn and translated, at the card's own width.
+// The folder on its line whole when it fits; else its middle folders left out, the first ones first, then all but its
+// own name (user, 2026-11-24, 乙: D:\Project-XY\References). Measured once the page is drawn, at the card's own width.
 function fitPaths(node) {
   node.querySelectorAll(".nav-sub[data-path]").forEach((line) => {
-    const whole = line.dataset.path, rest = tr(line.dataset.rest || "");
+    const whole = line.dataset.path;
     const sep = whole.includes("\\") ? "\\" : "/";
     const path = whole.length > 3 ? whole.replace(/[\\/]+$/, "") : whole;
     const parts = path.split(sep), head = parts[0], last = parts[parts.length - 1], middle = parts.slice(1, -1);
@@ -1229,7 +1420,7 @@ function fitPaths(node) {
     for (let k = 1; k <= middle.length; k++) tries.push([head, "…", ...middle.slice(k), last].join(sep));
     if (parts.length > 1) tries.push("…" + sep + last);
     for (const each of tries) {
-      line.textContent = rest ? each + " · " + rest : each;
+      line.textContent = each;
       if (line.scrollWidth <= line.clientWidth) return;
     }
   });
@@ -1237,7 +1428,10 @@ function fitPaths(node) {
 function settingsHome() {
   const hourly = field("hourly"), login = field("login");
   const rows = [
-    ["download", "folder", "下载", [shortPath(settings.download_dir), hourly ? "每家每小时 " + hourly.value + " 篇" : ""], "", true],
+    // Two lines (user, 2026-11-29): the folder; the hourly limit and serial or parallel, which fit one line in each
+    // language without 同时下载's own words.
+    ["download", "folder", "下载", [shortPath(settings.download_dir)], "", true,
+      [[hourly ? "每家每小时 " + hourly.value + " 篇" : "", parallelLine()].filter(Boolean).join(" · ")]],
     ["wait", "clock", "等待和提醒", [login ? "登录页 " + login.value + " 秒" : "", "系统通知" + (notifyOn ? "开" : "关")]],
     ["keys", "key", "API key", [apiKeys && apiKeys.ok ? "已填 " + apiKeys.filled + "/" + apiKeys.total : ""]],
   ];
@@ -1263,14 +1457,15 @@ function languageMenu() {
       + '<div class="lang-more">' + esc("更多语言陆续加入") + "</div></div>" : "") + "</span>";
 }
 
-// A row that opens a page: its icon, its name, what it holds now.
-function navRow([page, glyph, title, sub, badge, folderFirst]) {
-  // folderFirst: its line begins with a folder, fitted to the line once drawn (fitPaths).
-  const fitted = folderFirst && sub[0] ? ' data-path="' + esc(sub[0]) + '" data-rest="' + esc(sub.slice(1).filter(Boolean).join(" · ")) + '"' : "";
+// A row that opens a page: its icon, its name, what it holds now (``more``: lines of their own under it).
+function navRow([page, glyph, title, sub, badge, folderFirst, more]) {
+  // folderFirst: its line is a folder, fitted to the line once drawn (fitPaths).
+  const fitted = folderFirst && sub[0] ? ' data-path="' + esc(sub[0]) + '"' : "";
   return '<button type="button" class="nav-row" data-act="settings_page" data-page="' + page + '">' + (glyph === "pro-app" ? appIcon(16, true) : icon(glyph))
     + '<span class="nav-text"><span class="nav-title">' + esc(title)
     + (badge ? '<span class="pro-pill feature">' + esc(badge) + "</span>" : "") + '</span><span class="nav-sub"' + fitted + ">"
-    + esc(sub.filter(Boolean).join(" · ")) + "</span></span>" + icon("right") + "</button>";
+    + esc(sub.filter(Boolean).join(" · ")) + "</span>"
+    + (more || []).filter(Boolean).map((line) => '<span class="nav-sub">' + esc(line) + "</span>").join("") + "</span>" + icon("right") + "</button>";
 }
 
 function fieldRows(page) {
@@ -1300,7 +1495,42 @@ function settingsDownload() {
     + '<button class="btn" data-act="choose_folder">选择…</button></div>'
     + '<div class="hint">用于后续下载；命令中指定路径时优先使用指定路径。</div>'
     + (settingsErrors.download_dir ? '<div class="err">' + esc(settingsErrors.download_dir) + '</div>' : '') + '</div>'
-    + fieldRows("download") + settingsFoot();
+    + fieldRows("download") + concurrencyRows() + settingsFoot();
+}
+
+// 同时下载 (user, 2026-11-29): serial by default; parallel, how many publishers at once (不同出版社) and how many papers
+// of one publisher at once (同一出版社), at least 1 each and no upper bound. What they mean in the tip on its small icon,
+// not on the page. Saved with 保存, like the page's other values.
+const parallelDraft = () => ("parallel" in settingsDraft ? settingsDraft.parallel : settings.parallel === true);
+const fieldDraft = (name) => { const f = field(name); return f ? String(name in settingsDraft ? settingsDraft[name] : f.value) : "1"; };
+// The home page's line: 串行, or the publishers at once.
+const parallelLine = () => !field("pubs") ? "" : settings.parallel === true
+  ? "并行，" + field("pubs").value + " 家 × " + (field("each") ? field("each").value : 1) + " 篇" : "串行";
+function stepper(name) {
+  const value = fieldDraft(name), f = field(name);
+  return '<span class="stepper"><button type="button" data-act="step" data-field-step="' + esc(name) + '" data-delta="-1"'
+    + (!(Number(value) > 1) ? " disabled" : "") + ' aria-label="减少">−</button>'
+    + '<input data-field="' + esc(name) + '" value="' + esc(value) + '" inputmode="numeric" aria-label="' + esc(f ? f.label : name) + '">'
+    + '<button type="button" data-act="step" data-field-step="' + esc(name) + '" data-delta="1" aria-label="增加">+</button></span>';
+}
+function concurrencyRows() {
+  if (!field("pubs") || !field("each")) return "";
+  const parallel = parallelDraft();
+  // English and French say no unit after 不同出版社's number (user, 2026-11-29); its column stays, so the boxes line up.
+  const unit = (name) => (name === "pubs" && ["en", "fr"].includes(lang) ? "" : field(name).unit);
+  const sub = (name) => '<div class="sub-row"><span>' + esc(field(name).label) + "</span>" + stepper(name)
+    + "<span>" + esc(unit(name)) + "</span></div>";
+  const errors = ["pubs", "each"].filter((name) => settingsErrors[name]).map((name) => '<div class="err">' + esc(settingsErrors[name]) + "</div>").join("");
+  return '<div class="row tip-row"><span class="tip-label">同时下载<span class="mini-wrap info" tabindex="0" aria-label="说明">' + icon("info")
+    + '<span class="mini-tip left wide" role="tooltip"><div class="tip-grid">'
+    + '<span class="k">串行</span><span>逐篇下载</span>'
+    + '<span class="k">并行</span><span>同时下载 = 出版社数 × 每家篇数</span>'
+    + "<span></span><span>例：2 家 × 1 篇 = 同时下载 2 篇</span></div>"
+    + '<div class="tip-after">并行数越多，触发风控风险越高，建议合理设置</div></span></span></span>'
+    + '<span class="seg" role="radiogroup" aria-label="同时下载">'
+    + '<button type="button" role="radio" data-act="parallel_mode" data-mode="serial" aria-checked="' + !parallel + '"' + (parallel ? "" : ' class="on"') + ">串行</button>"
+    + '<button type="button" role="radio" data-act="parallel_mode" data-mode="parallel" aria-checked="' + parallel + '"' + (parallel ? ' class="on"' : "") + ">并行</button></span></div>"
+    + (parallel ? '<div class="sub-panel">' + sub("pubs") + sub("each") + "</div>" + errors : "");
 }
 
 // 失败后自动重试 (user, 2026-11-24): off by default; what it retries in a tip on its small icon, not on the page.
@@ -1635,18 +1865,23 @@ function settingsMarkdown() {
 }
 
 // The school sign-in page (PaperSearch Pro): the schools saved, each with its account, filled in on the
-// school's own login page once Pro has tested that school; one of them the default for downloads, switched
+// school's own login page, tested or not (user, 2026-11-28: the tag only says whether Pro has tested it, 已验证 or
+// 未验证; what keeps a school from being filled in is told during the download); one of them the default for downloads, switched
 // here; another added by finding it in the federations' lists, in any language (user, 2026-11-20). The saved
 // password in its field, hidden until the eye shows it (the user's: they may see it).
 function schoolTag(status) {
-  if (status === "verified" || status === "surveyed") return ["fill", "自动填写"];
-  if (status === "trial") return ["trial", "实测中"];
-  if (status === "check") return ["check", "需自己登录"];
-  return ["none", "暂不支持"];
+  if (status === "verified" || status === "surveyed") return ["fill", "已验证"];
+  return ["none", "未验证"];
 }
 function tagHtml(status) {
   const [cls, text] = schoolTag(status);
   return '<span class="tag ' + cls + '">' + esc(text) + "</span>";
+}
+function entryTagHtml(s) {
+  const app = ["微信", "企业微信", "钉钉"].includes(s.app) ? s.app : "";
+  const text = s.entry === "check_first" ? "先验证一次" : s.entry === "sms_only" ? "短信登录"
+    : s.entry === "qr_only" ? ({"微信": "微信扫码", "企业微信": "企业微信扫码", "钉钉": "钉钉扫码"}[app] || "扫码登录") : "";
+  return text ? '<span class="tag check">' + esc(text) + '</span>' : "";
 }
 // A school's name in the window's language (user, 2026-11-21): in English its English name; in another its name in
 // that language where Pro has one (Wikidata's), in Traditional Chinese else its Chinese one (tr() turns its
@@ -1734,7 +1969,7 @@ function loginSchool(s, index) {
   const row = '<button type="button" class="login-row ls-head' + (shown && items.length ? " with-menu" : "") + '" data-act="login_open" data-key="'
     + esc(s.key) + '" aria-expanded="' + shown + '">'
     + (many ? '<span class="ls-n">' + (index + 1) + "</span>" : "") + '<span class="ls-name">' + esc(schoolName(s)) + "</span>"
-    + (s.current ? '<span class="tag default">' + esc("默认") + "</span>" : "") + tagHtml(s.status)
+    + (s.current ? '<span class="tag default">' + esc("默认") + "</span>" : "") + tagHtml(s.status) + entryTagHtml(s)
     + (shown ? "" : '<span class="ls-acct">' + esc(s.saved ? (s.enabled ? s.username : "已关闭") : "未填账号") + "</span>")
     + icon(shown ? "down" : "right") + "</button>";
   if (!shown) return '<div class="login-school">' + row + "</div>";
@@ -1789,7 +2024,7 @@ function loginFound() {
   if (!schoolFound) return "";
   if (!schoolFound.ok) return '<div class="err" role="status">' + esc(schoolFound.error || "查找失败") + "</div>";
   return (schoolFound.results || []).map((s) => '<div class="login-found"><span class="ls-name">' + esc(schoolName(s)) + "</span>"
-    + (s.federation ? '<span class="ls-fed">' + esc(s.federation) + "</span>" : "") + tagHtml(s.status)
+    + (s.federation ? '<span class="ls-fed">' + esc(s.federation) + "</span>" : "") + tagHtml(s.status) + entryTagHtml(s)
     + (s.added ? '<span class="ls-fed" style="margin-left:auto">' + esc("已添加") + "</span>"
       : '<button class="btn" data-act="add_school" data-key="' + esc(s.key) + '">' + esc("添加") + "</button>") + "</div>").join("")
     + (schoolFound.note ? '<div class="err" role="status">' + esc(schoolFound.note) + "</div>" : "");
@@ -1875,7 +2110,7 @@ function supportRows(list, where = null) {
   // Its name in the window's language (schoolName), wrapped when long; found by a search, where it is beside it (its
   // country, or its part of the country open).
   return list.map((s) => '<div class="login-found"><span class="ls-name">' + esc(schoolName(s))
-    + (where && where(s) ? '<span class="ls-fed"> · ' + esc(where(s)) + "</span>" : "") + "</span>" + tagHtml(s.status) + "</div>").join("");
+    + (where && where(s) ? '<span class="ls-fed"> · ' + esc(where(s)) + "</span>" : "") + "</span>" + tagHtml(s.status) + entryTagHtml(s) + "</div>").join("");
 }
 function supportRow(act, key, count, open) {
   return '<button type="button" class="row" data-act="' + act + '" data-key="' + esc(key) + '"'
@@ -1945,11 +2180,11 @@ function settingsLoginSchools() {
   if (!supportList.ok) return head + '<div class="err" style="text-align:left">' + esc(supportList.error || "读取失败") + "</div>";
   const all = supportSchools();
   const filled = all.filter((s) => s.status === "surveyed" || s.status === "verified").length;
-  const check = all.filter((s) => s.status === "check").length;
+  const check = all.length - filled;
   // The numbers, each saying what it counts, on the first page only; the line explaining them was removed (user,
   // 2026-11-21).
-  const stats = supportOpen ? "" : '<div class="stats" style="margin-top:10px"><div><b>' + filled + "</b><span>" + esc("所学校自动填写账号密码")
-    + "</span></div><div><b>" + check + "</b><span>" + esc("所学校需自己登录") + "</span></div></div>";
+  const stats = supportOpen ? "" : '<div class="stats" style="margin-top:10px"><div><b>' + filled + "</b><span>" + esc("所学校已验证")
+    + "</span></div><div><b>" + check + "</b><span>" + esc("所学校未验证") + "</span></div></div>";
   const hint = supportOpen ? "搜索学校" : "搜索学校或地区";
   return '<div class="support-top">' + head + stats
     + '<label class="support-search">' + icon("search") + '<input id="support-filter" type="search" autocomplete="off" spellcheck="false" value="'
@@ -2149,7 +2384,9 @@ function keyError(text, tone) {
 let lastCls = "", lastPlace = "", hovering = false, closing = false, dragging = false, endingDrag = false;
 let dragReady = Promise.resolve();
 let attentionPointer = null;
+let waysShown = "", wayPicked = "";  // 选择登录方式: the prompt the card opened on, the one picked from
 let renderedAttention = null;
+let lastAsking = "";
 
 function updateAttentionCountdown() {
   const a = V.attention;
@@ -2169,12 +2406,13 @@ function render(force) {
   if (panel === "settings") html = settingsCard();
   else if (!open) { html = pill(); shape = "pill"; }
   else if (panel === "papers" && V.lists && (V.mode === "running" || V.mode === "done")) html = papersCard();
-  else if (V.mode === "attention") html = attentionCard();
-  else if (V.mode === "running") html = runningCard();
+  // Papers listed (并行下载): the one asking for the user is a row of the running card, the card not amber.
+  else if (V.mode === "attention" && !papersAtOnce()) html = attentionCard();
+  else if (V.mode === "running" || V.mode === "attention") html = runningCard();
   else if (V.mode === "done") html = doneCard();
   else html = idleCard();
-  const cls = shape + (V.mode === "attention" && panel !== "settings" ? " warn" : "");
   const attention = V.mode === "attention" && panel !== "settings";
+  const cls = shape + (attention && (shape === "pill" || !papersAtOnce()) ? " warn" : "");
   const sameTask = !attention || (renderedAttention?.current === V.current
     && renderedAttention?.run_id === V.run_id);
   const unchanged = !force && sameTask && html === lastHtml && cls === lastCls;
@@ -2189,6 +2427,10 @@ function render(force) {
     // A scrolled list keeps its place while its page is redrawn (a key opened or saved, a group opened).
     const place = panel + ":" + (panel === "settings" ? settingsPage : papersKind);
     const scrolled = place === lastPlace ? root.querySelector(".papers-scroll, .keys-scroll")?.scrollTop || 0 : 0;
+    // The papers downloading at once keep their place too, back at the top when one comes to ask for the user.
+    const asking = (V.papers || []).filter((p) => p.ask).map((p) => p.current).join(" ");
+    const rowsAt = asking === lastAsking ? root.querySelector(".plist")?.scrollTop || 0 : 0;
+    lastAsking = asking;
     // The page itself scrolled (支持的学校's long list) keeps its place too (user, 2026-11-21: a press on the card's
     // background, which starts and ends a drag, drew it again at its top), put back once it scrolls (keepSupportPlace).
     if (pageScroll !== null) { keepScroll = pageScroll || null; pageScroll = null; }
@@ -2198,6 +2440,9 @@ function render(force) {
     root.innerHTML = '<div class="surface">' + html + "</div>";
     const list = root.querySelector(".papers-scroll, .keys-scroll");
     if (list) list.scrollTop = scrolled;
+    const rows = root.querySelector(".plist.scrolls");
+    if (rows) { rows.scrollTop = rowsAt; fadeEdges(rows); }
+    if (hoverRow) markRow(hoverRow, true);
     localize(root);
     fitPaths(root);
     if (panel === "settings") holdSettingsHeight();
@@ -2310,6 +2555,12 @@ async function tick() {
   // A prompt only turns the capsule amber (with a system notification); hovering opens it.
   // Once the prompt is handled an open card folds back unless the pointer is on it.
   if (before === "attention" && V.mode !== "attention" && !hovering && !dragging && !panel && !pinned) open = false;
+  // 选择登录方式 opens the card itself, once a prompt (user, 2026-11-29): its ways are picked here, not in the browser,
+  // and asked once a school.
+  const asked = V.mode === "attention" && V.attention && V.attention.ways ? V.current + "|" + (V.attention.school || "") : "";
+  if (asked && asked !== waysShown) { open = true; panel = ""; }
+  waysShown = asked;
+  if (!asked) wayPicked = "";
   if (panel === "papers" && open) await loadPapers();  // an open list follows the download
   render(switched);
   // Also detect a real pointer departure when clamping moved the window away
@@ -2318,6 +2569,15 @@ async function tick() {
 }
 
 function say(text) { flash = { text: text, until: Date.now() + 6000 }; render(true); }
+/** The download's answers to 切到浏览器 when it did: not shown (``act``). */
+const SWITCHED = ["正在切到下载浏览器", "已切到下载浏览器"];
+// The answer to a row's button, on that row (已跳过 for its skip) and under the headline, which a row pointed at
+// does not cover (user's Mac, 2026-11-29: what a click on 浏览器 answered was not to be seen).
+function sayOnRow(current, text) {
+  rowNote = { current, text: text === "已跳过本篇，进入下一篇" ? "已跳过" : text, until: Date.now() + 6000 };
+  flash = { text, until: Date.now() + 6000 };
+  render(true);
+}
 
 let inputActivation = Promise.resolve();
 async function act(action, target) {
@@ -2359,10 +2619,19 @@ async function act(action, target) {
     }
     case "show_paper": return say(await api().show_paper(Number(target.dataset.index)));
     case "group": return toggleGroup(Number(target.dataset.group));
+    case "choose_way": {
+      wayPicked = v.current + "|" + (v.attention && v.attention.school || "");
+      render(true);  // its ways pressed no more while the download takes the pick
+      return say(await api().choose_way(Number(target.dataset.way), v.current, v.run_id));
+    }
     case "show_browser": {
       try { await inputActivation; }
       catch (error) { return say("未能激活进度窗口，请重试"); }
-      return say(await api().act("show_browser", v.current, v.run_id));
+      const row = target && target.dataset && target.dataset.current;
+      const said = await api().act("show_browser", row || v.current, v.run_id);
+      // Switched: nothing said, the browser in front says it (user's Mac, 2026-11-29); only why it did not.
+      if (SWITCHED.includes(said)) return;
+      return row ? sayOnRow(row, said) : say(said);
     }
     case "report":
       if (panel === "report") { panel = ""; return render(true); }
@@ -2373,7 +2642,9 @@ async function act(action, target) {
     case "cancel": panel = ""; return render(true);
     case "stop": panel = ""; return say(await api().act("stop_batch", v.current, v.run_id));
     case "skip_item":
-      panel = ""; return say(await api().act(action, v.current, v.run_id));
+      panel = "";
+      if (target && target.dataset && target.dataset.current) return sayOnRow(target.dataset.current, await api().act(action, target.dataset.current, v.run_id));
+      return say(await api().act(action, v.current, v.run_id));
     case "resume_held": {
       heldAsked = { run: v.run_id, keys: heldKeys() };
       render(true);
@@ -2694,13 +2965,39 @@ async function act(action, target) {
         const input = root.querySelector('input[data-field="' + f.name + '"]');
         if (input) { input.value = f.default; settingsDraft[f.name] = String(f.default); }
       }
+      if (settingsPage === "download" && field("pubs")) {
+        // 同时下载 back to serial, its two numbers to theirs.
+        for (const f of fieldsOn("parallel")) settingsDraft[f.name] = String(f.default);
+        settingsDraft.parallel = false;
+        return render(true);
+      }
       return;
+    case "parallel_mode": {
+      const parallel = target.dataset.mode === "parallel";
+      if (parallel === parallelDraft()) return;
+      settingsDraft.parallel = parallel;
+      // Parallel at 1 and 1 is serial: 不同出版社 starts at 2, 同一出版社 stays (user, 2026-11-29).
+      if (parallel && fieldDraft("pubs") === "1" && fieldDraft("each") === "1") settingsDraft.pubs = "2";
+      return render(true);
+    }
+    case "step": {
+      const name = target.dataset.fieldStep, input = root.querySelector('input[data-field="' + name + '"]');
+      if (!input) return;
+      const now = Number.parseInt(input.value, 10);
+      const next = Math.max(1, (Number.isFinite(now) ? now : 1) + Number(target.dataset.delta));
+      input.value = String(next);
+      settingsDraft[name] = input.value;
+      const minus = input.parentElement.querySelector('button[data-delta="-1"]');
+      if (minus) minus.disabled = next <= 1;
+      return;
+    }
     case "save": {
       // Only this page's fields; the notification switch has saved itself.
       const values = {};
       root.querySelectorAll("input[data-field]").forEach((input) => { values[input.dataset.field] = input.value; });
       const folder = root.querySelector('#download-dir');
-      const result = await api().save_settings(values, folder ? folder.value : null);
+      const result = await api().save_settings(values, folder ? folder.value : null,
+        settingsPage === "download" && field("pubs") ? parallelDraft() : null);
       if (!result.ok) {
         settingsErrors = result.errors || {};  // what was typed stays in settingsDraft
         return render(true);
@@ -2713,10 +3010,10 @@ async function act(action, target) {
 
 // A paper list scrolls; pressing in it must not drag the window. Nor in 支持的学校's list (user, 2026-11-21: a press
 // between its rows dragged, and the redraw after it went back to the top).
-const interactive = (target) => target.closest('button, input, select, textarea, a, [contenteditable="true"], [role="button"], .paper-list, .papers-scroll, .keys-scroll, #support-list');
+const interactive = (target) => target.closest('button, input, select, textarea, a, [contenteditable="true"], [role="button"], .paper-list, .papers-scroll, .keys-scroll, #support-list, .plist');
 root.addEventListener("pointerdown", (event) => {
   if (event.button === 0 && api().activate_on_input) inputActivation = api().activate_on_input();
-  if (event.button === 0 && event.target.closest(".attention-target")) {
+  if (event.button === 0 && event.target.closest(".attention-target, .pp.asking")) {
     attentionPointer = event.pointerId;
     clearTimeout(hoverTimer); clearTimeout(leaveTimer);
   }
@@ -2775,8 +3072,12 @@ window.addEventListener("blur", finishDrag);
 root.addEventListener("input", (event) => {
   // What is typed goes into the page's model at once, so that a redraw keeps it.
   const input = event.target;
-  if (input.dataset.field) settingsDraft[input.dataset.field] = input.value;
-  else if (input.id === "download-dir") settingsDraft.download_dir = input.value;
+  if (input.dataset.field) {
+    settingsDraft[input.dataset.field] = input.value;
+    // 同时下载's boxes: − only above 1.
+    const minus = input.closest(".stepper")?.querySelector('button[data-delta="-1"]');
+    if (minus) minus.disabled = !(Number.parseInt(input.value, 10) > 1);
+  } else if (input.id === "download-dir") settingsDraft.download_dir = input.value;
   else if (input.dataset.key && editing) editValues[input.dataset.key] = input.value;
   // The sign-in page's fields and 添加学校 (user, 2026-11-20: a click elsewhere had emptied them).
   else if (input.id === "login-user") loginValues.username = input.value;
@@ -2856,12 +3157,50 @@ async function observeHover(inside, force = false) {
   if (!force && lastNativePointer && pointer.x === lastNativePointer.x && pointer.y === lastNativePointer.y) return;
   lastNativePointer = pointer;
   setHover(pointer.inside, force);
+  // The row under the pointer, from where the window says it is: with the browser in front the page gets no pointer
+  // moves, and a row stayed marked until the window was clicked (user's Mac, 2026-11-29).
+  if (!pointer.inside) markRow("");
+  else if (typeof pointer.page_x === "number") {
+    const under = document.elementFromPoint(pointer.page_x, pointer.page_y);
+    markRow(under?.closest?.(".pp")?.dataset.current || "");
+  }
 }
+// While papers are listed, the pointer is asked for more often than the download's state (the row under it).
+setInterval(() => {
+  if (open && !panel && papersAtOnce() && document.body.classList.contains("mac") && !document.hasFocus()) observeHover();
+}, 150);
 root.addEventListener("mouseenter", () => observeHover(true));
 root.addEventListener("mouseleave", () => {
   attentionPointer = null;
+  markRow("");
   observeHover(false);
 });
+// The row the pointer is on (并行下载), kept as the card is drawn again under a still pointer (``again``); one at the
+// list's foot opens upward.
+function markRow(current, again = false) {
+  if (current === hoverRow && !again) return;
+  hoverRow = current;
+  const list = root.querySelector(".plist")?.getBoundingClientRect();
+  root.querySelectorAll(".pp").forEach((row) => {
+    const on = !!current && row.dataset.current === current;
+    row.classList.toggle("hover", on);
+    const box = on && list ? row.getBoundingClientRect() : null;
+    row.classList.toggle("up", !!box && box.bottom + box.height > list.bottom + 1);
+  });
+}
+root.addEventListener("pointerover", (event) => markRow(event.target.closest(".pp")?.dataset.current || ""));
+// A row from the keyboard: Enter or Space shows its browser, as a click does. A press of the mouse does not focus it
+// (it would stay marked once the pointer has left).
+root.addEventListener("mousedown", (event) => { if (event.target.closest(".pp")) event.preventDefault(); });
+root.addEventListener("keydown", (event) => {
+  if ((event.key === "Enter" || event.key === " ") && event.target.matches?.(".pp")) { event.preventDefault(); act("show_browser", event.target); }
+});
+root.addEventListener("scroll", (event) => {
+  if (!event.target.classList?.contains("plist")) return;
+  fadeEdges(event.target);
+  if (hoverRow) markRow(hoverRow, true);
+}, true);
+root.addEventListener("focusin", (event) => { const row = event.target.closest?.(".pp"); if (row) markRow(row.dataset.current); });
 function endAttentionPress(event) {
   if (attentionPointer === null || (event.pointerId !== undefined && attentionPointer !== event.pointerId)) return;
   attentionPointer = null;

@@ -74,6 +74,53 @@ class PublisherAccessBlockedTests(unittest.TestCase):
             with self.subTest(body=body[:30]):
                 self.assertFalse(self.d._ip_blocked_text(body))
 
+    def test_a_site_throttling_the_address_is_a_block_whatever_its_words(self):
+        # Optica, 2026-11-26: after sixteen PDFs its pages, the article's and the PDF's alike, said this before the
+        # footer; twelve articles each spent the PDF step's minute on its other addresses (页面或浏览器卡住).
+        header = 'Your token has expired or is invalid. Please log in again to continue. All Publications ' * 60
+        optica = (header + 'Optica Publishing Group > Advances in Optics and Photonics This IP address is subject to a '
+                  'downloading timeout based on heavy usage. Please try again in a few minutes. Top Publishing Home')
+        for body in (optica,
+                     'Your IP address has been temporarily restricted due to excessive downloading.',
+                     'Access suspended. Excessive usage was detected from your network. Please try again later.',
+                     'We have detected unusual activity from your network; please come back in an hour.',
+                     'Too Many Requests',
+                     '您的访问过于频繁，请稍后再试。', '请求过于频繁'):
+            with self.subTest(body=body[-60:]):
+                self.assertTrue(self.d._ip_blocked_text(body))
+        self.assertIn('This IP address is subject to a downloading timeout', self.d._ip_blocked_words(optica))
+        # An article's own words: its subject, not a notice to its reader.
+        for body in ('Abstract. Under heavy usage the cache must wait for the slow disk before the client retries.',
+                     'Results. Excessive use of antibiotics in livestock; we try again with a larger sample.',
+                     'Abstract. Web servers answer Too Many Requests (HTTP 429) when ' + 'clients poll too often. ' * 80,
+                     'Your token has expired or is invalid. Please log in again to continue.'):
+            with self.subTest(body=body[:60]):
+                self.assertFalse(self.d._ip_blocked_text(body))
+
+    def test_the_pdf_step_ends_as_blocked_on_a_throttle_page_without_its_other_addresses(self):
+        page = SimpleNamespace(url='https://opg.optica.org/viewmedia.cfm?r=1&uri=10.1364/aop.559742', evaluate=Mock(return_value=''))
+        self.d._body_text = Mock(return_value='Optica Publishing Group This IP address is subject to a downloading timeout '
+                                              'based on heavy usage. Please try again in a few minutes.')
+        captured = {'nav': {'url': page.url, 'status': 200, 'type': 'text/html'}, 'bytes': None, 'block_reason': None}
+        self.d._snapshot = Mock()
+        self.d._record_pdf_attempt(self.result, page, {'how': 'url', 'url': page.url, 'started': 0}, captured)
+        self.assertEqual(captured['block_reason'], 'ip_blocked')
+        self.assertIn('ip_blocked_page', [e['state'] for e in self.result.events])
+        # The article's page, not a notice: the step goes on to the next address.
+        self.d._body_text.return_value = 'Abstract. We report coherent interactions of free electrons and matter.'
+        captured = {'nav': {'url': page.url}, 'bytes': None, 'block_reason': None}
+        self.d._record_pdf_attempt(self.batch.DownloadResult(doi='10.1000/fixture', status='failed'), page,
+                                   {'how': 'url', 'url': page.url, 'started': 0}, captured)
+        self.assertIsNone(captured['block_reason'])
+
+    def test_a_throttle_page_answering_the_pdf_address_is_a_block_however_long_its_header(self):
+        body = ('<html><head><script>var x = 1;</script></head><body><nav>' + '<a href="#">Journals</a> ' * 2000
+                + '</nav><main><p>This IP address is subject to a downloading timeout based on heavy usage. '
+                  'Please try again in a few minutes.</p></main></body></html>').encode()
+        self.assertGreater(body.find(b'downloading timeout'), 8192)
+        self.assertTrue(self.d._is_ip_block_response(200, body))
+        self.assertFalse(self.d._is_ip_block_response(200, b'<html><title>Just a moment...</title>Verify you are human</html>'))
+
     def test_the_article_page_blocking_the_address_stops_before_the_login(self):
         from types import SimpleNamespace as NS
         self.d._title.return_value = 'Science | AAAS'
@@ -203,13 +250,45 @@ class PublisherSideFailureTests(unittest.TestCase):
     def test_listed_files_are_remembered_only_without_figshare_links(self):
         from paper_search_school.adapters.base import SupplementLink
         link = SupplementLink("https://journals.fixture.example/doi/suppl/10.1000/fixture/suppl_file/s1.pdf")
-        adapter = SimpleNamespace(listed_supplement_links=Mock(return_value=[link]))
-        for figshare, expected in ((False, [link]), (True, None)):
-            with self.subTest(figshare=figshare), patch.object(type(self.d), "adapter", new=adapter):
-                result = self.batch.DownloadResult(doi="10.1000/fixture", status="failed")
-                self.d._remember_listed_supplements(SimpleNamespace(evaluate=Mock(return_value=figshare)),
-                                                    "10.1000/fixture", result)
-                self.assertEqual(getattr(result, "_listed_supplements", None), expected)
+        # A Figshare article, also as its DOI (Optica's form), is found by Figshare's API in the
+        # attachment step; a link to Figshare's own pages (Optica's menu, its preprints) is none.
+        for listed in ([link], []):
+            for links, expected in ((["https://opticapreprints.figshare.com/"], listed),
+                                    (["https://doi.org/10.6084/m9.figshare.30752684"], None),
+                                    (["https://figshare.com/articles/dataset/x/30752684"], None)):
+                adapter = SimpleNamespace(listed_supplement_links=Mock(return_value=listed))
+                with self.subTest(listed=listed, links=links), patch.object(type(self.d), "adapter", new=adapter):
+                    result = self.batch.DownloadResult(doi="10.1000/fixture", status="failed")
+                    page = SimpleNamespace(evaluate=Mock(return_value={"doi": "10.1000/fixture", "links": links, "labelled": []}))
+                    self.d._remember_listed_supplements(page, "10.1000/fixture", result)
+                    self.assertEqual(getattr(result, "_listed_supplements", None), expected)
+
+    def test_a_page_that_cannot_say_leaves_the_attachment_step_its_page(self):
+        adapter = SimpleNamespace(listed_supplement_links=Mock(return_value=None))
+        with patch.object(type(self.d), "adapter", new=adapter):
+            result = self.batch.DownloadResult(doi="10.1000/fixture", status="failed")
+            self.d._remember_listed_supplements(SimpleNamespace(evaluate=Mock(side_effect=AssertionError)),
+                                                "10.1000/fixture", result)
+        self.assertIsNone(getattr(result, "_listed_supplements", None))
+
+    def test_a_page_that_listed_none_before_the_pdf_is_not_loaded_again(self):
+        """Optica, Windows 2026-11-26: each article without supplementary material had its page
+        loaded again for them, 8 to 27 s, and ended as "not supported"."""
+        import importlib
+        supplements = importlib.import_module(self.batch.__package__ + ".supplements")
+        tab = SimpleNamespace(url="about:blank", goto=Mock(), close=Mock(), context=None, on=Mock(), remove_listener=Mock(),
+                              evaluate=Mock(side_effect=AssertionError("a blank tab is not read")))
+        context = SimpleNamespace(new_page=Mock(return_value=tab))
+        self.result._listed_supplements = []
+        self.d.config["fulltext"] = True  # a page not read before the PDF is not read on the blank tab either
+        with patch.object(supplements, "collect") as collect, tempfile.TemporaryDirectory() as tmp:
+            files = self.d.collect_supplements(context, "10.1000/fixture", Path(tmp), self.result)
+        self.assertEqual(files, [])
+        tab.goto.assert_not_called()
+        collect.assert_not_called()
+        said = {e["state"]: e.get("detail") for e in self.result.events}
+        self.assertEqual((said.get("supplements_listed_on_article"), said.get("supplements_found")), ("0", "0"))
+        self.assertNotIn("fulltext_page_not_saved", said)
 
     def test_a_browser_closed_before_the_supplements_keeps_the_articles_result(self):
         # SID Symposium Digest: the window was closed during the login wait, and

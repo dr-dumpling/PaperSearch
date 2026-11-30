@@ -162,7 +162,10 @@ _atexit.register(_reap_browsers_at_exit)
 
 def _build_browser_args(config: dict[str, Any] | None = None) -> list[str]:
     """Build Chromium launch args from config (proxy, flags, etc.)."""
-    args = ["--disable-features=CrossOriginOpenerPolicy"]
+    # HttpsFirstBalancedModeAutoEnable (user, 2026-11-28): Chrome 158 turns HTTPS-First's balanced mode on by
+    # itself, and in a browser a program drives a school's login page on plain http (two schools' login pages: no
+    # https there) is tried on https, blocked with ERR_BLOCKED_BY_CLIENT, and never opened on http.
+    args = ["--disable-features=CrossOriginOpenerPolicy,HttpsFirstBalancedModeAutoEnable"]
     if config:
         proxy = config.get("browser_static_proxy", "")
         if proxy:

@@ -6,6 +6,8 @@ import { type BatchFolderRecord } from "./batchFolder.js";
 import type { DownloadContent, DownloadBatchPosition, DownloadWithFallbackOptions, DownloadWithFallbackResult } from "../types.js";
 /** From this many items the progress window opens at the start, in the open-access stretch. */
 export declare const OPEN_PROGRESS_MIN_ITEMS = 5;
+/** The open-access lane's papers checked at once (user, 2026-11-29: fixed, not a setting). */
+export declare const OPEN_AT_ONCE = 3;
 export interface DownloadBatchItem {
     source?: string;
     paperId?: string;
@@ -110,6 +112,8 @@ export declare const KEEP_SESSION_EVERY_MS: number;
  * 2026-11-19). Each ask reads the backend's settings and count only.
  */
 export declare const HOURLY_RECHECK_EVERY_MS = 10000;
+/** How often a batch's first paper, starting the backend, has the batch ask it for 同时下载 (并行下载). */
+export declare const PARALLEL_ASK_EVERY_MS = 1000;
 /** The user pressed 终止 in the batch's window (papers not reached, or still paused, show it). */
 export declare function batchStopped(result: DownloadBatchResult): boolean;
 /** Download a list serially; one batch id ties it to one progress window. */

@@ -16,6 +16,8 @@ const KEEP_SESSION_TOOL = "school_keep_session";
 const HOURLY_WAIT_TOOL = "school_hourly_wait";
 const SWITCH_STATE_TOOL = "school_switch_state";
 export const CLOSE_BATCH_BROWSER = "school_close_batch_browser";
+/** 并行下载: a window of a batch whose papers run at once, no longer needed. */
+export const CLOSE_WINDOW_TOOL = "school_close_window";
 const COMPATIBILITY_BATCH: SchoolBatchPosition = {
   id: "paper-search-compatibility",
   index: 1,
@@ -114,6 +116,11 @@ export interface SchoolBatchSupport {
   hourlyWaitTool?: boolean;
   /** school_switch_state exists (a batch may take one journal's papers one after another). */
   switchStateTool?: boolean;
+  /**
+   * The download tool takes ``window`` and ``parallel`` with ``keep_browser``, and school_close_window exists: a batch
+   * may download several papers at once, each in a window of its own (并行下载).
+   */
+  parallelWindows?: boolean;
 }
 
 export function selectSchoolBatchSupport(
@@ -127,6 +134,7 @@ export function selectSchoolBatchSupport(
   const keep = tools.filter((tool) => tool.name === KEEP_SESSION_TOOL);
   const hourly = tools.filter((tool) => tool.name === HOURLY_WAIT_TOOL);
   const switchState = tools.filter((tool) => tool.name === SWITCH_STATE_TOOL);
+  const closeWindow = tools.filter((tool) => tool.name === CLOSE_WINDOW_TOOL);
   const keepBrowser = !!download && close.length === 1 && acceptsDeclaredArguments(close[0].inputSchema, {}) &&
     acceptsDeclaredArguments(download.inputSchema, {
       ...createSchoolDownloadArguments(COMPATIBILITY_DOI, "output", strategy, COMPATIBILITY_BATCH),
@@ -198,6 +206,11 @@ export function selectSchoolBatchSupport(
     ...(hourly.length === 1 && acceptsDeclaredArguments(hourly[0].inputSchema, { publisher: "Elsevier" })
       ? { hourlyWaitTool: true } : {}),
     ...(switchState.length === 1 && acceptsDeclaredArguments(switchState[0].inputSchema, {}) ? { switchStateTool: true } : {}),
+    ...(keepBrowser && closeWindow.length === 1 && acceptsDeclaredArguments(closeWindow[0].inputSchema, { window: 1 })
+      && acceptsDeclaredArguments(download!.inputSchema, {
+        ...createSchoolDownloadArguments(COMPATIBILITY_DOI, "output", strategy, COMPATIBILITY_BATCH),
+        keep_browser: true, window: 1, parallel: true,
+      }) ? { parallelWindows: true } : {}),
     progressTool:
       progress.length === 1 &&
       acceptsDeclaredArguments(progress[0].inputSchema, {

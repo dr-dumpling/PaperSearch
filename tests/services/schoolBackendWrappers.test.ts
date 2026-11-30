@@ -9,7 +9,7 @@ import { withCliSchoolProgress } from "../../src/management/school/cliProgress.j
  * until an integration test missed its calls (2026-11-10).
  */
 const METHODS = ["probe", "downloadLegalDoi", "withBatchSession", "reportBatchProgress", "reportBatchPapers", "keepSession",
-  "hourlyWait", "holdSupported", "takeBatchRequests", "schoolSwitch"] as const;
+  "hourlyWait", "holdSupported", "takeBatchRequests", "schoolSwitch", "closeWindow", "parallelSetting"] as const;
 // Fails to compile when SchoolBackend gains a method this list does not name.
 const unlisted: Record<Exclude<keyof SchoolBackend, (typeof METHODS)[number]>, never> = {};
 
@@ -55,6 +55,14 @@ function backend(calls: string[]): SchoolBackend {
       calls.push("schoolSwitch");
       return { schools: [{ name: "甲大学", entityId: "https://idp.a.example/idp" }], group: true };
     },
+    closeWindow: async () => {
+      calls.push("closeWindow");
+      return true;
+    },
+    parallelSetting: async () => {
+      calls.push("parallelSetting");
+      return { publishers: 2, perPublisher: 1, prefixes: {} };
+    },
   };
 }
 
@@ -72,6 +80,8 @@ async function callEach(wrapped: SchoolBackend, methods: readonly (typeof METHOD
     if (method === "holdSupported") await wrapped.holdSupported!();
     if (method === "takeBatchRequests") wrapped.takeBatchRequests!("b");
     if (method === "schoolSwitch") await wrapped.schoolSwitch!();
+    if (method === "closeWindow") await wrapped.closeWindow!(1);
+    if (method === "parallelSetting") await wrapped.parallelSetting!();
   }
 }
 

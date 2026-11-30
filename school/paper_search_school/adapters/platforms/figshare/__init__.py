@@ -23,12 +23,22 @@ _PAGE_LINKS = """() => {
  const links = [...document.querySelectorAll('a[href], iframe[src]')]
    .filter(a => !a.closest('[role="doc-bibliography"], [role="doc-biblioentry"], '
      + '#references, #bibliography, #articleReferences, .ref-list, .article-section__references'));
+ const said = (node) => (node.textContent || '').replace(/\\s+/g,' ').trim();
+ // The names the page's own list of its supplementary material gives, a part of its own under a
+ // "Supplementary Material" heading (Optica's table: "Supplement 1", "Visualization 1", 2026-11-26).
+ const listed = new Set();
+ for (const heading of document.querySelectorAll('h2, h3, h4')) {
+   const part = heading.parentElement;
+   if (part && /^supplementary materials?\\b/i.test(said(heading)) && part.querySelectorAll('h1, h2, h3, h4').length === 1) {
+     part.querySelectorAll('a').forEach(a => said(a) && listed.add(said(a).toLowerCase()));
+   }
+ }
  return {
    doi: document.querySelector('meta[name="citation_doi"]')?.content || '',
    links: links.map(a => a.href || a.src),
    labelled: links.filter(a => a.tagName === 'A' &&
-     /^(?:supplement(?:ary)?(?: (?:material|information|data|file|document))?|supporting information)\\s*\\d*$/i
-       .test((a.textContent || '').replace(/\\s+/g,' ').trim())).map(a => a.href)
+     (/^(?:supplement(?:ary)?(?: (?:material|information|data|file|document))?|supporting information)\\s*\\d*$/i
+       .test(said(a)) || listed.has(said(a).toLowerCase()))).map(a => a.href)
  };
 }"""
 
@@ -78,9 +88,18 @@ def _belongs(data: dict, doi: str, *, labelled: bool = False) -> bool:
                if isinstance(item, dict) and item.get("relation") == "IsSupplementTo"]
     if parents:
         return doi in parents
-    # Some publisher deposits omit the backlink. An explicit Supplement link
-    # on the DOI-verified article is then sufficient; a plain citation is not.
+    # Some publisher deposits omit the backlink (Optica's, all of them). An explicit Supplement
+    # link on the DOI-verified article, or one under a name its own supplementary list gives
+    # ("Visualization 1", a video), is then sufficient; a plain citation is not.
     return labelled
+
+
+def resources_linked(page: Any) -> bool:
+    """Whether the page links a Figshare article or collection outside its references (a link to
+    Figshare's own pages, as Optica's menu has to its preprints, is none)."""
+    data = page.evaluate(_PAGE_LINKS)
+    links = data.get("links") if isinstance(data, dict) else None
+    return any(isinstance(url, str) and resource(url) for url in links or ())
 
 
 def supplement_links(page: Any, doi: str, *, clock=time.monotonic, pause=time.sleep) -> list[SupplementLink] | None:

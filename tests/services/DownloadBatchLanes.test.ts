@@ -140,15 +140,26 @@ describe("two lanes at once", () => {
         expect(ledgerOf(result).map((line) => line.index).sort((a, b) => a - b)).toEqual(plan.map((_, offset) => offset + 1));
         expect(result.succeeded + result.failed).toBe(total);
         expect(result.succeeded).toBe(result.items.filter((item) => item.status === "ok").length);
-        // One browser download at a time, for the missed items in the order missed, up to a stop.
+        // One browser download at a time, for each missed item once, in the order the open-access lane missed them
+        // (it checks three at once since 2026-11-29), up to a stop.
         expect(mostAtOnce).toBeLessThanOrEqual(1);
         const school = schoolCalls.map((call) => call.item).filter((item, at, all) => item !== all[at - 1]);
         const missed = plan.flatMap((p, offset) => (p.open === "found" ? [] : [offset + 1]));
         const stopAt = school.findIndex((item) => plan[item - 1].school === "stops");
-        // Then, unless stopped, each one that failed for a reason not known (the tier broke) once more at the end.
-        const again = stopAt < 0 ? missed.filter((item) => plan[item - 1].school === "throws") : [];
-        expect(school).toEqual([...missed.slice(0, stopAt < 0 ? missed.length : stopAt + 1), ...again]
-          .filter((item, at, all) => item !== all[at - 1]));
+        const byNumber = (a: number, b: number) => a - b;
+        if (stopAt < 0) {
+          // Then each one that failed for a reason not known (the tier broke) once more at the end, in the same order
+          // (a paper's visits one right after another counted once, as above).
+          const first = [...new Set(school)];
+          expect([...first].sort(byNumber)).toEqual([...missed].sort(byNumber));
+          expect(school).toEqual([...first, ...first.filter((item) => plan[item - 1].school === "throws")]
+            .filter((item, at, all) => item !== all[at - 1]));
+        } else {
+          // Each missed one at most once up to the stop, nothing after it.
+          expect(school.every((item) => missed.includes(item))).toBe(true);
+          expect(new Set(school).size).toBe(school.length);
+          expect(school.length).toBe(stopAt + 1);
+        }
         // The window's position for each download, and counts that never go back.
         for (const call of schoolCalls) {
           // Its place among those gone through: the finished, and those waiting for the end (原因不明).
@@ -241,6 +252,9 @@ describe("two lanes at once", () => {
   it("a stop pressed during a school download ends both lanes", async () => {
     let stopped!: () => void;
     const afterStop = new Promise<void>((resolve) => { stopped = resolve; });
+    // The user stops once the three checks at once are under way (1's done, 2 to 4 still checking).
+    let underWay!: () => void;
+    const checking = new Promise<void>((resolve) => { underWay = resolve; });
     const checked: number[] = [];
     const school: number[] = [];
     const lines: string[] = [];
@@ -251,7 +265,9 @@ describe("two lanes at once", () => {
         run: async (context) => {
           const item = itemNumber(context);
           checked.push(item);
-          if (item === 2) await afterStop; // still checking when the user stops
+          if (checked.length === 4) underWay();
+          // Still checking when the user stops: the three checks at once, after the first.
+          if (item >= 2) await afterStop;
           return item === 2 ? OK : { status: "skipped", message: "no oa" };
         },
       },
@@ -260,6 +276,7 @@ describe("two lanes at once", () => {
         stage: "entitled_access",
         run: async (context) => {
           school.push(itemNumber(context));
+          await checking;
           stopped();
           return { status: "error", code: "batch_stopped", message: "stopped" };
         },
@@ -267,20 +284,23 @@ describe("two lanes at once", () => {
     ];
     const result = await downloadBatch(
       {} as never,
-      { items: [1, 2, 3, 4].map((n) => ({ doi: `10.1000/${n}` })), savePath: root },
+      { items: [1, 2, 3, 4, 5, 6].map((n) => ({ doi: `10.1000/${n}` })), savePath: root },
       backendRecording([]),
       (line) => lines.push(line),
       tiers,
     );
     expect(school).toEqual([1]);
-    expect(checked).toEqual([1, 2]); // no new check starts after the stop
+    // No new check starts after the stop: the three begun before it end, 5 and 6 are not checked.
+    expect([...checked].sort()).toEqual([1, 2, 3, 4]);
     expect(result.items.map((item) => [item.status, item.attempts.at(-1)?.code])).toEqual([
       ["error", "batch_stopped"],
       ["ok", undefined],
       ["error", "batch_stopped"],
       ["error", "batch_stopped"],
+      ["error", "batch_stopped"],
+      ["error", "batch_stopped"],
     ]);
-    expect(ledgerOf(result).map((line) => line.index).sort()).toEqual([1, 2, 3, 4]);
+    expect(ledgerOf(result).map((line) => line.index).sort()).toEqual([1, 2, 3, 4, 5, 6]);
     expect(lines.filter((line) => line === STOP_NOTICE)).toHaveLength(1);
   });
 

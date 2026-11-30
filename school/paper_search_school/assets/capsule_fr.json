@@ -386,6 +386,11 @@
   "学校还要再验证一步（如微信扫码），请在浏览器窗口完成": "Étape de plus (ex. scan WeChat) : terminez-la dans le navigateur",
   "学校登录页要你本人操作（验证码、扫码或另一个账号），请在浏览器窗口完成": "Action requise (code, scan ou autre compte) : terminez dans le navigateur",
   "学校登录页的证书和之前记下的不一样，没有自动填写：请确认是学校的网站后，在浏览器窗口完成机构登录": "Nouveau certificat sur la page de l'établissement, rien n'a été saisi : vérifiez le site, puis connectez-vous",
+  "学校登录页上没认出账号密码框，没有自动填写：请在浏览器窗口完成机构登录": "Aucun formulaire de connexion trouvé, rien saisi : connectez-vous dans le navigateur",
+  "学校登录页的表单不明确（有几个密码框），没有自动填写：请在浏览器窗口完成机构登录": "Formulaire ambigu (plusieurs mots de passe), rien saisi : connectez-vous dans le navigateur",
+  "已自动填写并提交，但学校没有说账号是否正确（可能是学校服务器出错或网络问题）：请在浏览器窗口检查，需要的话自己登录": "Saisi et envoyé, mais l'école n'a pas confirmé (serveur ou réseau ?) : vérifiez dans le navigateur",
+  "学校登录页的证书有问题（过期或不受信任），没有自动填写：请确认是学校的网站后，在浏览器窗口完成机构登录": "Certificat invalide (expiré ou non reconnu), rien saisi : vérifiez le site, puis connectez-vous",
+  "这所学校一小时内自动填写的次数已满，这次没有填写：请在浏览器窗口完成机构登录": "Limite horaire atteinte pour cette école, rien saisi : connectez-vous dans le navigateur",
   "这所学校已摸底，会自动登录": "Analysé : connexion automatique",
   "学校登录页要输入图片验证码，请在浏览器窗口完成": "Code image requis : terminez dans le navigateur",
   "学校登录页要拖动滑块拼图，请在浏览器窗口完成": "Puzzle à glisser : terminez dans le navigateur",
@@ -394,15 +399,17 @@
   "学校登录页要扫码，请在浏览器窗口完成": "Scan QR requis : terminez dans le navigateur",
   "学校登录页要完成人机检查，请在浏览器窗口完成": "Contrôle humain requis : terminez dans le navigateur",
   "学校还要二次验证，请在浏览器窗口完成": "2e étape : terminez dans le navigateur",
+  "学校网站的安全防护拦下了这次自动登录，请在浏览器窗口自己登录": "Le site de l'école a bloqué la connexion : connectez-vous dans le navigateur",
   "多学科出版平台": "Multidisciplinaires",
   "综合期刊": "Revues généralistes",
   "医学": "Médecine",
   "理工": "Sciences et ingénierie",
   "自动填写": "Saisie auto",
   "实测中": "En test",
-  "需自己登录": "Connexion manuelle",
-  "所学校自动填写账号密码": "en saisie auto",
-  "所学校需自己登录": "en connexion manuelle",
+  "未验证": "Non vérifiée",
+  "已验证": "Vérifiée",
+  "所学校已验证": "vérifiées",
+  "所学校未验证": "non vérifiées",
   "默认": "Par défaut",
   "未填账号": "Sans identifiant",
   "设为默认": "Définir par défaut",
@@ -853,7 +860,44 @@
   "服务地址": "Adresse du service",
   "服务地址要写成 https://…": "L'adresse du service doit être https://…",
   "YesCaptcha 拒绝了 ClientKey，或连不上它的服务": "YesCaptcha a refusé le ClientKey, ou il est injoignable",
-  "请先填写服务地址": "Indiquez l'adresse"
+  "请先填写服务地址": "Indiquez l'adresse",
+  "微信": "WeChat",
+  "企业微信": "WeCom",
+  "钉钉": "DingTalk",
+  "学校的 App": "appli de l’établissement",
+  "请用微信扫码": "Scanner avec WeChat",
+  "请用企业微信扫码": "Scanner avec WeCom",
+  "请用钉钉扫码": "Scanner avec DingTalk",
+  "请在浏览器扫码登录": "Scannez pour entrer",
+  "请用短信验证码登录": "Connexion par code SMS",
+  "请完成扫码或短信验证": "Scan ou code SMS",
+  "学校登录页只能用短信验证码登录，请在浏览器窗口完成。": "Connexion par SMS uniquement. Terminez dans le navigateur.",
+  "学校登录页需要扫码或短信验证，请在浏览器窗口完成。": "Scan ou code SMS requis. Terminez dans le navigateur.",
+  "先验证一次": "Vérification initiale",
+  "短信登录": "Connexion par SMS",
+  "微信扫码": "Scan WeChat",
+  "企业微信扫码": "Scan WeCom",
+  "钉钉扫码": "Scan DingTalk",
+  "扫码登录": "Connexion par scan",
+  "学校登录页只能用微信扫码登录，没有账号密码可填，请在浏览器窗口扫码。": "Scan via WeChat requis, sans mot de passe. Scannez dans le navigateur.",
+  "学校登录页只能用企业微信扫码登录，没有账号密码可填，请在浏览器窗口扫码。": "Scan via WeCom requis, sans mot de passe. Scannez dans le navigateur.",
+  "学校登录页只能用钉钉扫码登录，没有账号密码可填，请在浏览器窗口扫码。": "Scan via DingTalk requis, sans mot de passe. Scannez dans le navigateur.",
+  "学校登录页只能用学校的 App扫码登录，没有账号密码可填，请在浏览器窗口扫码。": "Scan via l’appli scolaire requis, sans mot de passe. Scannez dans le navigateur.",
+  "选择登录方式": "Choisir la connexion",
+  "这篇已不在等待选择": "Plus de choix à faire",
+  "同时下载": "Téléchargement",
+  "串行": "Série",
+  "并行": "Parallèle",
+  "不同出版社": "Éditeurs différents",
+  "同一出版社": "Même éditeur",
+  "家": "éditeurs",
+  "逐篇下载": "Un article à la fois",
+  "同时下载 = 出版社数 × 每家篇数": "Simultanés = éditeurs × articles chacun",
+  "例：2 家 × 1 篇 = 同时下载 2 篇": "ex. : 2 × 1 = 2 articles à la fois",
+  "并行数越多，触发风控风险越高，建议合理设置": "Risque de blocage accru : réglez avec modération",
+  "减少": "Diminuer",
+  "增加": "Augmenter",
+  "已跳过": "Passé"
  },
  "patterns": [
   [
@@ -1325,8 +1369,32 @@
    "Nouvel essai avec $1"
   ],
   [
+   "^(\\d+) 秒没有新数据$",
+   "Aucune nouvelle donnée depuis $1 s"
+  ],
+  [
    "^ClientKey 有效，余额 ([-0-9.,]+) 点$",
    "ClientKey valide ; solde : $1 points"
+  ],
+  [
+   "^选择 (.+) 的登录方式$",
+   "Choisir la connexion pour $1"
+  ],
+  [
+   "^请输入不小于 (\\d+) 的整数$",
+   "Saisissez un entier d’au moins $1"
+  ],
+  [
+   "^并行，(\\d+) 家 × (\\d+) 篇$",
+   "Parallèle, $1 × $2"
+  ],
+  [
+   "^同时下载 (\\d+) 篇$",
+   "$1 téléchargements simultanés"
+  ],
+  [
+   "^同时 (\\d+) 篇$",
+   "$1 à la fois"
   ]
  ]
 }

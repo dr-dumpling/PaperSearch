@@ -1680,6 +1680,9 @@ class InstitutionMixin:
         school's OpenAthens sign-in went on to its university system's login host,
         where the school's name was typed into a field)."""
         self._school_side_hosts: set[str] = set()
+        # Shared login services (Microsoft, Google, Okta) the school's own login server sent this item to: its
+        # login page there too (school_login.note_shared_login; user, 2026-11-28).
+        self._shared_from_school: set[str] = set()
         self._route_hosts: set[str] = set()
         self._publisher_hosts: set[str] = set()
         self._route_away = False
@@ -1707,11 +1710,22 @@ class InstitutionMixin:
             page.remove_listener("request", requested)
             page.remove_listener("requestfailed", failed)
             self._school_side_hosts = set()
+            self._shared_from_school = set()  # this item's only: never another school's, or another paper's
             self._school_unreachable = ""
 
         return stop
 
     def _note_route_hop(self, url: str, result: DownloadResult) -> None:
+        from .. import school_login
+
+        if school_login.shared_login_host(url) and getattr(self, "_route_last_host", ""):
+            pro = school_login.module()
+            entity = str(self.config.get("idp_entity_id") or "").strip()
+            also = school_login.pro_login_hosts(pro, entity) if pro is not None else ()
+            before = set(self._shared_from_school)
+            school_login.note_shared_login(self._route_last_host, url, self.config, also, self._shared_from_school)
+            for host in self._shared_from_school - before:
+                self._event(result, "school_shared_login", f"{host} after {self._route_last_host}")
         kind = self._route_hop(url)
         if not kind:
             return

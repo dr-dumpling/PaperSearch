@@ -337,6 +337,9 @@ class PublisherAdapter:
     fulltext_images_js: str | None = None
     #: Run in the page's own world before its HTML is read (ScienceDirect keeps each formula's MathML).
     fulltext_prepare_js: str | None = None
+    #: What the page says when it shows this reader the abstract alone (Optica's "Not Accessible"
+    #: box), "" otherwise: the read ends at once instead of waiting for a body that is not coming.
+    fulltext_withheld_js: str | None = None
 
     def fulltext_prepare_source(self, doi: str, page_url: str) -> str:
         """The address of a document ``fulltext_prepare_js`` needs and the page cannot fetch

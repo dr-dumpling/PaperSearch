@@ -85,6 +85,25 @@ class ViewTests(unittest.TestCase):
         self.assertEqual(v["stop_left"], 27)
         self.assertTrue(v["folder"])
 
+    def test_a_file_arriving_is_shown_with_its_size_and_how_far_it_has_come(self):
+        # User, 2026-11-26: a big PDF or supplementary file shows its size and how far it has come, so that a
+        # slow one is not taken for a stuck one; numbers only, the same in every language.
+        mb = 1024 * 1024
+        arriving = lambda **kw: running(transfer={"kind": "pdf", "size": 48 * mb, "done": int(12.4 * mb),
+                                                  "started": NOW - 10, "at": NOW - 1, **kw})
+        self.assertEqual(pv.view(arriving(), NOW)["transfer"], {
+            "kind": "pdf", "label": "PDF", "share": 25.8, "amount": "12.4 / 48.0 MB", "stalled": False, "said": "", "name": ""})
+        supplement = pv.view(arriving(kind="supplement", index=2, count=5, size=210 * mb, done=int(38.2 * mb),
+                                      name="data.zip"), NOW)["transfer"]
+        self.assertEqual((supplement["label"], supplement["amount"], supplement["name"]), ("2/5", "38.2 / 210 MB", "data.zip"))
+        stopped = pv.view(arriving(at=NOW - 25), NOW)["transfer"]
+        self.assertEqual((stopped["stalled"], stopped["said"]), (True, "25 秒没有新数据"))
+        unsized = pv.view(arriving(size=0), NOW)["transfer"]
+        self.assertEqual((unsized["share"], unsized["amount"]), (None, "12.4 MB"))
+        self.assertIsNone(pv.view(arriving(started=NOW - 1), NOW)["transfer"])  # a small one comes and goes unshown
+        self.assertIsNone(pv.view({**arriving(), "awaiting_next": True}, NOW)["transfer"])  # between two papers
+        self.assertIsNone(pv.view(running(), NOW)["transfer"])
+
     def test_no_browser_to_show_between_papers_or_in_the_open_access_stretch(self):
         self.assertFalse(pv.view(running(awaiting_next=True), NOW)["browser"])
         self.assertFalse(pv.view(running(publisher="", channel="开放获取"), NOW)["browser"])
@@ -157,6 +176,19 @@ class ViewTests(unittest.TestCase):
                     a = pv.view(running(stage=stage, attention={"k": {"message": message}}), NOW)["attention"]
                     self.assertEqual(a["short"], short)
                     self.assertFalse(a["login"])
+
+    def test_blocked_entry_uses_specific_titles_and_existing_login_card(self):
+        from paper_search_school.school_login import entry_notice
+        cases = [({'entry': 'qr_only', 'app': app}, '请用' + app + '扫码')
+                 for app in ('微信', '企业微信', '钉钉')]
+        cases.append(({'entry': 'sms_only'}, '请用短信验证码登录'))
+        for entry, title in cases:
+            with self.subTest(entry=entry):
+                message = entry_notice(entry)
+                attention = pv.view(running(stage='waiting_login', attention={'k': {'message': message}}), NOW)['attention']
+                self.assertEqual(attention['short'], title)
+                self.assertEqual(attention['message'], message)
+                self.assertTrue(attention['login'])
 
     def test_finished_states(self):
         cases = [({"success": 40, "failed": 0}, "ok", "下载完成"),
@@ -417,6 +449,19 @@ class ApiTests(unittest.TestCase):
             api().act('show_browser', state['current'], 'r1')
             request.assert_not_called()
 
+    def test_each_paper_downloading_at_once_shows_its_own_browser(self):
+        """并行下载 (user, 2026-11-29): a row's own 浏览器 for any of the papers downloading at once, not the card's only."""
+        state = running(run_id='r1', browser_pid=101, papers={'0': {'current': '10.1002/ejhf.1'}, '1': {'current': '10.1000/b'}})
+        with patch.object(capsule, 'read_state', return_value=state), \
+                patch.object(capsule.sys, 'platform', 'darwin'), \
+                patch('paper_search_school.browser.foreground.activate_mac', return_value=True), \
+                patch('paper_search_school.entitlements.request_action') as request:
+            self.assertEqual(api().act('show_browser', '10.1000/b', 'r1'), pv.ACTION_FEEDBACK['show_browser'])
+            request.assert_called_once_with('10.1000/b', 'show_browser', 'r1')
+            request.reset_mock()
+            self.assertIn('没有正在下载', api().act('show_browser', '10.1000/c', 'r1'))
+            request.assert_not_called()
+
     def test_the_paper_on_the_card_shows_its_browser_without_a_reminder(self):
         """A click on the downloading paper brings its browser up at any time (user
         request, 2026-11-08), but not while the open-access stretch has none."""
@@ -506,19 +551,24 @@ class ApiTests(unittest.TestCase):
     def test_settings_shown_with_their_defaults_pages_and_the_notification_switch(self):
         from paper_search_school import user_settings
 
-        with patch.object(user_settings, "current", return_value={"login": 180, "page": 60, "stalled": 30, "hourly": 100}), \
-             patch.object(user_settings, "notify_enabled", return_value=True):
+        with patch.object(user_settings, "current", return_value={"login": 180, "page": 60, "stalled": 30, "hourly": 100,
+                                                                  "pubs": 3, "each": 2}), \
+             patch.object(user_settings, "notify_enabled", return_value=True), \
+             patch.object(user_settings, "parallel_enabled", return_value=True):
             shown = api().settings()
         self.assertTrue(shown["notify"])
+        # 同时下载's two numbers on the 下载 page, under its own rows (user, 2026-11-29); parallel or serial beside them.
         self.assertEqual([(f["name"], f["value"], f["default"], f["page"]) for f in shown["fields"]],
                          [("login", 180, 180, "wait"), ("page", 60, 60, "wait"), ("stalled", 30, 30, "wait"),
-                          ("hourly", 100, 100, "download")])
+                          ("hourly", 100, 100, "download"), ("pubs", 3, 1, "parallel"), ("each", 2, 1, "parallel")])
+        self.assertIs(shown["parallel"], True)
 
     def test_the_settings_say_whether_this_edition_has_the_markdown_page(self):
         # PaperSearch Pro's features (edition.py): the command line says, the public edition before 1.0.0 has none.
         from paper_search_school import user_settings
 
-        with patch.object(user_settings, "current", return_value={"login": 180, "page": 60, "stalled": 30, "hourly": 100}):
+        with patch.object(user_settings, "current", return_value={"login": 180, "page": 60, "stalled": 30, "hourly": 100,
+                                                                  "pubs": 1, "each": 1}):
             for given, pro in (("1", True), ("0", False)):
                 with self.subTest(given=given), patch.dict(capsule.os.environ, {"PAPER_SEARCH_PRO_FEATURES": given}):
                     self.assertIs(api().settings()["pro"], pro)

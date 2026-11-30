@@ -106,7 +106,15 @@ export function withAutoUpdate(backend: SchoolBackend, update: () => Promise<unk
         } }
       : {}),
     // Only on a backend the batch already has, which the update ran before.
-    ...(inner.keepSession ? { keepSession: (signal?: AbortSignal) => inner.keepSession!(signal) } : {}),
+    ...(inner.keepSession ? { keepSession: (signal?: AbortSignal, window?: number) => inner.keepSession!(signal, window) } : {}),
+    ...(inner.closeWindow ? { closeWindow: (window: number) => inner.closeWindow!(window) } : {}),
+    // It may start the batch's backend, as a progress report may: the update first.
+    ...(inner.parallelSetting
+      ? { parallelSetting: async (signal?: AbortSignal) => {
+          await ready();
+          return inner.parallelSetting!(signal);
+        } }
+      : {}),
     ...(inner.hourlyWait ? { hourlyWait: (publisher: string, signal?: AbortSignal) => inner.hourlyWait!(publisher, signal) } : {}),
     ...(inner.schoolSwitch ? { schoolSwitch: (signal?: AbortSignal) => inner.schoolSwitch!(signal) } : {}),
     ...(inner.holdSupported

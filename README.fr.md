@@ -7,7 +7,7 @@
 <p align="center"><b>L'outil bibliographique tout-en-un pour l'IA, léger et entièrement automatique</b><br>
 Une phrase suffit : l'IA cherche et vérifie la littérature, télécharge les textes intégraux et les annexes, le tout en arrière-plan.</p>
 
-<p align="center"><a href="README.md">简体中文</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.en.md">English</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | Français</p>
+<p align="center"><a href="README.md">English</a> | <a href="README.zh.md">简体中文</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | Français</p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/papersearch"><img src="https://badgen.net/npm/v/papersearch?style=flat" alt="npm"></a>
@@ -210,9 +210,6 @@ Elles se répartissent en quatre groupes selon leur usage : demandez les clés d
 | Chercher des articles, vérifier que les DOI existent | `CROSSREF_MAILTO` | Sans inscription ([à propos de Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/)) |
 | Résoudre les vérifications en images pendant le téléchargement via l'établissement | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/) ([guide](https://docs.qq.com/aio/DTUhYbkVjektKeHdV), en chinois) |
 
-Une fois la clé saisie, « Tester » dans les Réglages affiche les points restants. YesCaptcha ne reçoit que les images et la consigne du défi (grilles AWS WAF, codes de caractères, défis d’images reCAPTCHA et hCaptcha) ; les réponses sont saisies ou sélectionnées dans le navigateur local. Les pages de connexion universitaire ne sont jamais envoyées.
-
-Turnstile intégré peut passer au service si la vérification locale échoue, en envoyant uniquement l’origine publique du site et les paramètres du widget ; les vérifications Cloudflare pleine page restent locales.
 
 #### Accès abonnés (facultatif)
 

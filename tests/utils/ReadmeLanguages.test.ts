@@ -10,7 +10,8 @@ import { describe, expect, it } from "@jest/globals";
  */
 const ROOT = join(__dirname, "..", "..");
 const LANGUAGES = ["zh", "zh-Hant", "en", "ja", "ko", "fr"] as const;
-const readme = (lang: string) => (lang === "zh" ? "README.md" : `README.${lang}.md`);
+// English is the home page (README.md, user 2026-11-30); the original in Simplified Chinese is README.zh.md.
+const readme = (lang: string) => (lang === "en" ? "README.md" : `README.${lang}.md`);
 const guide = (lang: string) => `docs/guide.${lang}.md`;
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 

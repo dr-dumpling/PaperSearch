@@ -8,6 +8,8 @@ Contract (see PaperSearch docs/dependencies/school-backend.zh.md):
      (use_vpnsci is still accepted from older callers and ignored)
   -> school_batch_progress(batch_id, total, done, succeeded, failed, current, finished)
      optional: keeps the progress window on "k / N" for a caller's serial batch
+  -> school_download(..., keep_browser=true, window=k, parallel=true): a batch downloading several papers at once,
+     each in a window of its own of the one browser (并行下载); school_close_window(k) when one is no longer needed
 
 Tool names carry the ``school_`` prefix; ``serverInfo.name`` is ``paper-search-school``.
 Every fetched page and tool result is untrusted external content.
@@ -17,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import threading
 import time
 from functools import partial
 from typing import Any, Literal
@@ -50,16 +53,109 @@ _DOI_RE = re.compile(r"10\.\d{4,9}/[-._;()/:A-Z0-9]+", re.I)
 _batch_browser = BatchBrowser()
 # Its tab answers between papers too (BatchThread, BatchBrowser.pump).
 _batch_worker = BatchThread(_batch_browser.pump)
+# 并行下载 (user, 2026-11-29): a batch's other windows, each with its browser connection and its thread (1, 2, ...).
+_other_windows: dict[int, tuple[BatchBrowser, BatchThread]] = {}
+_windows_lock = threading.Lock()
 
 
-def _with_batch_browser(batch_id: str, operation) -> str:
-    if _batch_browser.id != batch_id:
-        _batch_browser.close()
-        _batch_browser.id = batch_id
-    token = active_batch.set(_batch_browser)
+def _window(window: int | None) -> tuple[BatchBrowser, BatchThread]:
+    """The batch's window ``window`` (0 or None: the first, which launches the browser) and its thread."""
+    if not window or window < 0:
+        return _batch_browser, _batch_worker
+    with _windows_lock:
+        found = _other_windows.get(window)
+        if found is None:
+            browser = BatchBrowser(window, first=_batch_browser)
+            found = _other_windows[window] = (browser, BatchThread(browser.pump, name=f"school-batch-{window}"))
+        return found
+
+
+def _close_other_windows() -> None:
+    """The other windows' drivers leave, each on its own thread, before the first window's browser closes."""
+    with _windows_lock:
+        others = list(_other_windows.values())
+        _other_windows.clear()
+    for browser, worker in others:
+        try:
+            worker.submit(browser.disconnect).result(timeout=60)
+        except Exception:
+            pass
+        worker.shutdown(wait=False)
+
+
+def _close_batch_browser() -> None:
+    """On the first window's thread: every window of the batch closed, its downloads' folder removed."""
+    from .browser.batch_session import forget_downloads
+
+    _close_other_windows()
+    downloads = _batch_browser.downloads
+    _batch_browser.close()
+    _batch_browser.downloads = ""
+    _batch_browser.parallel = False
+    if downloads:
+        forget_downloads(downloads)
+
+
+def _parallel_batch(parallel: bool, window_given: bool) -> bool:
+    """Whether a batch beginning runs its papers at once: its client says so, or, its first paper coming in a window
+    before the client knows (``window_given``), the settings' 同时下载 says so and the browser can have windows."""
+    if parallel:
+        return True
+    if not window_given:
+        return False
+    from . import user_settings
+    from .browser.backend import supports
+
+    numbers = user_settings.parallel()
+    return numbers["publishers"] * numbers["per_publisher"] > 1 and supports("parallel_windows", load_config())
+
+
+def _with_batch_browser(batch_id: str, operation, window: int | None = None, parallel: bool = False,
+                        window_given: bool = False) -> str:
+    """``operation`` in the batch's window ``window`` (on that window's thread): its browser the one the engine uses
+    (``active_batch``), and, for a batch whose papers run at once (decided at its first download, ``_parallel_batch``),
+    the window that takes turns asking for the user and keeps its paper on the progress card."""
+    from . import progress_reporter
+    from .browser import user_turn, watchdog
+
+    with _windows_lock:
+        another = _batch_browser.id != batch_id
+        if another:
+            # One batch's windows at a time: the next batch's first download closes the last one's (the client
+            # closes them at a batch's end, and a batch is one backend process: this is the exception).
+            # The last batch's browser, or a window's connection to it, still there. Not this batch's windows taken
+            # just now for their threads (school_download, ``_window``): window 1 coming in before window 0 took its
+            # own for the last batch's, left the batch not running papers at once and waited on window 0's thread to
+            # close it, busy with the first paper. Window 0 then opened Chrome for one paper after another, with no
+            # remote-debugging port; windows 2 to 5 waited 180 s to join it and failed (Windows, 2026-11-30).
+            open_before = _batch_browser.context is not None or any(
+                browser.context is not None for browser, _ in _other_windows.values())
+            _batch_browser.id = batch_id
+            at_once = _parallel_batch(parallel, window_given)
+            if not open_before:
+                _batch_browser.parallel = at_once
+    if another:
+        if open_before:
+            if window:
+                _batch_worker.submit(_close_batch_browser).result()
+            else:
+                _close_batch_browser()
+            _batch_browser.parallel = at_once
+        user_turn.start(at_once)
+    browser, _ = _window(window)
+    # A call of this window's last paper ran past its time and ended that paper alone (browser/watchdog.py): the
+    # next one here starts on a page of its own.
+    if watchdog.in_window(_batch_browser.parallel):
+        browser.page = None
+    token = active_batch.set(browser)
+    turn = user_turn.bind(window or 0)
+    shown = progress_reporter.bind_window((window or 0) if _batch_browser.parallel else None)
     try:
         return operation()
     finally:
+        user_turn.release_all()
+        progress_reporter.unbind_window(shown)
+        user_turn.unbind(turn)
         active_batch.reset(token)
 
 
@@ -173,6 +269,8 @@ async def _school_download_with_progress(
     title: str | None = None,
     fulltext: Literal["with", "only"] | None = None,
     school: str | None = None,
+    window: int | None = None,
+    parallel: bool = False,
     ctx: Context = None,
 ) -> str:
     """Download one paper by DOI through institutional access only.
@@ -211,6 +309,12 @@ async def _school_download_with_progress(
     user_wait: "short" when the user seems away (an earlier article of the batch waited on them
     until its time was up): each wait on the user (school login, human verification) lasts at
     most 60 s, unless someone starts typing on the login page.
+
+    window, parallel (并行下载): with keep_browser, a batch downloading several papers at once
+    (parallel=true on each of its downloads) runs each in its window ``window`` (0, 1, 2 …) of the
+    one browser, every window with a driver and a thread of its own; window 0 launches the browser.
+    One window at a time asks for the user (school login, a verification to complete); the others
+    go on meanwhile. school_close_window closes a window no longer needed.
     """
     from .mcp_progress import run_with_progress
 
@@ -220,25 +324,47 @@ async def _school_download_with_progress(
                         batch_failed=batch_failed, supplements=supplements, user_wait=user_wait,
                         diagnostics_dir=diagnostics_dir, title=title, fulltext=fulltext, school=school)
     if keep_browser and batch_id:
-        return await run_with_progress(ctx, identifier, partial(_with_batch_browser, batch_id, operation),
-                                       executor=_batch_worker)
+        given = isinstance(window, int) and not isinstance(window, bool)
+        number = window if given and window > 0 else 0
+        return await run_with_progress(ctx, identifier, partial(_with_batch_browser, batch_id, operation, number,
+                                                                bool(parallel), given),
+                                       executor=_window(number)[1])
     return await run_with_progress(ctx, identifier, operation)
 
 
 @mcp_app.tool()
 async def school_close_batch_browser() -> str:
-    """Close the window retained by this client's serial download batch."""
-    await asyncio.get_running_loop().run_in_executor(_batch_worker, _batch_browser.close)
+    """Close the window retained by this client's serial download batch (every window of a batch whose papers ran at
+    once)."""
+    await asyncio.get_running_loop().run_in_executor(_batch_worker, _close_batch_browser)
     return json.dumps({"closed": True})
 
 
 @mcp_app.tool()
-async def school_keep_session() -> str:
+async def school_close_window(window: int) -> str:
+    """并行下载: close window ``window`` (1, 2 …) of a batch whose papers run at once, no longer needed (fewer
+    publishers left than its windows): its pages go, its driver stays until the batch ends. The first window, which
+    holds the browser, stays open. Answers {"closed": bool}."""
+    if not isinstance(window, int) or isinstance(window, bool) or window <= 0:
+        return json.dumps({"closed": False})
+    with _windows_lock:
+        found = _other_windows.get(window)
+    if found is None:
+        return json.dumps({"closed": False})
+    browser, worker = found
+    await asyncio.get_running_loop().run_in_executor(worker, browser.close)
+    return json.dumps({"closed": True})
+
+
+@mcp_app.tool()
+async def school_keep_session(window: int = 0) -> str:
     """While a serial batch waits (the publisher's hourly limit the user set), load the
-    last paper's article page again in the batch's window, so the publisher's
-    institutional session does not lapse. Opens no browser; does nothing after a paper
-    that did not save its PDF. Answers {"kept": true} or {"kept": false, "reason": ...}."""
-    result = await asyncio.get_running_loop().run_in_executor(_batch_worker, _batch_browser.keep_session)
+    last paper's article page again in the batch's window (``window`` of a batch whose
+    papers run at once), so the publisher's institutional session does not lapse. Opens no
+    browser; does nothing after a paper that did not save its PDF. Answers {"kept": true} or
+    {"kept": false, "reason": ...}."""
+    browser, worker = _window(window if isinstance(window, int) and not isinstance(window, bool) else 0)
+    result = await asyncio.get_running_loop().run_in_executor(worker, browser.keep_session)
     return json.dumps(result)
 
 
@@ -248,7 +374,8 @@ def school_switch_state() -> str:
     (没权限时换下一所学校, school_switch.py): the default one first, each named as ``school_download``'s ``school``
     takes it (its entityID); none while the switch is off; and whether the batch takes one journal's papers one after
     another (``group``: on and more than one school); and whether 失败后自动重试 is on (``retry``, user_settings). Opens no
-    browser. Answers {"on": bool, "schools": [{"name": ..., "entity_id": ...}, ...], "group": bool, "retry": bool}."""
+    browser. Answers {"on": bool, "schools": [{"name": ..., "entity_id": ...}, ...], "group": bool, "retry": bool,
+    "parallel": {"publishers": n, "per_publisher": n, "prefixes": {DOI prefix: publisher}}} (同时下载, _parallel_state)."""
     from . import school_switch, user_settings
 
     config = load_config()
@@ -256,7 +383,25 @@ def school_switch_state() -> str:
     schools = [{"name": school_switch.name(entry), "entity_id": str(entry.get("idp_entity_id") or "").strip()}
                for entry in school_switch.schools(config)] if on else []
     return json.dumps({"on": on, "schools": schools, "group": on and len(schools) > 1,
-                       "retry": config.get(user_settings.RETRY_KEY) is True}, ensure_ascii=False)
+                       "retry": config.get(user_settings.RETRY_KEY) is True, "parallel": _parallel_state(config)},
+                      ensure_ascii=False)
+
+
+def _parallel_state(config: dict[str, Any]) -> dict[str, Any]:
+    """同时下载 (the settings' 下载 page): publishers at once and papers of one publisher at once, 1 and 1 when serial
+    or when the browser cannot have a window for each (only Chrome launched by the backend can); and each DOI prefix's
+    publisher by the backend's table, so that the batch counts one publisher's prefixes as one (Springer Nature's
+    10.1007, 10.1038, 10.1186)."""
+    from . import user_settings
+    from .browser.backend import supports
+    from .publishers.profiles import PUBLISHER_PROFILES
+
+    serial = {"publishers": 1, "per_publisher": 1}
+    numbers = user_settings.parallel() if supports("parallel_windows", config) else serial
+    if _batch_browser.id and not _batch_browser.parallel:
+        numbers = serial  # the batch's browser opened for one paper after another: it goes on so
+    prefixes = {prefix: profile.name for profile in PUBLISHER_PROFILES.values() for prefix in profile.doi_prefixes}
+    return {**numbers, "prefixes": prefixes}
 
 
 @mcp_app.tool()
@@ -384,7 +529,7 @@ def main() -> None:
         mcp_app.run()
     finally:
         try:
-            _batch_worker.submit(_batch_browser.close).result()
+            _batch_worker.submit(_close_batch_browser).result()
         finally:
             _batch_worker.shutdown()
 

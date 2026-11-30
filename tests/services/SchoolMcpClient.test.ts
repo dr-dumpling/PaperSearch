@@ -874,6 +874,47 @@ describe("SchoolMcpClient", () => {
     await expectAllChildrenExited();
   });
 
+  it("downloads a batch's papers at once on one backend, each in its window (并行下载)", async () => {
+    const batch = { id: "batch-windows", index: 1, total: 3, done: 0, succeeded: 0, failed: 0 };
+    await fakeClient("batch_browser_windows").withBatchSession(async (backend) => {
+      // No backend yet: the setting is not asked for on one started for it.
+      expect(await backend.parallelSetting!()).toBeUndefined();
+      expect(readLog().filter((row) => row.event === "start")).toHaveLength(0);
+      // Three at once: the first starts the backend, the others wait for it and share it.
+      const outcomes = await Promise.all([
+        backend.downloadLegalDoi({ identifier: "10.1000/first", outputDir: tempDir, batch, window: 0 }),
+        backend.downloadLegalDoi({ identifier: "10.1000/second", outputDir: tempDir, batch: { ...batch, index: 2 }, window: 1,
+          parallel: true }),
+        backend.downloadLegalDoi({ identifier: "10.1000/third", outputDir: tempDir, batch: { ...batch, index: 3 }, window: 2,
+          parallel: true }),
+      ]);
+      expect(outcomes.map((outcome) => outcome.kind)).toEqual(["success", "success", "success"]);
+      // The setting as the backend says it, its prefixes' publishers checked.
+      expect(await backend.parallelSetting!()).toEqual({ publishers: 2, perPublisher: 1, prefixes: { "10.1000": "Fixture Press" } });
+      expect(await backend.closeWindow!(2)).toBe(true);
+      expect(await backend.closeWindow!(0)).toBe(false);  // the first window holds the browser
+    });
+    expect(readLog().filter((row) => row.event === "start")).toHaveLength(1);
+    const calls = readLog().filter((row) => row.event === "call");
+    expect(calls.filter((row) => row.tool === "school_download")
+      .map((row) => [row.arguments?.identifier, row.arguments?.window, row.arguments?.parallel]).sort()).toEqual([
+      ["10.1000/first", 0, undefined], ["10.1000/second", 1, true], ["10.1000/third", 2, true]]);
+    expect(calls.filter((row) => row.tool === "school_close_window").map((row) => (row as { window?: number }).window)).toEqual([2]);
+    expect(calls.at(-1)?.tool).toBe("school_close_batch_browser");
+    await expectAllChildrenExited();
+
+    // A backend without windows gets none, and says no setting.
+    rmSync(logPath, { force: true });
+    await fakeClient("batch_browser").withBatchSession(async (backend) => {
+      await backend.downloadLegalDoi({ identifier: "10.1000/first", outputDir: tempDir, batch, window: 0, parallel: true });
+      expect(await backend.parallelSetting!()).toBeUndefined();
+      expect(await backend.closeWindow!(1)).toBe(false);
+    });
+    expect(readLog().filter((row) => row.event === "call" && row.tool === "school_download")
+      .every((row) => row.arguments?.window === undefined && row.arguments?.parallel === undefined)).toBe(true);
+    await expectAllChildrenExited();
+  });
+
   it("starts a new backend for the next paper once the driver is gone", async () => {
     // Windows, 2026-11-18: the driver went away, and every later paper of the kept backend failed at once.
     const batch = { id: "batch-driver", index: 1, total: 2, done: 0, succeeded: 0, failed: 0 };

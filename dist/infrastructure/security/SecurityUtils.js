@@ -208,8 +208,12 @@ export function sanitizeDoi(doi) {
     if (sanitized.length > 256) {
         return { valid: false, sanitized: '', error: 'DOI too long (max 256 characters)' };
     }
-    // Check for suspicious patterns
-    if (sanitized.includes('<') || sanitized.includes('>') ||
+    // Check for suspicious patterns. Angle brackets only in the SICI form older papers' DOIs have, "<item:title code>"
+    // (Wiley's 10.1002/1529-0131(199804)41:4<687::AID-ART16>3.0.CO;2-2, AMS's 10.1175/1520-0442(2001)014<0232:AOMOTE>2.0.CO;2),
+    // no space, quote, slash or "=" inside: refused, such a paper skipped the school's download, the publisher's API and
+    // Unpaywall, and its Markdown said 没进行学校订阅下载 (user, 2026-11-29).
+    const withoutSici = sanitized.replace(/<\w*:[\w:.-]*>/g, '');
+    if (withoutSici.includes('<') || withoutSici.includes('>') ||
         sanitized.includes('"') || sanitized.includes("'")) {
         return { valid: false, sanitized: '', error: 'DOI contains invalid characters' };
     }

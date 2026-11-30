@@ -1,6 +1,6 @@
 # PaperSearch 路线图
 
-更新：2026-11-14。接下来的主线是：**让批量下载和安装更省心**。项目能做什么见 [README](../README.md)，怎么运转见 [架构说明](./ARCHITECTURE.zh.md)。
+更新：2026-11-14。接下来的主线是：**让批量下载和安装更省心**。项目能做什么见 [README](../README.zh.md)，怎么运转见 [架构说明](./ARCHITECTURE.zh.md)。
 
 想要的功能、遇到的问题，欢迎在 Issues 里提。
 

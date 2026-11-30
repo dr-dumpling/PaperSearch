@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Readable } from 'stream';
 import { TIMEOUTS, USER_AGENT } from '../../config/constants.js';
+import { withHost } from '../http/hostGate.js';
 
 export interface PdfDownloadOptions {
   /** Only the final preprint tier may fetch arXiv PDFs. */
@@ -98,11 +99,21 @@ function removePartialDownload(filePath: string): void {
   }
 }
 
-export async function downloadPdfFromUrl(
+/** A PDF from ``pdfUrl`` into ``savePath``, within its site's limit of requests at once (hostGate.ts). */
+export function downloadPdfFromUrl(
   pdfUrl: string,
   savePath: string,
   filenameHint: string,
   options: PdfDownloadOptions = {}
+): Promise<string> {
+  return withHost(pdfUrl || "", () => downloadPdfNow(pdfUrl, savePath, filenameHint, options));
+}
+
+async function downloadPdfNow(
+  pdfUrl: string,
+  savePath: string,
+  filenameHint: string,
+  options: PdfDownloadOptions
 ): Promise<string> {
   if (!pdfUrl) {
     throw new Error('Missing PDF URL');

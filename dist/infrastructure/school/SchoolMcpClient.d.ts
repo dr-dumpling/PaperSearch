@@ -1,4 +1,4 @@
-import type { SchoolBatchPapers, SchoolBatchUpdate, SchoolBatchRequests, SchoolDownloadRequest, SchoolBackend, SchoolInvocationOutcome, SchoolMcpClientOptions, SchoolReadiness, SchoolTurn } from "./types.js";
+import type { SchoolBatchPapers, SchoolBatchUpdate, SchoolBatchRequests, SchoolDownloadRequest, SchoolBackend, SchoolInvocationOutcome, SchoolMcpClientOptions, SchoolReadiness, SchoolTurn, SchoolParallel } from "./types.js";
 export declare const SCHOOL_STARTUP_TIMEOUT_MS = 15000;
 export declare const SCHOOL_TOOL_TIMEOUT_MS = 15000;
 export declare const SCHOOL_DOWNLOAD_TIMEOUT_MS = 1200000;
@@ -26,6 +26,8 @@ export declare class SchoolMcpClient implements SchoolBackend {
     private readonly batchRequests;
     /** Downloads under way: a progress report then opens no backend process of its own. */
     private downloads;
+    /** 并行下载: the batch's backend while its first download opens it; the downloads at once wait for it. */
+    private opening?;
     /** The backend answered once that it takes no paper lists: none are sent again. */
     private papersUnsupported;
     withBatchSession<T>(run: (backend: SchoolBackend) => Promise<T>): Promise<T>;
@@ -35,6 +37,8 @@ export declare class SchoolMcpClient implements SchoolBackend {
     probe(signal?: AbortSignal): Promise<SchoolReadiness>;
     downloadLegalDoi(request: SchoolDownloadRequest): Promise<SchoolInvocationOutcome>;
     private download;
+    /** A download's backend closed after it (not reused), and the profile's lock let go. */
+    private closeAfterDownload;
     /**
      * Update batch progress on the retained session, or on a short progress-only
      * session if the browser has not been opened.
@@ -51,7 +55,9 @@ export declare class SchoolMcpClient implements SchoolBackend {
      * not lapse (Wiley: about half an hour without a request, 2026-11-12). Only on the
      * backend the batch already has, never starting one.
      */
-    keepSession(signal?: AbortSignal): Promise<boolean>;
+    keepSession(signal?: AbortSignal, window?: number): Promise<boolean>;
+    /** 并行下载: window ``window`` of the batch closes, no longer needed. Only on the backend the batch already has. */
+    closeWindow(window: number): Promise<boolean>;
     /**
      * While the batch waits for the hourly limit the user set: how long ``publisher`` still waits
      * under the setting as it is now (2026-11-19). Only on the backend the batch already has,
@@ -69,7 +75,11 @@ export declare class SchoolMcpClient implements SchoolBackend {
         schools: SchoolTurn[];
         group: boolean;
         retry: boolean;
+        parallel?: SchoolParallel;
     } | undefined>;
+    /** 同时下载 (school_switch_state's ``parallel``), on a backend process the batch already has (never one of its own). */
+    parallelSetting(signal?: AbortSignal): Promise<SchoolParallel | undefined>;
+    private switchState;
     /** The batch's papers for the window's lists, on the backend the batch already has. */
     reportBatchPapers(update: SchoolBatchPapers, last?: boolean): Promise<boolean>;
     /**

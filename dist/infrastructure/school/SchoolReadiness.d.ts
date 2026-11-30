@@ -1,5 +1,7 @@
 import type { SchoolBatchPosition, SchoolReadiness, SchoolToolDefinition } from "./types.js";
 export declare const CLOSE_BATCH_BROWSER = "school_close_batch_browser";
+/** 并行下载: a window of a batch whose papers run at once, no longer needed. */
+export declare const CLOSE_WINDOW_TOOL = "school_close_window";
 /** The MCP server name of the bundled backend (school/). */
 export declare const ACCEPTED_SERVER_NAMES: Set<string>;
 /** Request policy sent to the backend. legal_only is the baseline every backend must accept. */
@@ -44,6 +46,11 @@ export interface SchoolBatchSupport {
     hourlyWaitTool?: boolean;
     /** school_switch_state exists (a batch may take one journal's papers one after another). */
     switchStateTool?: boolean;
+    /**
+     * The download tool takes ``window`` and ``parallel`` with ``keep_browser``, and school_close_window exists: a batch
+     * may download several papers at once, each in a window of its own (并行下载).
+     */
+    parallelWindows?: boolean;
 }
 export declare function selectSchoolBatchSupport(tools: readonly SchoolToolDefinition[], strategy: SchoolDownloadStrategy): SchoolBatchSupport;
 export declare function validateSchoolContract(serverName: string | undefined, tools: readonly SchoolToolDefinition[]): SchoolReadiness;

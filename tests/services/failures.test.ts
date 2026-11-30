@@ -89,6 +89,20 @@ it("takes a publisher page without its login entry for a site not supported yet,
   expect(text).toContain("paper-search failures --export <文件.zip>");
 });
 
+it("lists only a paper's own pictures, also from a run whose record listed the papers before it (Windows, 2026-11-26)", () => {
+  const root = mkdtempSync(join(tmpdir(), "failures-pictures-"));
+  const dir = "/runs/20261126-041042-7011e9/diagnostics";
+  const first = `${dir}/Optica_2025-10_Lens_20261126-043017`, second = `${dir}/Opt Express_2025-11_Absorber_20261126-043616`;
+  const mine = [`${second}_screenshot.png`, `${second}_snapshot-2-pdf-attempt-failed.jpg`];
+  run(root, "20261126-041042-7011e9", [
+    { doi: "10.1364/ome.576525", status: "error", stages: [{
+      stage: "entitled_access", status: "error", code: "browser_operation_timeout", trace: { publisher: "Optica" },
+      backend: { diagnostic: { file: `${second}_browser_operation_timeout.json`, final_url: "https://opg.optica.org/x",
+        screenshots: [`${first}_screenshot.png`, `${first}_snapshot-2-pdf-attempt-failed.jpg`, ...mine] } } }] },
+  ]);
+  expect(summarizeFailures(root).groups[0].items[0].screenshots).toEqual(mine);
+});
+
 it("groups the papers a verification stopped by its kind, when the record names it (user, 2026-11-25)", () => {
   const root = mkdtempSync(join(tmpdir(), "failures-challenge-"));
   const stopped = (doi: string, challengeType?: string) => ({ doi, status: "error", stages: [{

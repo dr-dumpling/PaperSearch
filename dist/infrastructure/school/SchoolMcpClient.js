@@ -9,7 +9,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { sanitizeDoi } from "../security/SecurityUtils.js";
 import { decodeSchoolProgress } from "./SchoolProgress.js";
-import { CLOSE_BATCH_BROWSER, createSchoolDownloadArguments, selectSchoolBatchSupport, selectSchoolDownloadStrategy, validateSchoolContract, } from "./SchoolReadiness.js";
+import { CLOSE_BATCH_BROWSER, CLOSE_WINDOW_TOOL, createSchoolDownloadArguments, selectSchoolBatchSupport, selectSchoolDownloadStrategy, validateSchoolContract, } from "./SchoolReadiness.js";
 import { normalizeCacheClearResult, normalizeDownloadResult, SchoolToolResultError, } from "./SchoolResultNormalizer.js";
 import { SCHOOL_UPDATE_NEEDED, SCHOOL_UPDATE_NEEDED_MESSAGE } from "./types.js";
 export const SCHOOL_STARTUP_TIMEOUT_MS = 15_000;
@@ -29,7 +29,7 @@ export const SCHOOL_CLEANUP_TIMEOUT_MS = 5_000;
 export const SCHOOL_BACKEND_UTF8_ENV = { PYTHONIOENCODING: "utf-8" };
 const SCHOOL_BACKEND_SOURCE = "school";
 // MCP clientInfo is informational only; keep in step with package.json on release.
-const PAPER_SEARCH_MCP_CLIENT_VERSION = "0.8.0";
+const PAPER_SEARCH_MCP_CLIENT_VERSION = "0.8.1";
 const NO_BATCH_SUPPORT = {
     downloadFields: false,
     supplementsField: false,
@@ -182,6 +182,8 @@ export class SchoolMcpClient {
     batchRequests = new Map();
     /** Downloads under way: a progress report then opens no backend process of its own. */
     downloads = 0;
+    /** 并行下载: the batch's backend while its first download opens it; the downloads at once wait for it. */
+    opening;
     /** The backend answered once that it takes no paper lists: none are sent again. */
     papersUnsupported = false;
     async withBatchSession(run) {
@@ -257,6 +259,37 @@ export class SchoolMcpClient {
             };
         }
         const identifier = validation.sanitized.toLowerCase();
+        // 并行下载: a batch's downloads at once share its one backend. While the first one opens it the others wait for it;
+        // one whose browser broke closes once its last download ends, and the next download opens another.
+        for (;;) {
+            if (this.opening) {
+                await this.opening.catch(() => undefined);
+                continue;
+            }
+            const retained = this.retainedSession;
+            if (retained?.broken) {
+                await retained.closed;
+                continue;
+            }
+            break;
+        }
+        // This one opens the batch's backend: the downloads coming meanwhile wait for it, claimed before any wait of its own.
+        let claim;
+        if (!this.retainedSession && this.keepBatchBrowser && request.batch) {
+            const opening = new Promise((resolve, reject) => { claim = { resolve, reject }; });
+            opening.catch(() => undefined);
+            this.opening = opening;
+        }
+        const settleClaim = (session, error) => {
+            if (!claim)
+                return;
+            if (session)
+                claim.resolve(session);
+            else
+                claim.reject(error ?? new Error("School backend not opened."));
+            claim = undefined;
+            this.opening = undefined;
+        };
         // A download opens its own session and takes the profile lock as before.
         await this.closeProgressSession();
         // Cross-process exclusion covers cache clear, browser use, and child cleanup.
@@ -266,6 +299,7 @@ export class SchoolMcpClient {
                 takeDownloadLock(this.profileDir);
         }
         catch (error) {
+            settleClaim(undefined, error);
             return attemptError(identifier, error.code === "EEXIST"
                 ? "profile_busy"
                 : "profile_unavailable", "School backend profile is busy or unavailable.");
@@ -278,14 +312,22 @@ export class SchoolMcpClient {
             // reports use it meanwhile (whether it stays is decided below).
             if (this.keepBatchBrowser && session.batchSupport.keepBrowser && request.batch)
                 this.retainedSession = session;
-            if (session.readiness.state !== "available") {
-                outcome = { kind: "backend_unavailable", readiness: session.readiness };
+            settleClaim(session);
+            session.users = (session.users ?? 0) + 1;
+            try {
+                if (session.readiness.state !== "available") {
+                    outcome = { kind: "backend_unavailable", readiness: session.readiness };
+                }
+                else {
+                    outcome = await this.clearThenDownload(session, identifier, request);
+                }
             }
-            else {
-                outcome = await this.clearThenDownload(session, identifier, request);
+            finally {
+                session.users -= 1;
             }
         }
         catch (error) {
+            settleClaim(undefined, error);
             if (isAbortError(error, request.signal)) {
                 outcome = attemptError(identifier, "cancelled", "School backend download was cancelled.");
             }
@@ -297,11 +339,29 @@ export class SchoolMcpClient {
             }
         }
         if (session && this.keepBatchBrowser && session.batchSupport.keepBrowser && request.batch &&
-            !session.transport.exitedUnexpectedly && canReuseBatchBrowser(outcome)) {
+            !session.transport.exitedUnexpectedly && !session.broken && canReuseBatchBrowser(outcome)) {
             this.retainedSession = session;
             return outcome;
         }
-        this.retainedSession = undefined;
+        if (session && !session.broken) {
+            // Not reused: no download starts on it any more (the next one waits until it has closed and opens another).
+            session.broken = true;
+            session.closed = new Promise((resolve) => { session.settleClosed = resolve; });
+        }
+        // Other windows' downloads still on it: the last of them closes it (its browser is gone for them too).
+        if (session && (session.users ?? 0) > 0)
+            return outcome;
+        try {
+            return await this.closeAfterDownload(session, outcome, identifier, lockPath);
+        }
+        finally {
+            if (this.retainedSession === session)
+                this.retainedSession = undefined;
+            session?.settleClosed?.();
+        }
+    }
+    /** A download's backend closed after it (not reused), and the profile's lock let go. */
+    async closeAfterDownload(session, outcome, identifier, lockPath) {
         if (session && !(await this.closeSession(session))) {
             return {
                 kind: "backend_unavailable",
@@ -396,17 +456,35 @@ export class SchoolMcpClient {
      * not lapse (Wiley: about half an hour without a request, 2026-11-12). Only on the
      * backend the batch already has, never starting one.
      */
-    async keepSession(signal) {
+    async keepSession(signal, window) {
         const session = this.retainedSession;
         if (!session || session.readiness.state !== "available" || !session.batchSupport.keepSessionTool)
             return false;
         try {
             assertProtocolIntegrity(session.protocolState);
-            const result = await session.client.callTool({ name: "school_keep_session", arguments: {} }, undefined, 
+            const result = await session.client.callTool({ name: "school_keep_session", arguments: window && session.batchSupport.parallelWindows ? { window } : {} }, undefined, 
             // Loading the page and letting it settle back on the article's site take up to 52 s.
             requestOptions(Math.max(this.toolTimeoutMs, KEEP_SESSION_TOOL_TIMEOUT_MS), signal));
             assertProtocolIntegrity(session.protocolState);
             return sessionKept(result);
+        }
+        catch {
+            return false;
+        }
+    }
+    /** 并行下载: window ``window`` of the batch closes, no longer needed. Only on the backend the batch already has. */
+    async closeWindow(window) {
+        const session = this.retainedSession;
+        if (!session || session.broken || session.readiness.state !== "available" || !session.batchSupport.parallelWindows
+            || !Number.isSafeInteger(window) || window < 1)
+            return false;
+        try {
+            assertProtocolIntegrity(session.protocolState);
+            const result = await session.client.callTool({ name: CLOSE_WINDOW_TOOL, arguments: { window } }, undefined, requestOptions(this.cleanupTimeoutMs));
+            assertProtocolIntegrity(session.protocolState);
+            const content = result?.content;
+            const block = Array.isArray(content) && content.length === 1 ? content[0] : undefined;
+            return block?.type === "text" && typeof block.text === "string" && JSON.parse(block.text).closed === true;
         }
         catch {
             return false;
@@ -439,6 +517,17 @@ export class SchoolMcpClient {
         const session = this.retainedSession;
         if (!session || session.readiness.state !== "available" || !session.batchSupport.switchStateTool)
             return undefined;
+        return this.switchState(session, signal);
+    }
+    /** 同时下载 (school_switch_state's ``parallel``), on a backend process the batch already has (never one of its own). */
+    async parallelSetting(signal) {
+        const session = this.retainedSession ?? this.progressSession;
+        if (!session || session.broken || session.readiness.state !== "available" || !session.batchSupport.switchStateTool
+            || !session.batchSupport.parallelWindows)
+            return undefined;
+        return (await this.switchState(session, signal))?.parallel;
+    }
+    async switchState(session, signal) {
         try {
             assertProtocolIntegrity(session.protocolState);
             const result = await session.client.callTool({ name: "school_switch_state", arguments: {} }, undefined, requestOptions(this.toolTimeoutMs, signal));
@@ -455,7 +544,9 @@ export class SchoolMcpClient {
                 return typeof name === "string" && name.trim() && name.length <= 200 && typeof entityId === "string" && /^https?:\/\/\S{1,500}$/.test(entityId)
                     ? [{ name: name.trim(), entityId }] : [];
             });
-            return { schools, group: state.group === true, retry: state.retry === true };
+            // 同时下载 only where this backend can run a batch's papers in windows of their own.
+            const parallel = session.batchSupport.parallelWindows ? parallelAnswer(state.parallel) : undefined;
+            return { schools, group: state.group === true, retry: state.retry === true, ...(parallel ? { parallel } : {}) };
         }
         catch {
             return undefined;
@@ -561,6 +652,9 @@ export class SchoolMcpClient {
                 arguments: {
                     ...createSchoolDownloadArguments(identifier, request.outputDir, session.downloadStrategy, session.batchSupport.downloadFields ? request.batch : undefined, session.batchSupport.supplementsField ? request.supplements : undefined, session.batchSupport.userWaitField ? request.userWait : undefined, session.batchSupport.diagnosticsDirField ? request.diagnosticsDir : undefined, session.batchSupport.titleField ? request.title : undefined, session.batchSupport.fulltextField ? request.fulltext : undefined, session.batchSupport.schoolField ? request.school : undefined),
                     ...(this.keepBatchBrowser && session.batchSupport.keepBrowser && request.batch ? { keep_browser: true } : {}),
+                    // 并行下载: the batch's window for this paper, and whether the batch runs its papers at once.
+                    ...(this.keepBatchBrowser && session.batchSupport.parallelWindows && request.batch && request.window !== undefined
+                        ? { window: request.window, ...(request.parallel ? { parallel: true } : {}) } : {}),
                 },
             }, undefined, {
                 ...requestOptions(this.downloadTimeoutMs, request.signal),
@@ -714,6 +808,23 @@ export class SchoolMcpClient {
         }
         return transport.hasExited();
     }
+}
+/** 同时下载 as the backend said it: whole numbers of at least 1, its prefixes' publishers as names; undefined if unusable. */
+function parallelAnswer(raw) {
+    if (!raw || typeof raw !== "object")
+        return undefined;
+    const { publishers, per_publisher: perPublisher, prefixes } = raw;
+    const count = (value) => (typeof value === "number" && Number.isSafeInteger(value) && value >= 1 ? value : undefined);
+    if (count(publishers) === undefined || count(perPublisher) === undefined)
+        return undefined;
+    const table = {};
+    if (prefixes && typeof prefixes === "object") {
+        for (const [prefix, name] of Object.entries(prefixes)) {
+            if (/^10\.\d{4,9}$/.test(prefix) && typeof name === "string" && name.trim() && name.length <= 100)
+                table[prefix] = name.trim();
+        }
+    }
+    return { publishers: count(publishers), perPublisher: count(perPublisher), prefixes: table };
 }
 function canReuseBatchBrowser(outcome) {
     if (outcome.kind === "backend_unavailable")

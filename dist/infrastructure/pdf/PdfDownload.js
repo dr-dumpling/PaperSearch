@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Readable } from 'stream';
 import { TIMEOUTS, USER_AGENT } from '../../config/constants.js';
+import { withHost } from '../http/hostGate.js';
 const MIN_PDF_SIZE_BYTES = 10_000;
 const PDF_TAIL_BYTES = 2_048;
 export function safeFilename(value, fallback = 'paper') {
@@ -88,7 +89,11 @@ function removePartialDownload(filePath) {
         // Best-effort cleanup only; preserve the original download error.
     }
 }
-export async function downloadPdfFromUrl(pdfUrl, savePath, filenameHint, options = {}) {
+/** A PDF from ``pdfUrl`` into ``savePath``, within its site's limit of requests at once (hostGate.ts). */
+export function downloadPdfFromUrl(pdfUrl, savePath, filenameHint, options = {}) {
+    return withHost(pdfUrl || "", () => downloadPdfNow(pdfUrl, savePath, filenameHint, options));
+}
+async function downloadPdfNow(pdfUrl, savePath, filenameHint, options) {
     if (!pdfUrl) {
         throw new Error('Missing PDF URL');
     }

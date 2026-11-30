@@ -198,6 +198,96 @@ class RouteRoundTripTests(LoginLandingStillOfferedTests):
         self.assertGreaterEqual(waited, 60)
 
 
+class RouteRoundTripHomePageTests(unittest.TestCase):
+    """ACS (10.1021/jacs.6c10351, Windows 2026-11-26): the school chosen on its chooser, the school's sign-in kept from
+    the paper before, the IdP passed unseen and the login came back to ACS's home page, its returnUrl dropped. The wait
+    took the home page for one to choose the school on (institution_selection_required) and ran out after 60 s
+    (login_not_reached). The login's route went round: the article is opened again and its access read there."""
+
+    DOI = "10.1021/jacs.6c10351"
+    HOME = "https://pubs.acs.org/"
+    ARTICLE = ("https://pubs.acs.org/jacsat/article-abstract/doi/10.1021/jacs.6c10351/5476333/"
+               "Cross-Linked-Halide-Networks-for-Lithium?redirectedFrom=fulltext")
+    ROUTE = ["https://sp.silverchair.com/Shibboleth.sso/Login?entityID=https%3A%2F%2Fidp.example.edu.cn%2Fidp%2Fshibboleth",
+             "https://idp.example.edu.cn/idp/profile/SAML2/Redirect/SSO?SAMLRequest=x",
+             "https://sp.silverchair.com/Shibboleth.sso/SAML2/POST", HOME]
+
+    def wait(self, route=True, no_access="Buy This Article"):
+        from paper_search_school.engine import batch_login
+        from paper_search_school.engine.batch_user import PdfFoundWhileWaiting
+        from paper_search_school.publishers.profiles import infer_publisher_profile
+        from tests.thread_clock import this_thread_only
+
+        d = PublisherBatchDownloader({"idp_entity_id": "https://idp.example.edu.cn/idp/shibboleth",
+                                      "publisher_institution_federation": "carsi"},
+                                     profile=infer_publisher_profile(self.DOI), institution_query="Example University",
+                                     login_timeout_sec=300)
+        self.assertEqual(type(d.adapter).__name__, "ACSAdapter")
+        result = DownloadResult(doi=self.DOI, status="failed", article_url="https://doi.org/" + self.DOI)
+        d._item_result = result
+        page = MagicMock()
+        page.url = self.HOME
+        page.evaluate.return_value = ""
+        page.locator.return_value.inner_text.return_value = ""
+        d._follow_login_route(page, result)
+        d._event(result, "institution_selected", "Example University (entityID, #InstitutionDropdown)")
+        if route:
+            for url in self.ROUTE:
+                d._note_route_hop(url, result)
+        for name in ("_dismiss_cookie_banners", "_click_openathens_entry", "_select_institution",
+                     "_institution_pdf_entitlement_missing", "_challenge_shell", "_follow_federated_login_option",
+                     "_return_to_record_article_if_needed", "_article_access_available",
+                     "_has_publisher_institution_session", "_is_challenge_page", "_click_optional_continue",
+                     "_return_from_login_site", "_is_human_login_page", "_check_user_decision",
+                     "_open_adapter_login_page"):
+            setattr(d, name, Mock(return_value=False))
+        d._click_sso_entry = Mock(return_value=True)
+        d._login_block_reason = Mock(return_value="")
+        d._title = Mock(return_value="ACS Publications")
+        d._looks_logged_out = Mock(return_value=True)  # the abstract, "Buy This Article"
+        d._probe_pdf = Mock(return_value=None)
+        d._no_access_after_login = Mock(side_effect=lambda page, result, **kw: no_access if d._school_login_done() else "")
+        clock = [1000.0]
+
+        def sleep(seconds):
+            clock[0] += seconds
+
+        def open_article(page, url, **options):
+            page.url = self.ARTICLE
+
+        fake_time, fake_sleep = this_thread_only(lambda: clock[0], sleep)
+        with patch.object(batch.time, "sleep", fake_sleep), patch.object(batch.time, "time", fake_time), \
+                patch.object(batch_login, "open_page", side_effect=open_article):
+            try:
+                outcome = d._complete_login_from_current_page(page, result)
+            except PdfFoundWhileWaiting as found:
+                outcome = found
+        return d, result, outcome, clock[0] - 1000
+
+    def test_home_page_after_the_route_went_round_opens_the_article_again(self):
+        d, result, outcome, waited = self.wait()
+        self.assertIs(outcome, False)
+        self.assertEqual(result.reason, "institution_pdf_entitlement_missing")
+        details = [{"state": e["state"], "detail": e.get("detail")} for e in result.events]
+        self.assertIn({"state": "login_round_trip_returned", "detail": "pubs.acs.org (by its route)"}, details)
+        self.assertIn({"state": "idp_return_article", "detail": self.HOME}, details)
+        self.assertIn({"state": "pdf_probe", "detail": "after the login round trip"}, details)
+        self.assertEqual(d._select_institution.call_count, 1)  # the chooser's, before the wait: nothing chosen again
+        self.assertLess(waited, 10)
+
+    def test_home_page_after_the_route_went_round_with_nothing_conclusive_the_wait_goes_on(self):
+        d, result, outcome, waited = self.wait(no_access="")
+        self.assertIn("idp_return_article", [e["state"] for e in result.events])
+        self.assertNotEqual(result.reason, "institution_pdf_entitlement_missing")
+        self.assertGreaterEqual(waited, 60)
+
+    def test_home_page_without_the_route_going_round_is_left_alone(self):
+        d, result, outcome, waited = self.wait(route=False)
+        self.assertNotIn("idp_return_article", [e["state"] for e in result.events])
+        self.assertNotIn("login_round_trip_returned", [e["state"] for e in result.events])
+        self.assertGreaterEqual(waited, 60)
+
+
 @unittest.skipUnless(os.environ.get("SCHOOL_LOCAL_BROWSER_TEST") == "1", "local Chrome fixture opt-in")
 class IdpReturnArticleTests(unittest.TestCase):
     @classmethod

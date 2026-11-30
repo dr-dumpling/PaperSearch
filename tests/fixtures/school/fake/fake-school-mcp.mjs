@@ -17,6 +17,7 @@ const resultFile = argumentValue("--file") || "/tmp/fake-school.pdf";
 const resultSource = argumentValue("--source") || "Publisher(Campus)";
 
 let reportBesideDownload = () => {};
+let downloadsSeen = 0;
 const laneReported = new Promise((resolve) => { reportBesideDownload = resolve; });
 
 function log(event, detail = {}) {
@@ -126,11 +127,23 @@ if (
       return { content: [{ type: "text", text: '{"closed":true}' }] };
     });
   }
+  if (scenario === "batch_browser_windows") {
+    // 并行下载 (2026-11-29): a window for each paper downloading at once, one closing when no longer needed.
+    downloadShape.window = z.number().int().nullable().optional();
+    downloadShape.parallel = z.boolean().optional();
+    server.registerTool("school_close_window", { description: "Close a window of the batch",
+      inputSchema: { window: z.number().int() } }, async ({ window }) => {
+      log("call", { tool: "school_close_window", window });
+      return { content: [{ type: "text", text: JSON.stringify({ closed: window > 0 }) }] };
+    });
+  }
   if (scenario.startsWith("batch")) {
     // 失败后自动重试 on (off by default since 2026-11-24): the batches these scenarios check try 原因不明 again at the end.
     server.registerTool("school_switch_state", { description: "Schools to switch to, and the retry setting", inputSchema: {} }, async () => {
       log("call", { tool: "school_switch_state" });
-      return { content: [{ type: "text", text: JSON.stringify({ on: false, schools: [], group: false, retry: true }) }] };
+      return { content: [{ type: "text", text: JSON.stringify({ on: false, schools: [], group: false, retry: true,
+        ...(scenario === "batch_browser_windows"
+          ? { parallel: { publishers: 2, per_publisher: 1, prefixes: { "10.1000": "Fixture Press", "10.1": "bad" } } } : {}) }) }] };
     });
   }
   if (scenario === "batch_browser_keep") {
@@ -155,8 +168,10 @@ if (
       async (args, extra) => {
         log("call", { tool: "school_download", arguments: args });
         if (scenario === "batch_browser_lanes") {
-          // The first download lasts until the open-access lane has reported beside it.
-          await (args.identifier.endsWith("/one") ? Promise.race([laneReported, delay(8000)]) : delay(100));
+          // The first download lasts until the open-access lane has reported beside it (whichever paper it missed
+          // first: it checks three at once since 2026-11-29).
+          const first = !downloadsSeen++;
+          await (first ? Promise.race([laneReported, delay(8000)]) : delay(100));
           log("done", { tool: "school_download", identifier: args.identifier });
         }
 

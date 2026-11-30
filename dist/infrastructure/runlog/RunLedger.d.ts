@@ -88,6 +88,13 @@ export declare class RunLedger {
     private append;
     private warn;
 }
+/**
+ * The pictures among ``candidates`` that go with the backend file ``file``: in a folder of its own (the backend's
+ * <run>/diagnostics/<doi>/diagnostic.json), every picture there; in the run's shared diagnostics folder, where each
+ * placement of a paper's files is named <paper>_<stamp>_…, only those of the file's own placement (Windows
+ * 2026-11-26: each failure listed the pictures of every paper before it in the batch as well, more each paper).
+ */
+export declare function picturesOf(file: string, candidates: string[]): string[];
 export declare function collapseEvents(events: unknown[]): CollapsedEvent[];
 export {};
 //# sourceMappingURL=RunLedger.d.ts.map

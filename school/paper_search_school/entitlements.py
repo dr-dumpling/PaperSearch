@@ -206,6 +206,34 @@ def request_action(current: str, action: str, run_id: str = "") -> None:
         _write_json(control_path(), data)
 
 
+def way_path() -> Path:
+    return control_path().with_name("way.json")
+
+
+def request_way(current: str, index: int, run_id: str = "") -> None:
+    """Written by the progress window when the user picks one of the ways a sign-in chooser offers (OpenAthens's
+    "Choose how to sign in", user 2026-11-29): its index, for the paper it was asked for."""
+    _write_json(way_path(), {"current": current, "index": int(index), "run_id": run_id, "at": time.time()})
+
+
+def take_way(doi: str, since: float) -> int | None:
+    """The way the user picked for this paper (asked for after ``since``), consumed once; None when none yet."""
+    data = _read_json(way_path())
+    if not data or str(data.get("current", "")).lower() != (doi or "").lower():
+        return None
+    try:
+        at, index = float(data.get("at", 0)), int(data.get("index"))
+    except (TypeError, ValueError):
+        return None
+    if at < since:
+        return None
+    try:
+        way_path().unlink()
+    except OSError:
+        pass
+    return index
+
+
 def resume_path() -> Path:
     return control_path().with_name("resume.json")
 

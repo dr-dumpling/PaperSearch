@@ -251,6 +251,23 @@ export interface SchoolDownloadRequest {
     fulltext?: "with" | "only";
     /** Another saved school for this download alone, as the user asked (the configured one stays). */
     school?: string;
+    /**
+     * 并行下载 (user, 2026-11-29): a batch downloading several papers at once runs each in a window of its own of the
+     * one browser, ``window`` 0, 1, 2 … (0 launches it), each with ``parallel``. The batch's first paper may come as
+     * window 0 without ``parallel`` before the batch knows the setting: the backend then decides by its own settings
+     * whether the browser it launches can take more windows. Sent only to backends that take them (``parallelWindows``).
+     */
+    window?: number;
+    parallel?: boolean;
+}
+/** 同时下载 as the backend says it (the settings' 下载 page): what a batch runs at once, and its publishers' prefixes. */
+export interface SchoolParallel {
+    /** 不同出版社: publishers at once (1 when serial). */
+    publishers: number;
+    /** 同一出版社: papers of one publisher at once (1 when serial). */
+    perPublisher: number;
+    /** Each DOI prefix's publisher by the backend's table ("10.1038" → "Springer Nature"). */
+    prefixes: Record<string, string>;
 }
 /** The article's full-text page the backend saved while on it (--fulltext); paths inside outputDir. */
 export type SchoolFulltextPage = CapturedFulltextPage;
@@ -363,7 +380,12 @@ export interface SchoolBackend {
      * publisher's institutional session does not lapse. Only on a backend the batch
      * already has; resolves false when there is none or it cannot. Never throws.
      */
-    keepSession?(signal?: AbortSignal): Promise<boolean>;
+    keepSession?(signal?: AbortSignal, window?: number): Promise<boolean>;
+    /**
+     * Optional (并行下载): window ``window`` (1, 2 …) of a batch whose papers run at once is no longer needed (fewer
+     * publishers left than its windows): it closes. Resolves false when there is none or it cannot. Never throws.
+     */
+    closeWindow?(window: number): Promise<boolean>;
     /**
      * Optional: while a batch waits for the hourly limit the user set, how long ``publisher``
      * (an attempt's ``hourlyPublisher``) still waits under the setting as it is now, so a limit
@@ -385,7 +407,15 @@ export interface SchoolBackend {
         schools: SchoolTurn[];
         group: boolean;
         retry?: boolean;
+        parallel?: SchoolParallel;
     } | undefined>;
+    /**
+     * Optional (并行下载, user 2026-11-29): the settings' 同时下载 as the batch's backend has it (1 and 1 when serial, or
+     * when the backend cannot run papers in windows of their own; once the batch's browser is open, what it opened it
+     * for). Only on a backend process the batch already has, never starting one: undefined when there is none. Never
+     * throws.
+     */
+    parallelSetting?(signal?: AbortSignal): Promise<SchoolParallel | undefined>;
 }
 export interface SchoolMcpClientOptions {
     /** The backend executable, or how to read it when a process starts (the config can change

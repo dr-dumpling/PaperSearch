@@ -42,5 +42,6 @@ export type {
   SchoolProgress,
   SchoolReadiness,
   SchoolReadinessState,
+  SchoolParallel,
 } from "./types.js";
 export type { SchoolProgressStage } from "./SchoolProgress.js";

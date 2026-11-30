@@ -224,12 +224,13 @@ class PublisherBatchDownloader(
                 own_page = [final_url] if final_url and self.adapter.is_article_page_url(final_url) else []
                 candidates = self.adapter.supplements_page_urls(doi) or [self._article_url(doi)]
                 incomplete = ""
-                listed = list(getattr(result, "_listed_supplements", None) or [])
-                if listed:
-                    # Read on the article page before its PDF: no second load.
-                    links = listed
+                listed = getattr(result, "_listed_supplements", None)
+                if listed is not None:
+                    # Read on the article page before its PDF: no second load (none when it
+                    # listed none: Optica's articles without any, 8 to 27 s each, 2026-11-26).
+                    links = list(listed)
                     self._event(result, "supplements_listed_on_article", str(len(links)))
-                for url in ([] if listed else dict.fromkeys(own_page + candidates)):
+                for url in ([] if listed is not None else dict.fromkeys(own_page + candidates)):
                     open_page(page, url, timeout_ms=60_000)
                     if self._challenge_shell(page) or self._is_challenge_page(page):
                         if not self._wait_for_challenge(page, result):
@@ -267,8 +268,9 @@ class PublisherBatchDownloader(
                     return [{"status": "failed", "reason": incomplete, "url": "", "label": ""}]
                 self._event(result, "supplements_found", str(len(links)))
                 progress_reporter.update(supplements_total=len(links))
-            if self.config.get("fulltext"):
-                # --fulltext on a visit for the attachments alone: the article page it opened.
+            if self.config.get("fulltext") and listed is None:
+                # --fulltext on a visit for the attachments alone: the article page it opened (none
+                # was when the files were read before the PDF: a blank tab is no page to read).
                 self._remember_fulltext_page(page, doi, result)
             files = []
             if links:

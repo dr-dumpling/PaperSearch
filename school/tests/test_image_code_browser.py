@@ -7,10 +7,16 @@ import pytest
 from paper_search_school.browser.challenge.handlers import text_captcha as image_code
 from paper_search_school.browser.driver import main_world
 from paper_search_school.browser.challenge import continuation
+from paper_search_school.browser.challenge import pro
 from paper_search_school.browser.challenge.services import solver
 
 pytestmark = pytest.mark.skipif(os.environ.get('SCHOOL_LOCAL_BROWSER_TEST')!='1', reason='local Chrome opt-in')
 CONFIG={'captcha_service':'yescaptcha','captcha_key':'fixture'}
+
+
+@pytest.fixture(autouse=True)
+def public_only(monkeypatch):
+    monkeypatch.setattr(pro, 'verification', lambda: None)
 
 
 @pytest.fixture(scope='module')
@@ -50,6 +56,32 @@ def test_character_answer_is_filled_into_its_form_and_submitted(page,monkeypatch
     assert continuation.resume(page,CONFIG,kind='image_code',limits=continuation.Limits(time.monotonic()+10,solver.Budget(3)),observation=Mock())
     assert page.title()=='Article'
     assert ask.call_args.args[0].startswith(b'\x89PNG')
+    ask.assert_called_once()
+
+
+@pytest.mark.parametrize('answer', ['7*7=', ' 1234 ', '=0357', 'x' * 65])
+def test_public_reader_keeps_080_text_rules(page, monkeypatch, answer):
+    import struct
+    page.set_content(form('<canvas width=100 height=30></canvas>'))
+    ask = Mock(return_value=answer)
+    monkeypatch.setattr(solver, 'solve_image', ask)
+    assert not continuation.resume(page, CONFIG, kind='image_code',
+        limits=continuation.Limits(time.monotonic()+10, solver.Budget(3)), observation=Mock())
+    ask.assert_called_once()
+    assert struct.unpack('>II', ask.call_args.args[0][16:24]) == (100, 30)
+    assert page.locator('#answer').input_value() == ''
+
+
+def test_pro_reader_exception_uses_public_reader(page, monkeypatch):
+    from types import SimpleNamespace
+    extension = SimpleNamespace(HANDLERS={}, read_code=Mock(side_effect=RuntimeError('private-payload')))
+    monkeypatch.setattr(pro, 'verification', lambda: extension)
+    page.set_content(form('<canvas width=100 height=30></canvas>'))
+    ask = Mock(return_value='aB52')
+    monkeypatch.setattr(solver, 'solve_image', ask)
+    assert continuation.resume(page, CONFIG, kind='image_code',
+        limits=continuation.Limits(time.monotonic()+10, solver.Budget(3)), observation=Mock())
+    assert page.title() == 'Article'
     ask.assert_called_once()
 
 

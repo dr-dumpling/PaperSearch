@@ -219,7 +219,10 @@ export async function fulltextForItem(
         // The visit that took the PDF through the school saw no full text on the page: not a
         // missing subscription (Volume Index, withdrawal notices, articles whose text is not
         // online yet; 14 of an AR batch were said 学校没有订阅, Windows 2026-11-17).
+        // A DOI the school's download refused as not valid: no valid DOI, not a download left undone (it said
+        // 没进行学校订阅下载 for a Wiley SICI DOI, 2026-11-29).
         const code = pageShowedNone ? "page_no_fulltext" : skipSite ? "page_not_supported"
+          : visit?.code === "invalid_identifier" ? "no_doi"
           : typeof visitPage !== "function" || visitDone ? "institutional_not_run" : undefined;
         if (skipSite) outcome = { ...pro.givenUpOutcome(skipSite), message: `${outcome.message} ${pro.givenUpOutcome(skipSite).message}`.trim() };
         else if (code) outcome = { ...outcome, code };

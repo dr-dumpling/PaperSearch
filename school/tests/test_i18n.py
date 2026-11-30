@@ -49,6 +49,8 @@ WINDOW_SOURCES = ("progress_view.py", "progress_capsule.py", "progress_reporter.
                   "school_test.py", "updates.py", "orchestrator.py", "server.py")
 #: Chinese in those files the windows never show, each with why.
 NOT_SHOWN = {
+    "学校登录页": "prompt prefix used to select the school-login action",
+    "学校登录页只能用": "prompt prefix used to select a title", "只能用": "prompt delimiter",
     "进度窗口没能启动": "raised when the window could not start",
     "进度胶囊需要 pywebview，当前环境里没有（\x00）；请运行 paper-search school update": "said in the terminal",
     "正在进行安全验证": "looked for on a page", "不支持的请求": "looked for on a page", "人机验证": "looked for on a page",
@@ -61,6 +63,7 @@ NOT_SHOWN = {
 }
 #: Parts the windows show joined to others, each with a whole text it makes, which the table says.
 JOINED = {
+    "学校登录页只能用\x00扫码登录，没有账号密码可填，请在浏览器窗口扫码。": "学校登录页只能用微信扫码登录，没有账号密码可填，请在浏览器窗口扫码。",
     " 等": "Spine、Cell 等",
     "\x00 \x00 篇": "PDF 12 篇",
     "；报告已导出：\x00": "打开 issue 页面失败：没有找到默认浏览器；报告已导出：/tmp/report.md",
@@ -207,8 +210,10 @@ class EnglishTableTests(unittest.TestCase):
         self.assertEqual([t for t in texts if not said(t)], [])
 
     def test_every_english_text_is_short(self):
-        # The capsule is 330 px wide: English as long as the Chinese it replaces, roughly.
-        long = [(zh, en) for zh, en in i18n.table()["exact"].items() if len(en) > max(24, 2.6 * len(zh))]
+        # The capsule is 330 px wide: English as long as the Chinese it replaces, roughly. A tip's line that wraps
+        # (WRAPPED) may be longer, within two of its lines.
+        long = [(zh, en) for zh, en in i18n.table()["exact"].items()
+                if len(en) > (80 if zh in WRAPPED else max(24, 2.6 * len(zh)))]
         self.assertEqual(long, [])
 
     def test_the_schools_places_in_english(self):
@@ -223,6 +228,10 @@ class EnglishTableTests(unittest.TestCase):
         self.assertIn('"exact"', page)
         self.assertIn('"chars"', page)
 
+
+# Texts of a tip that wraps (.mini-tip.wide, at most 286 px): 同时下载's last line, its English as the user settled it
+# (2026-11-29), on two lines; the browser test checks no text is cut short.
+WRAPPED = {"并行数越多，触发风控风险越高，建议合理设置"}
 
 # Characters only simplified Chinese writes: a Japanese text with one is Chinese left untranslated.
 SIMPLIFIED_ONLY = set("设载这们么个从为间开关页门题无还让该应网击查找进务错误说请轻见单时长发变选认样储读删钮译显图码复择优试权")

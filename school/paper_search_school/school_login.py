@@ -92,7 +92,7 @@ def school_status(entity_id: str, pro: Any | None = None) -> str:
 # What the settings page reads of each school: the area (a US state, a UK nation) and kind (university, research
 # institute, hospital) split the big countries (Pro 0.3.1; an older Pro has neither, "" there).
 #: key: its entityID (添加学校 adds a school found in this list by it; "" from an older Pro).
-SCHOOL_FIELDS = ("key", "name", "name_en", "country", "province", "area", "kind", "status")
+SCHOOL_FIELDS = ("key", "name", "name_en", "country", "province", "area", "kind", "status", "entry", "app")
 
 
 def school_list(pro: Any | None = None) -> list[dict[str, Any]]:
@@ -125,10 +125,30 @@ def school_counts(pro: Any | None = None) -> dict[str, int]:
         return {}
 
 
+def entry_for(entity_id: str, pro: Any | None = None) -> dict:
+    """Optional Pro metadata; older Pro versions retain the existing filling policy."""
+    pro = pro if pro is not None else module()
+    hook = getattr(pro, "school_entry", None)
+    value = hook(entity_id) if callable(hook) else None
+    return value if isinstance(value, dict) and value.get("entry") in {"qr_only", "sms_only", "check_first"} else {}
+
+
+def entry_notice(entry: dict) -> str:
+    if entry.get("entry") == "sms_only":
+        return "学校登录页只能用短信验证码登录，请在浏览器窗口完成。"
+    if entry.get("sms_alternative"):
+        return "学校登录页需要扫码或短信验证，请在浏览器窗口完成。"
+    app = str(entry.get("app") or "学校的 App")
+    if app not in {"微信", "企业微信", "钉钉"}:
+        app = "学校的 App"
+    return f"学校登录页只能用{app}扫码登录，没有账号密码可填，请在浏览器窗口扫码。"
+
+
 def fills_for(entity_id: str, pro: Any | None = None) -> bool:
-    """Whether Pro fills this school's sign-in in: tested or surveyed, or being tested by a maintainer."""
-    status = school_status(entity_id, pro)
-    return status in {"verified", "surveyed"} or (status == "trial" and os.environ.get(TRIAL_ENV) == "1")
+    """Whether Pro fills this school's sign-in in: every school once Pro is there, tested or not (user, 2026-11-28:
+    a school our tests could not pass may well work from the user's own network; what keeps it from being filled in
+    is found on its page and told, not decided in advance by the lists, which now only say whether it was tested)."""
+    return pro is not None and bool(str(entity_id or "").strip())
 
 
 # -- the account ------------------------------------------------------------------------------
@@ -169,9 +189,25 @@ def save(entity_id: str, username: str, password: str, *, enabled: bool = True) 
         raise ValueError("请填写密码")
     logins = dict(_logins(current))
     logins[entity_id] = {"username": username, "password": password, "enabled": bool(enabled), "off": "",
-                         "saved": time.strftime("%Y-%m-%d %H:%M")}
+                         "saved": time.strftime("%Y-%m-%d %H:%M"),
+                         # The way chosen on its sign-in chooser stays while the school does (set_way).
+                         **({"way": str(entry["way"])} if entry.get("way") else {})}
     current[CONFIG_KEY] = logins
     cfg.save_config(current)
+
+
+def set_way(entity_id: str, way: str) -> None:
+    """The way the user chose on the school's sign-in chooser (OpenAthens's "Choose how to sign in", in the progress
+    window; user 2026-11-29), pressed again from then on: kept with its account until the school is cleared."""
+    from . import config as cfg
+
+    current = cfg.load_config()
+    logins = dict(_logins(current))
+    entry = logins.get(entity_id)
+    if isinstance(entry, dict) and str(way or "").strip():
+        logins[entity_id] = {**entry, "way": str(way).strip()}
+        current[CONFIG_KEY] = logins
+        cfg.save_config(current)
 
 
 def clear(entity_id: str) -> None:
@@ -199,15 +235,19 @@ def turn_off(entity_id: str, why: str) -> None:
 
 # -- where and how often ----------------------------------------------------------------------
 
-def may_fill(url: str, config: dict[str, Any], also: tuple[str, ...] = ()) -> bool:
+def may_fill(url: str, config: dict[str, Any], also: tuple[str, ...] = (), plain: tuple[str, ...] = ()) -> bool:
     """An https page of the school's own: one of its login hosts as its federation lists them,
     or under its own domains. Hosts merely passed through in a batch never count. ``also``: the
     hosts Pro has for this school's login page on another domain of its own (Pro's ``login_hosts``,
-    found by its survey: a login system that sends to a login page on a second domain of the school's)."""
+    found by its survey: a login system that sends to a login page on a second domain of the school's).
+    ``plain``: the hosts Pro has for a login page the school serves on plain http only (Pro's
+    ``plain_hosts``: its survey filled it in there; user, 2026-11-28): on http, those exact hosts only."""
     from .schools import lookup
 
     parsed = urlparse(str(url or ""))
     host = (parsed.hostname or "").lower()
+    if parsed.scheme == "http" and host and host in {str(h).strip().lower() for h in plain}:
+        return True
     if parsed.scheme != "https" or not host:
         return False
     if host in set(lookup.login_hosts(config)) or host in {str(h).lower() for h in also}:
@@ -215,10 +255,50 @@ def may_fill(url: str, config: dict[str, Any], also: tuple[str, ...] = ()) -> bo
     return any(host == domain or host.endswith("." + domain) for domain in lookup.domains(config))
 
 
+#: Login services many schools sign in at (user, 2026-11-28): a school's page when, in this sign-in, the hop just before
+#: it was the school's own login server, or a shared service this sign-in already counts as the school's (user,
+#: 2026-11-30: Microsoft's page sending the account on to the school's Okta); never when reached from anywhere else.
+SHARED_LOGIN_HOSTS = ("login.microsoftonline.com", "login.microsoft.com", "accounts.google.com")
+SHARED_LOGIN_SUFFIXES = (".okta.com", ".okta-emea.com")
+
+
+def shared_login_host(url: str) -> str:
+    """The host of ``url`` when it is one of the shared login services on https, else ""."""
+    parsed = urlparse(str(url or ""))
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme == "https" and (host in SHARED_LOGIN_HOSTS or host.endswith(SHARED_LOGIN_SUFFIXES)):
+        return host
+    return ""
+
+
+def note_shared_login(previous_host: str, url: str, config: dict[str, Any], also: tuple[str, ...], seen: set) -> None:
+    """A main-frame hop to a shared login service (``url``) straight from the school's own login server
+    (``previous_host``: one of its registered hosts or domains, ``may_fill``'s), or from a shared service already in
+    ``seen``: that service's host added to ``seen``, the hosts this sign-in may fill in on too (two schools,
+    2026-11-28: their Shibboleth sends to Microsoft's login page; a school, 2026-11-30:
+    Microsoft's page sends the account on to the school's Okta)."""
+    shared = shared_login_host(url)
+    previous = str(previous_host or "").lower()
+    if not shared or not previous:
+        return
+    if previous in seen or (not shared_login_host(f"https://{previous}/") and may_fill(f"https://{previous}/", config, also)):
+        seen.add(shared)
+
+
 def pro_login_hosts(pro: Any, entity_id: str) -> tuple[str, ...]:
     """Pro's hosts for this school's login page on another domain of its own (``may_fill``'s ``also``);
     none from a Pro without them."""
     hosts = getattr(pro, "login_hosts", None)
+    try:
+        return tuple(str(h).strip().lower() for h in (hosts(entity_id) if callable(hosts) else ()) if str(h).strip())
+    except Exception:
+        return ()
+
+
+def pro_plain_hosts(pro: Any, entity_id: str) -> tuple[str, ...]:
+    """Pro's hosts for this school's login page on plain http (``may_fill``'s ``plain``); none from a
+    Pro without them."""
+    hosts = getattr(pro, "plain_hosts", None)
     try:
         return tuple(str(h).strip().lower() for h in (hosts(entity_id) if callable(hosts) else ()) if str(h).strip())
     except Exception:
@@ -250,6 +330,9 @@ def page_certificate(page: Any, wait: float = 2.0) -> tuple[str, str]:
     import base64
     import hashlib
 
+    from .browser import watchdog
+    watchdog.install()
+
     try:
         session = page.context.new_cdp_session(page)
     except Exception:
@@ -265,7 +348,12 @@ def page_certificate(page: Any, wait: float = 2.0) -> tuple[str, str]:
         return "?", ""
     finally:
         try:
-            session.detach()
+            # 2026-11-27: CDP detach after a certificate warning can never reply.
+            # The certificate was already read; only abandon the optional cleanup.
+            with watchdog.call_limit(1.0):
+                session.detach()
+        except watchdog.CallAbandoned:
+            log.warning("Certificate session cleanup timed out; browser context will release it")
         except Exception:
             pass
     if not seen:
@@ -389,9 +477,83 @@ class Attempt:
     #: Set by Pro on ``needs_user``: the kind of check the school's page asks the user for (image_code,
     #: slider, click_select, sms_code, qr_scan, site_check, second_factor), for the note the user reads.
     asks: str = ""
+    strict_reply: bool = False
+    blocked_entry: dict = field(default_factory=dict)
+    #: Transport only: image bytes and task options; Pro owns reading and retry rules.
+    ask_code: Callable[..., str] | None = field(default=None, repr=False)
+    #: A reCAPTCHA, hCaptcha or Turnstile box on the school's page passed by the publishers' handlers (check_passer);
+    #: Pro calls it with the page, True when the box holds its token. None without a verification service.
+    pass_check: Callable[[Any], bool] | None = field(default=None, repr=False)
+    #: A sign-in chooser on the way (OpenAthens's "Choose how to sign in"; user, 2026-11-29): the way chosen for this
+    #: school before (pressed again), the user asked in the progress window (the ways' names and whether the chooser
+    #: is still up -> the way's index, -1 once pressed in the browser itself, None when not chosen), the choice kept.
+    way: str = ""
+    choose_way: Callable[[list[str], Callable[[], bool]], int | None] | None = field(default=None, repr=False)
+    remember_way: Callable[[str], None] | None = field(default=None, repr=False)
 
     def __repr__(self) -> str:  # never the account, not even in a traceback's locals
         return "Attempt(<hidden>)"
+
+
+#: How long the verification service may take over one box on a school's sign-in page.
+SCHOOL_CHECK_SEC = 90.0
+#: A passed box's token, in the page's form (reCAPTCHA, hCaptcha, Turnstile).
+_CHECK_TOKEN_JS = """() => [...document.querySelectorAll('[name="g-recaptcha-response"], [name="h-captcha-response"], '
+  + '[name="cf-turnstile-response"]')].some(el => (el.value || '').length > 20)"""
+
+
+def check_passer(config: dict[str, Any], budget: Any, note: Callable[[str], None],
+                 checkpoint: Callable[[], None] | None = None) -> Callable[[Any], bool] | None:
+    """The publishers' verification handlers for a reCAPTCHA, hCaptcha or Turnstile box on the school's own sign-in
+    page (user, 2026-11-28: a school's page passed as a publisher's is): its checkbox pressed, a picture grid read by
+    the user's verification service, until the box holds its token or SCHOOL_CHECK_SEC. Pro's sign-in calls it before
+    filling in or once pressed. None when the user has no verification service: the box is the user's, told so."""
+    from .browser.challenge.continuation import Expired, Limits, resume
+    from .browser.challenge.local import interaction
+    from .browser.challenge.services import solver
+
+    if not solver.configured(config):
+        return None
+
+    def holds_token(page: Any) -> bool:
+        for frame in list(getattr(page, "frames", []) or []):
+            try:
+                if frame.evaluate(_CHECK_TOKEN_JS):
+                    return True
+            except Exception:
+                continue
+        return False
+
+    def pass_check(page: Any) -> bool:
+        from contextlib import ExitStack
+
+        kind = interaction.challenge_kind(page)
+        if kind not in ("recaptcha", "hcaptcha", "turnstile"):
+            note(f"{kind or 'unknown'}: not a box the service passes")
+            return False
+        deadline = time.monotonic() + SCHOOL_CHECK_SEC
+        stop = checkpoint or (lambda: None)
+        with ExitStack() as cleanup:
+            limits = Limits(deadline, budget if budget is not None else solver.Budget(config=config), stop, cleanup)
+            try:
+                outcome = interaction.click_checkbox(page, timeout_ms=8_000, checkpoint=stop, observation=note)
+                note(f"{kind}: box {outcome}")
+                for _ in range(6):
+                    if holds_token(page):
+                        return True
+                    page.wait_for_timeout(500)
+                resume(page, config, kind=kind, limits=limits, observation=note)
+                while time.monotonic() < deadline:
+                    if holds_token(page):
+                        return True
+                    page.wait_for_timeout(500)
+            except Expired:
+                pass
+        passed = holds_token(page)
+        note(f"{kind}: {'passed' if passed else 'not passed'}")
+        return passed
+
+    return pass_check
 
 
 def hide(text: str, secrets: tuple[str, ...]) -> str:

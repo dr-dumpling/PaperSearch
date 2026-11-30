@@ -13,6 +13,7 @@ the same article again.
 """
 from __future__ import annotations
 
+import threading
 import time
 from pathlib import Path
 
@@ -20,6 +21,9 @@ from .entitlements import _data_dir, _read_json, _write_json
 
 HOUR = 3600
 DEFAULT_LIMIT = 100
+#: A batch's windows open articles at once (并行下载, user 2026-11-29): the check and the count are one step under it, so
+#: that a publisher's windows together stay within its limit and none of their counts is lost.
+_LOCK = threading.RLock()
 
 
 def ledger_path() -> Path:
@@ -64,9 +68,28 @@ def record(key: str, now: float | None = None) -> None:
     """Count one article opened on ``key``'s site, in its hour or in a new one; hours over are dropped."""
     if not key:
         return
-    now = time.time() if now is None else now
+    with _LOCK:
+        _record(key, time.time() if now is None else now)
+
+
+def _record(key: str, now: float) -> None:
     data = _read_json(ledger_path())
     kept = {name: {"start": hour[0], "count": hour[1]} for name in data if (hour := _hour(data, name, now))}
     current = kept.get(key, {"start": now, "count": 0})
     kept[key] = {"start": current["start"], "count": current["count"] + 1}
     _write_json(ledger_path(), kept)
+
+
+def take(key: str, limit: int, now: float | None = None) -> int:
+    """Open one more article on ``key``'s site if its hour allows: 0, and it is counted; else the seconds to wait
+    (``wait_seconds``), nothing counted. One step, so that windows opening articles at once never pass the limit."""
+    if not key:
+        return 0
+    with _LOCK:
+        wait = wait_seconds(key, limit) if now is None else wait_seconds(key, limit, now)
+        if not wait:
+            if now is None:
+                record(key)
+            else:
+                record(key, now)
+        return wait

@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
 from ...engine.batch_common import open_page, pump_until
 from ...engine.fulltext_page import MATHJAX_SOURCES_JS, paragraph_text_js
-from ..base import PublisherAdapter, register
+from ..base import PublisherAdapter, SupplementLink, register
 
 # --fulltext (PaperSearch's sites/templates/optica.ts). The article page (abstract.cfm, as
 # fulltext.cfm) shows a reader with access the full text: div#articleBody holds the abstract
@@ -31,6 +31,28 @@ FULLTEXT_IMAGES_JS = """() => [...document.querySelectorAll('div#articleBody div
   return img ? img.getAttribute('data-src') || img.getAttribute('src') || '' : '';
 }).filter((src) => src && !src.startsWith('data:') && !/ajax-loader/i.test(src))
   .map((src) => new URL(src, location.href).href)"""
+
+# The access box beside the abstract: div.access-permissions "inaccessible" ("Not Accessible / Your
+# library or personal account may give you access"), "accessible" (a subscriber, after a school
+# login) or "open". Not accessible, the page is the abstract alone (no <article> in div#articleBody):
+# the read said so after waiting 15 s for a body (Applied Optics, a page saved before any login,
+# 2026-11-18; "accessible" or "open" on 18 pages read after a login or open, 2026-11-26).
+FULLTEXT_WITHHELD_JS = """() => {
+  const box = document.querySelector('div.access-permissions.inaccessible');
+  return box && !document.querySelector('div#articleBody > article') ? (box.textContent || '').replace(/\\s+/g, ' ').trim() : '';
+}"""
+
+# Its supplementary material: the article page with its full text lists it in div#articleSupplMat
+# ("Supplementary Material (1)", a table of a.view_media rows: "Supplement 1", "Visualization 1",
+# viewmedia.cfm?...&seq=s001 / v001), the sidebar saying "Suppl. Mat. (1)"; the files are on
+# Figshare, linked from the body as doi.org/10.6084/m9.figshare.<id> under the same name. An article
+# without any has neither (18 pages after a login or open, 2026-11-26: 4 with one, 14 with none). The
+# abstract alone (not accessible) lists none of it either way: it says nothing then.
+_SUPPLEMENT_LISTING_JS = """() => ({
+  doi: document.querySelector('meta[name="citation_doi"]')?.content || '',
+  full: !!document.querySelector('div#articleBody > article') && !!document.querySelector('a.sidebar-nav-link'),
+  rows: [...document.querySelectorAll('#articleSupplMat a.view_media')].map((a) => (a.textContent || '').replace(/\\s+/g, ' ').trim()),
+})"""
 
 
 # Back on Optica after the school's login, its home page saying the organisation the login named
@@ -53,8 +75,23 @@ class OpticaAdapter(PublisherAdapter):
     # output (data-latex), which the shared script leaves alone; it keeps a MathML one's
     # source and waits for the first typesetting.
     fulltext_prepare_js = MATHJAX_SOURCES_JS
+    fulltext_withheld_js = FULLTEXT_WITHHELD_JS
 
-    def supplement_links(self, page: Any, doi: str) -> None:
+    def is_redirect_page(self, url: str) -> bool:
+        """The HTML reader a DOI opens (viewmedia.cfm?…&html=true): it moves on by script to the
+        article (fulltext.cfm, abstract.cfm) or to Optica's text verification. The access check
+        ended on it before it moved, and the verification it then showed was left alone: the
+        page read waited 23 s on it, the PDF step ran out of time (Optics Express, Windows
+        2026-11-26). Throttled, Optica shows its message at this same address (the wait stops)."""
+        target = urlparse(url or "")
+        return (target.scheme == "https" and (target.hostname or "").lower() == "opg.optica.org"
+                and target.path.lower().endswith("/viewmedia.cfm")
+                and parse_qs(target.query).get("html") == ["true"])
+
+    def supplement_links(self, page: Any, doi: str) -> list[SupplementLink] | None:
+        """[] when this article's page with its full text lists no supplementary material; None
+        otherwise: its files are on Figshare, which the shared rule reads (the names this page
+        lists count as this article's there), or the page cannot say."""
         # The embedded reader can still be loading after the outer document
         # reports ready. Let its article metadata/links render before discovery.
         target = urlparse(str(page.url))
@@ -65,7 +102,16 @@ class OpticaAdapter(PublisherAdapter):
                 (!!document.querySelector('meta[name="citation_doi"]')
                  || document.querySelectorAll('a[href]').length > 0)
             """), 15_000)
-        return None
+        return self.listed_supplement_links(page, doi)
+
+    def listed_supplement_links(self, page: Any, doi: str) -> list[SupplementLink] | None:
+        """Read before the PDF, on the page as it is: [] when it lists none, so the attachment step
+        loads no page (8 to 27 s an article, Windows 2026-11-26); None when it lists some or cannot say."""
+        listing = page.evaluate(_SUPPLEMENT_LISTING_JS)
+        if (not isinstance(listing, dict) or not listing.get("full")
+                or str(listing.get("doi") or "").strip().lower() != (doi or "").strip().lower()):
+            return None
+        return None if listing.get("rows") else []
 
     @classmethod
     def profile_pdf_candidates(cls, doi: str, source_url: str) -> list[str]:

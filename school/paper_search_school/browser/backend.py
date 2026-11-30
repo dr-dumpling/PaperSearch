@@ -318,8 +318,12 @@ def resolve_backend(config: dict[str, Any] | None = None) -> str:
 #   batch_window: a serial batch keeps one browser window and tab from paper
 #     to paper (browser/batch_session.py); without it every paper opens and
 #     closes its own browser, as before.
+#   parallel_windows: a batch downloads several papers at once, each in a
+#     window of its own of the one browser, the other windows' drivers coming in
+#     on its remote-debugging port (并行下载, user 2026-11-29); without it a
+#     batch downloads one paper after another whatever the settings say.
 BACKEND_CAPABILITIES: dict[str, frozenset[str]] = {
-    BACKEND_CHROME: frozenset({"batch_window"}),
+    BACKEND_CHROME: frozenset({"batch_window", "parallel_windows"}),
     # The user's own running browser: one tab per paper until a batch there
     # has been tried.
     BACKEND_EGO: frozenset(),
@@ -460,7 +464,7 @@ def _relay_failure(log_path: Path, start: int) -> str:
     return lines[-1][:200] if lines else "no log"
 
 
-def _scope_to_own_tabs(context: Any) -> set:
+def _scope_to_own_tabs(context: Any, existing: bool = False) -> set:
     """Make ``context`` show only the tabs this package opened (and their popups).
 
     The user's own tabs live in the same browser context. Every place that
@@ -469,7 +473,7 @@ def _scope_to_own_tabs(context: Any) -> set:
     returns this same object, so its class is swapped for a subclass whose
     ``pages`` and ``on("page")`` see only owned tabs.
     """
-    owned: set = set()
+    owned: set = set(base_pages(context) if existing else ())
     base = type(context)
 
     def track(page: Any) -> None:
@@ -505,7 +509,114 @@ def _scope_to_own_tabs(context: Any) -> set:
     })
     context.__class__ = scoped
     context.new_page = new_page  # type: ignore[method-assign]
+    context.paper_search_owned = owned
     return owned
+
+
+def base_pages(context: Any) -> list:
+    """Every page of ``context``, its tabs scoped to ours or not (``_scope_to_own_tabs``)."""
+    for cls in type(context).__mro__:
+        if cls.__name__ != "EgoScopedContext" and "pages" in vars(cls):
+            return list(vars(cls)["pages"].fget(context))
+    return list(context.pages)
+
+
+# ---------------------------------------------------------------------------
+# 并行下载 (user, 2026-11-29): one Chrome, a window and a driver of its own for each paper downloading at once
+# ---------------------------------------------------------------------------
+#: Config keys the batch's first window launches Chrome with when its papers run at once (batch_session.py): a
+#: remote-debugging port on 127.0.0.1 for the other windows' drivers, and the downloads' folder every driver shares.
+PARALLEL_DOWNLOADS_KEY = "browser_parallel_downloads"
+WINDOW_CONNECT_TIMEOUT_MS = 30_000
+_ENDPOINT_WAIT_SEC = 10.0
+
+
+def devtools_endpoint(user_data_dir: str | Path, since: float = 0.0) -> str:
+    """The remote-debugging address the batch's Chrome wrote into its profile (DevToolsActivePort), once it is newer
+    than ``since``; waits up to a few seconds after a launch. "" when there is none."""
+    path = chrome_profile_dir(user_data_dir) / "DevToolsActivePort"
+    until = time.monotonic() + _ENDPOINT_WAIT_SEC
+    while True:
+        try:
+            if path.stat().st_mtime >= since - 1:
+                port = path.read_text().split()[0]
+                if port.isdigit():
+                    return f"http://127.0.0.1:{port}"
+        except (OSError, IndexError):
+            pass
+        if time.monotonic() >= until:
+            return ""
+        time.sleep(0.1)
+
+
+def _target_of(context: Any, page: Any) -> str:
+    """A page's DevTools target id ("" when it cannot be read)."""
+    try:
+        session = context.new_cdp_session(page)
+        try:
+            return str(session.send("Target.getTargetInfo")["targetInfo"]["targetId"])
+        finally:
+            session.detach()
+    except Exception:
+        return ""
+
+
+def open_window_page(context: Any, session: Any, timeout_sec: float = 15.0) -> Any:
+    """A page in a window of its own, behind the window the user is in (a background tab would be slowed down by
+    Chrome: sliders, verification pictures and Cloudflare's check misbehave there; user, 2026-11-29). Found among the
+    context's pages by its target id: other windows' drivers open pages at the same time."""
+    before = {id(page) for page in base_pages(context)}
+    target = str(session.send("Target.createTarget", {"url": "about:blank", "newWindow": True, "background": True})["targetId"])
+    until = time.monotonic() + timeout_sec
+    while time.monotonic() < until:
+        for page in base_pages(context):
+            if id(page) not in before and _target_of(context, page) == target:
+                return page
+            before.add(id(page))
+        try:
+            context.wait_for_event("page", timeout=500)
+        except Exception:
+            pass
+    raise RuntimeError("the new window's page did not come")
+
+
+def _windows_of_their_own(context: Any, owned: set) -> None:
+    """``context.new_page()`` opens a window of its own and counts it as ours (``open_window_page``)."""
+    session = context.browser.new_browser_cdp_session() if context.browser is not None else None
+    open_page = context.new_page
+
+    def new_page(*args: Any, **kwargs: Any) -> Any:
+        if args or kwargs or session is None:
+            page = open_page(*args, **kwargs)
+        else:
+            page = open_window_page(context, session)
+        owned.add(page)
+        return page
+
+    context.new_page = new_page  # type: ignore[method-assign]
+    context.paper_search_session = session
+
+
+def connect_window(endpoint: str, downloads: str) -> tuple[Any, Any]:
+    """Another window's driver on the batch's Chrome (``endpoint``, the first window's remote-debugging address):
+    (its driver, the browser's context as this driver sees it, scoped to the pages it opens; ``new_page`` opens a
+    window of its own). Every driver's downloads go to ``downloads`` (batch_session.shared_downloads): Chrome keeps one
+    folder for the profile, set by the driver that connected last. The driver stays connected until the batch ends:
+    one leaving resets the profile's downloads for every window."""
+    from patchright.sync_api import sync_playwright
+
+    pw = sync_playwright().start()
+    try:
+        browser = pw.chromium.connect_over_cdp(endpoint, timeout=WINDOW_CONNECT_TIMEOUT_MS)
+        context = browser.contexts[0]
+        owned = _scope_to_own_tabs(context)
+        browser.new_browser_cdp_session().send("Browser.setDownloadBehavior", {
+            "behavior": "allowAndName", "downloadPath": downloads, "eventsEnabled": True})
+        _windows_of_their_own(context, owned)
+    except Exception:
+        pw.stop()
+        raise
+    return pw, context
 
 
 def _launch_ego_persistent(config: dict[str, Any] | None) -> Any:
@@ -702,9 +813,15 @@ def _chrome_options(headless: bool, proxy: Any, args: list[str] | None,
         switches.append(f"--lang={language}")
     if language and not any(arg.startswith("--accept-lang=") for arg in switches):
         switches.append(f"--accept-lang={accept_languages(language)}")
+    downloads = str((config or {}).get(PARALLEL_DOWNLOADS_KEY) or "")
+    if downloads and not any(arg.startswith("--remote-debugging-port") for arg in switches):
+        # 并行下载: the other windows' drivers come in on 127.0.0.1 (a port Chrome chooses).
+        switches.append("--remote-debugging-port=0")
     opts: dict[str, Any] = {"executable_path": str(executable), "headless": headless, "args": switches,
                             # Without it the driver adds --no-sandbox, and Chrome shows a warning bar.
                             "chromium_sandbox": True}
+    if downloads:
+        opts["downloads_path"] = downloads
     if proxy:
         opts["proxy"] = proxy
     if not headless:
@@ -760,7 +877,11 @@ def _chrome_persistent(user_data_dir: str, *, headless: bool, proxy: Any, args: 
         proxy = _proxy_from_config(config)
     context = _launch_chrome_persistent(profile, headless, proxy, args, config)
     _keep_session_cookies(context, profile, config)
-    if not headless:
+    if (config or {}).get(PARALLEL_DOWNLOADS_KEY):
+        # 并行下载: this driver sees the other windows' pages too; it keeps to its own, and opens windows, not tabs.
+        owned = _scope_to_own_tabs(context, existing=True)
+        _windows_of_their_own(context, owned)
+    elif not headless:
         _open_tabs_in_background(context)
     _reuse_startup_page(context)
     return context

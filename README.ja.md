@@ -7,7 +7,7 @@
 <p align="center"><b>軽量・全自動の AI 文献オールインワンツール</b><br>
 ひと言伝えるだけで、文献の検索・確認から全文と補足資料のダウンロードまで、AI がバックグラウンドで自動で済ませます。</p>
 
-<p align="center"><a href="README.md">简体中文</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.en.md">English</a> | 日本語 | <a href="README.ko.md">한국어</a> | <a href="README.fr.md">Français</a></p>
+<p align="center"><a href="README.md">English</a> | <a href="README.zh.md">简体中文</a> | <a href="README.zh-Hant.md">繁體中文</a> | 日本語 | <a href="README.ko.md">한국어</a> | <a href="README.fr.md">Français</a></p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/papersearch"><img src="https://badgen.net/npm/v/papersearch?style=flat" alt="npm"></a>
@@ -210,9 +210,6 @@ paper-search school status --format text   # インストールできたか確�
 | 論文検索と DOI の実在確認 | `CROSSREF_MAILTO` | 取得不要（[Crossref の説明](https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/)） |
 | 学校購読ダウンロード中の画像認証を自動で解く | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)（[取得ガイド](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)、中国語） |
 
-入力後、設定の「テスト」で残りポイントを確認できます。YesCaptcha に送るのは認証の問題画像と質問だけです（AWS WAF のグリッド、文字認証、reCAPTCHA と hCaptcha の画像問題）。回答の入力やクリックはローカルブラウザーで行います。大学のログインページは送信しません。
-
-埋め込み型Turnstileはローカル認証が完了しない場合にサービスへ引き継ぎ、公開サイトのオリジンとウィジェットのパラメーターだけを送信します。ページ全体のCloudflare認証はローカルで処理します。
 
 #### 購読全文のダウンロード（任意）
 

@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import type {
   DownloadStageRecord,
   DownloadWithFallbackResult,
@@ -350,14 +350,27 @@ function readBackendFile(file: string): Record<string, unknown> {
       }
     }
     if (Array.isArray(data.events)) picked.events = collapseEvents(data.events);
-    const screenshots = readdirSync(dirname(file))
-      .filter((name) => /\.(?:png|jpe?g)$/i.test(name))
-      .map((name) => join(dirname(file), name));
+    const screenshots = picturesOf(file, readdirSync(dirname(file)).map((name) => join(dirname(file), name)));
     if (screenshots.length) picked.screenshots = screenshots;
     return picked;
   } catch (error) {
     return { file, error: describe(error) };
   }
+}
+
+/**
+ * The pictures among ``candidates`` that go with the backend file ``file``: in a folder of its own (the backend's
+ * <run>/diagnostics/<doi>/diagnostic.json), every picture there; in the run's shared diagnostics folder, where each
+ * placement of a paper's files is named <paper>_<stamp>_…, only those of the file's own placement (Windows
+ * 2026-11-26: each failure listed the pictures of every paper before it in the batch as well, more each paper).
+ */
+export function picturesOf(file: string, candidates: string[]): string[] {
+  const pictures = candidates.filter((path) => /\.(?:png|jpe?g)$/i.test(path));
+  const name = basename(file);
+  if (name === "diagnostic.json") return pictures;
+  // The last stamp in the name ends its placement's prefix (a title may hold digits, never "_<8>-<6>_").
+  const prefix = /^(?:.*_)?\d{8}-\d{6}_/.exec(name)?.[0] ?? `${basename(name, ".json")}_`;
+  return pictures.filter((path) => basename(path).startsWith(prefix));
 }
 
 export function collapseEvents(events: unknown[]): CollapsedEvent[] {

@@ -37,12 +37,14 @@ class WhoTakesPartTests(unittest.TestCase):
             self.assertFalse(school_switch.grouping({**config, "school_switch": False}))
             # The batch asks for them by name and entityID (server.school_switch_state), none while the switch is off.
             from paper_search_school import server
+            without = lambda state: {k: v for k, v in state.items() if k != "parallel"}  # 同时下载: test_parallel_settings
             with patch.object(server, "load_config", return_value=config):
-                self.assertEqual(json.loads(server.school_switch_state()), {"on": True, "schools": [
+                self.assertEqual(without(json.loads(server.school_switch_state())), {"on": True, "schools": [
                     {"name": "甲大学", "entity_id": A["idp_entity_id"]}, {"name": "乙大学", "entity_id": B["idp_entity_id"]}],
                     "group": True, "retry": False})
             with patch.object(server, "load_config", return_value={**config, "school_switch": False}):
-                self.assertEqual(json.loads(server.school_switch_state()), {"on": False, "schools": [], "group": False, "retry": False})
+                self.assertEqual(without(json.loads(server.school_switch_state())),
+                                 {"on": False, "schools": [], "group": False, "retry": False})
             # 失败后自动重试 (user, 2026-11-24): off unless turned on, whatever the school switch.
             with patch.object(server, "load_config", return_value={**config, "school_switch": False, "batch_retry_failed": True}):
                 self.assertIs(json.loads(server.school_switch_state())["retry"], True)

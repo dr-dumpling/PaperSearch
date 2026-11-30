@@ -562,3 +562,29 @@ class JournalNameTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TransferTests(unittest.TestCase):
+    def setUp(self):
+        pr.progress_path().unlink(missing_ok=True)
+        pr._STATE = {}
+
+    def test_a_file_arriving_is_written_while_it_comes_and_forgotten_when_it_ends(self):
+        from unittest.mock import patch
+        pr.start_task("机构 PDF 下载", total=1, current="10.1000/x", phase="")
+        with patch.object(pr, "TRANSFER_WRITE_SEC", 0):
+            with pr.Transfer("supplement", 2048, index=2, count=5, name="data.zip") as arriving:
+                arriving.add(1024)
+                written = pr.read_state()["transfer"]
+                self.assertEqual([written[k] for k in ("kind", "index", "count", "name", "size", "done")],
+                                 ["supplement", 2, 5, "data.zip", 2048, 1024])
+            self.assertIsNone(pr.read_state()["transfer"])
+            # One ending after another has begun leaves the other's.
+            first, second = pr.Transfer("pdf", 10), pr.Transfer("pdf", 20)
+            first.__enter__(), second.__enter__()
+            first.close()
+            self.assertEqual(pr.read_state()["transfer"]["size"], 20)
+            second.close()
+            self.assertIsNone(pr.read_state()["transfer"])
+        pr.finish()
+

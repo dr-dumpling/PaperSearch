@@ -14,5 +14,6 @@ export declare function isPdfBuffer(buffer: Buffer, contentType?: string): boole
  * content type.
  */
 export declare function isValidPdfFile(filePath: string, minBytes?: number): boolean;
+/** A PDF from ``pdfUrl`` into ``savePath``, within its site's limit of requests at once (hostGate.ts). */
 export declare function downloadPdfFromUrl(pdfUrl: string, savePath: string, filenameHint: string, options?: PdfDownloadOptions): Promise<string>;
 //# sourceMappingURL=PdfDownload.d.ts.map

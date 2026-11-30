@@ -60,6 +60,38 @@ class CapsulePageTests(unittest.TestCase):
                     finally:
                         browser.close()
 
+    def test_a_sign_in_choosers_ways_open_the_card_and_are_picked_there(self):
+        # 选择登录方式 (user, 2026-11-29): the card opens on them by itself, the school's name off each way, the pick
+        # sent once; the capsule folded is the amber prompt, pressing it opens the card (not the browser).
+        from patchright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser, page = self.drag_page(p, 'darwin')
+            try:
+                page.evaluate("""async () => {
+                    window.chosen = [];
+                    pywebview.api.choose_way = async (i, current, run) => { chosen.push([i, current, run]); return ''; };
+                    testState.mode = 'attention';
+                    testState.attention = {message: '选择 Hongmulan University 的登录方式', short: '选择登录方式', login: true,
+                        more: 0, remaining: '0:58', school: 'Hongmulan University',
+                        ways: ['Hongmulan University - Staff', 'Hongmulan University - Students', 'All Other Users']};
+                    await tick();
+                }""")
+                page.wait_for_function("open && !root.classList.contains('animating')")
+                self.assertEqual(page.locator('.way-row').all_inner_texts(), ['Staff', 'Students', 'All Other Users'])
+                page.locator('.way-row').nth(1).click()
+                page.wait_for_function('chosen.length === 1')
+                self.assertEqual(page.evaluate('chosen[0][0]'), 1)
+                self.assertTrue(page.locator('.way-row').first.is_disabled())  # picked once
+                # Folded, it is the prompt; pressed, the card again, no browser asked for.
+                page.evaluate("async () => { open = false; render(true); }")
+                page.wait_for_function("!root.classList.contains('animating')")
+                self.assertEqual(page.locator('.pill-prompt').get_attribute('data-act'), 'expand')
+                page.locator('.pill-prompt').click()
+                page.wait_for_function("open && !root.classList.contains('animating')")
+                self.assertEqual(page.evaluate('requestedActions'), [])
+            finally:
+                browser.close()
+
     def test_browser_request_waits_for_click_activation(self):
         from patchright.sync_api import sync_playwright
         with sync_playwright() as p:
@@ -164,6 +196,11 @@ class CapsulePageTests(unittest.TestCase):
             # The papers held for a later try (重试), and the next school named under the title (2026-11-23).
             {'title': long, 'later': {'total': 5, 'no_access': 2, 'unexplained': 2, 'blocked': 1, 'blocked_at': '16:58', 'login': 0}},
             {'title': long, 'switch_note': '换Hongmulan University of Science and Technology at Lingnan再试'},
+            # A file arriving in the step's row (2026-11-26): its size and how far it has come, or stopped.
+            {'title': long, 'transfer': {'kind': 'pdf', 'label': 'PDF', 'share': 25.8, 'amount': '12.4 / 48.0 MB',
+                                         'stalled': False, 'said': '', 'name': ''}},
+            {'title': long, 'transfer': {'kind': 'supplement', 'label': '12/50', 'share': None, 'amount': '1234.5 MB',
+                                         'stalled': True, 'said': '125 秒没有新数据', 'name': 'x' * 120}},
         ]
         with sync_playwright() as p:
             browser, page = self.drag_page(p, 'darwin')
@@ -184,6 +221,165 @@ class CapsulePageTests(unittest.TestCase):
                 for case in cases:
                     page.evaluate("async c => { testState = {...baseState, ...c}; await tick(); }", case)
                 self.assertEqual(page.evaluate('layouts'), layouts)
+            finally:
+                browser.close()
+
+    def test_papers_downloading_at_once_are_rows_in_the_one_papers_block(self):
+        """并行下载 (user, 2026-11-29, 乙): from two papers on, a row each in the one paper's block, the card's height kept:
+        two on two lines each, three and more on a line each, four to the block, more scrolling inside it (its place kept
+        as the card is drawn again). How many at once in the headline and the capsule; the card's 跳过 goes, each row has
+        its own with its 浏览器 on hover (kept as the card is drawn again), a click on the row shows its browser."""
+        from patchright.sync_api import sync_playwright
+        steps = ['打开文章', '权限', '取 PDF', '核对', '补充材料']
+
+        def row(i, **more):
+            return {'window': str(i), 'current': f'10.1000/{i}', 'title': f'Paper {i}', 'journal': f'Journal {i}',
+                    'step': {'index': 2, 'label': '取 PDF'}, 'steps': steps, 'transfer': None, 'line': '', 'notice': '',
+                    'ask': None, **more}
+        with sync_playwright() as p:
+            browser, page = self.drag_page(p, 'darwin')
+            try:
+                page.evaluate("""() => { window.baseState = {...testState}; open = true; tick();
+                    pywebview.api.act = async (...args) => { requestedActions.push(args);
+                      return args[0] === 'skip_item' ? '已跳过本篇，进入下一篇' : '正在切到下载浏览器'; }; }""")
+                page.wait_for_selector('.paper')
+                page.wait_for_function("!root.classList.contains('animating')")
+                height = "root.querySelector('.card-body').getBoundingClientRect().height"
+                one = page.evaluate(height)
+                self.assertEqual(page.locator('.actions [data-act=skip_item]').count(), 1)
+                seen = """() => { const l = document.querySelector('.plist').getBoundingClientRect();
+                    return [...document.querySelectorAll('.pp')].filter((r) => { const b = r.getBoundingClientRect();
+                      return b.top >= l.top - 0.5 && b.bottom <= l.bottom + 0.5; }).length; }"""
+                for n, compact in ((2, False), (3, True), (4, True), (6, True)):
+                    with self.subTest(papers=n):
+                        page.evaluate("async papers => { testState = {...baseState, papers}; await tick(); }", [row(i) for i in range(n)])
+                        page.wait_for_function("!root.classList.contains('animating')")
+                        self.assertEqual(page.evaluate(height), one)
+                        self.assertEqual(page.locator('.pp').count(), n)
+                        classes = page.locator('.plist').get_attribute('class').split()
+                        self.assertEqual(('compact' in classes, 'scrolls' in classes), (compact, n > 4))
+                        self.assertEqual(page.evaluate(seen), min(n, 4 if compact else 2))
+                        self.assertEqual(page.locator('.head .title').inner_text(), f'同时下载 {n} 篇')
+                        self.assertEqual(page.locator('.actions [data-act=skip_item]').count(), 0)
+                # More below: faded there; scrolled, it keeps its place as the card is drawn again.
+                self.assertIn('more-below', page.locator('.plist').get_attribute('class'))
+                page.evaluate("() => { const l = document.querySelector('.plist'); l.scrollTop = l.scrollHeight; }")
+                page.wait_for_function("document.querySelector('.plist').classList.contains('more-above')")
+                at = page.evaluate("document.querySelector('.plist').scrollTop")
+                self.assertGreater(at, 0)
+                page.evaluate("async papers => { testState = {...baseState, papers, done: 1}; await tick(); }",
+                              [row(i, step={'index': 3, 'label': '核对 PDF'}) for i in range(6)])
+                self.assertEqual(page.evaluate("document.querySelector('.plist').scrollTop"), at)
+                # A row: its own 浏览器 and 跳过 on hover, kept as the card is drawn again under a still pointer.
+                papers = [row(i) for i in range(4)]
+                page.evaluate("async papers => { testState = {...baseState, papers}; await tick(); }", papers)
+                page.locator('.pp').nth(1).hover()
+                self.assertTrue(page.locator('.pp').nth(1).locator('.row-tools [data-act=skip_item]').is_visible())
+                self.assertEqual(page.locator('.pp').nth(1).locator('.jt').inner_text(), 'Paper 1')
+                # Pointed at, a row opens into two lines over the next (its title across the card, then its journal and
+                # its buttons), the rows staying where they are; the lowest opens upward (user's Mac, 2026-11-29).
+                opened = """i => { const row = document.querySelectorAll('.pp')[i], s = row.querySelector('.s');
+                    const r = row.getBoundingClientRect(), b = s.getBoundingClientRect();
+                    return [Math.round(b.height / r.height), Math.round((b.top - r.top) / r.height), row.classList.contains('up')]; }"""
+                self.assertEqual(page.evaluate(opened, 1), [2, 0, False])
+                self.assertTrue(page.locator('.pp').nth(1).locator('.j').is_visible())
+                self.assertFalse(page.locator('.pp').nth(1).locator('.steps').is_visible())
+                title, row = page.locator('.pp').nth(1).locator('.jt').bounding_box(), page.locator('.pp').nth(1).bounding_box()
+                self.assertGreater(title['width'], row['width'] * 0.8)
+                self.assertEqual(page.evaluate("[...document.querySelectorAll('.pp')].map((r) => Math.round(r.getBoundingClientRect().top))"),
+                                 page.evaluate("[...document.querySelectorAll('.pp')].map((r) => Math.round(r.getBoundingClientRect().top))"))
+                page.locator('.pp').nth(3).hover()
+                self.assertEqual(page.evaluate(opened, 3), [2, -1, True])
+                page.locator('.pp').nth(1).hover()
+                page.evaluate("async papers => { testState = {...baseState, papers, done: 2}; await tick(); }", papers)
+                self.assertEqual(page.locator('.pp.hover').get_attribute('data-current'), '10.1000/1')
+                page.locator('.pp').nth(1).locator('.row-tools [data-act=skip_item]').click()
+                page.wait_for_selector('.pp .row-note')
+                self.assertEqual(page.evaluate("requestedActions.at(-1).slice(0, 2)"), ['skip_item', '10.1000/1'])
+                self.assertEqual(page.locator('.pp').nth(1).locator('.row-note').inner_text(), '已跳过')
+                # And under the headline, which a row pointed at does not cover.
+                self.assertEqual(page.locator('.head .sub .note').inner_text(), '已跳过本篇，进入下一篇')
+                # The browser in front, the page gets no pointer moves: the row under the pointer from where the window
+                # says it is (user's Mac, 2026-11-29: a row stayed marked until the window was clicked).
+                page.evaluate("""async () => { const row = document.querySelectorAll('.pp')[2].getBoundingClientRect();
+                    pywebview.api.hover_state = async () => ({x: 1, y: 2, inside: true,
+                      page_x: row.left + 20, page_y: row.top + row.height / 2});
+                    await observeHover(undefined, true); }""")
+                page.wait_for_function("document.querySelector('.pp.hover')?.dataset.current === '10.1000/2'")
+                page.evaluate("""async () => { pywebview.api.hover_state = async () => ({x: 3, y: 4, inside: false});
+                    await observeHover(undefined, true); }""")
+                page.wait_for_function("!document.querySelector('.pp.hover')")
+                page.evaluate("() => { pywebview.api.hover_state = async () => pointerSnapshot(); }")
+                page.locator('.pp').nth(2).click()
+                self.assertEqual(page.evaluate("requestedActions.at(-1).slice(0, 2)"), ['show_browser', '10.1000/2'])
+                # Switched: nothing said on the row (user's Mac, 2026-11-29); only why, when it did not.
+                self.assertEqual(page.locator('.pp').nth(2).locator('.row-note').count(), 0)
+                self.assertFalse(page.evaluate("document.activeElement.matches('.pp')"))  # a click leaves no row marked
+                page.locator('.pp').nth(3).focus()
+                page.keyboard.press('Enter')
+                self.assertEqual(page.evaluate("requestedActions.at(-1).slice(0, 2)"), ['show_browser', '10.1000/3'])
+                # Collapsed: how many at once in the publisher's place.
+                page.evaluate("() => { open = false; render(true); }")
+                self.assertIn('同时 4 篇', page.locator('#root').inner_text())
+            finally:
+                browser.close()
+
+    def test_the_paper_asking_for_the_user_is_the_first_row_with_a_tag(self):
+        """并行下载 (user, 2026-11-29: the amber row was ugly): the paper asking for the user first, a small tag with what it
+        asks and its countdown in its step's place, the card not amber; collapsed, the capsule asks as before. A prompt
+        picked from in the card (选择登录方式) is the card's, as before."""
+        from patchright.sync_api import sync_playwright
+        steps = ['打开文章', '权限', '取 PDF', '核对', '补充材料']
+        ask = {'message': '请在浏览器窗口完成机构登录', 'short': '请登录学校', 'more': 0, 'remaining': '2:31', 'login': True}
+        papers = [{'window': str(i), 'current': f'10.1000/{i}', 'title': f'Paper {i}', 'journal': f'Journal {i}',
+                   'step': None if i == 1 else {'index': 2, 'label': '取 PDF'}, 'steps': steps, 'transfer': None,
+                   'line': '', 'notice': '', 'ask': ask if i == 1 else None} for i in (1, 0, 2)]
+        with sync_playwright() as p:
+            browser, page = self.drag_page(p, 'darwin')
+            try:
+                page.evaluate("""([papers, ask]) => { testState = {...testState, mode: 'attention', tone: 'warn', headline: '需要你操作',
+                    attention: ask, current: '10.1000/1', papers}; open = true; tick(); }""", [papers, ask])
+                page.wait_for_selector('.pp.asking')
+                self.assertEqual(page.locator('.pp').first.get_attribute('data-current'), '10.1000/1')
+                self.assertEqual(page.locator('.pp.asking .ask-tag span').first.inner_text(), '请登录学校')
+                self.assertEqual(page.locator('.pp.asking .attention-countdown').inner_text(), '2:31')
+                self.assertEqual(page.locator('.pp.asking .steps').count(), 0)
+                self.assertNotIn('warn', page.evaluate('root.className'))
+                self.assertEqual(page.locator('.head .title').inner_text(), '同时下载 3 篇')
+                page.evaluate("async () => { testState = {...testState, attention: {...testState.attention, remaining: '2:30'}}; await tick(); }")
+                self.assertEqual(page.locator('.pp.asking .attention-countdown').inner_text(), '2:30')
+                page.evaluate("() => { open = false; render(true); }")
+                self.assertIn('warn', page.evaluate('root.className'))
+                self.assertIn('请登录学校', page.locator('.pill-prompt').inner_text())
+                page.evaluate("""() => { testState = {...testState, attention: {...testState.attention, short: '选择登录方式',
+                    ways: ['Staff', 'Student'], school: 'Hongmulan University'}}; open = true; tick(); }""")
+                page.wait_for_selector('.way-row')
+                self.assertEqual(page.locator('.pp').count(), 0)
+            finally:
+                browser.close()
+
+    def test_a_file_arriving_takes_the_steps_row_in_numbers_only(self):
+        """User, 2026-11-26: a big PDF or supplementary file shows its size and how far it has come in the step's
+        row; numbers only, so that every language fits; stopped, amber with a pause, its words on hover."""
+        from patchright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser, page = self.drag_page(p, 'darwin', english=True)
+            try:
+                page.evaluate("""() => { window.baseState = {...testState, lang: 'en'}; open = true; testState = {...baseState,
+                    transfer: {kind: 'pdf', label: 'PDF', share: 25.8, amount: '12.4 / 48.0 MB', stalled: false, said: '', name: ''}};
+                    tick(); }""")
+                page.wait_for_selector('.xfer')
+                self.assertEqual(page.locator('.paper-status .steps').count(), 0)
+                self.assertEqual(page.locator('.xfer .what').inner_text(), 'PDF')
+                self.assertEqual(page.locator('.xfer .amount').inner_text(), '12.4 / 48.0 MB')
+                self.assertEqual(page.evaluate("document.querySelector('.xfer .bar span').style.width"), '25.8%')
+                page.evaluate("""async () => { testState = {...baseState, transfer: {kind: 'supplement', label: '2/5', share: null,
+                    amount: '38.2 MB', stalled: true, said: '25 秒没有新数据', name: 'data.zip'}}; await tick(); }""")
+                page.wait_for_selector('.xfer.stalled')
+                self.assertEqual(page.locator('.xfer').get_attribute('title'), 'No new data for 25 s')
+                self.assertEqual(page.locator('.xfer .what svg').count(), 1)  # the paperclip
+                self.assertEqual(page.locator('.xfer .amount svg').count(), 1)  # the pause
+                self.assertIn('unknown', page.locator('.xfer .bar').get_attribute('class'))
             finally:
                 browser.close()
 
@@ -1701,8 +1897,9 @@ class CapsulePageTests(unittest.TestCase):
                     browser.close()
 
     def test_the_download_folder_on_the_home_page_fits_its_line(self):
-        """The home page's 下载 line (user, 2026-11-24, 乙): the folder whole when it fits, else its middle folders left out,
-        the first ones first; the drive, the folder's own name and the hourly limit always shown, the line never cut."""
+        """The home page's 下载 row (user, 2026-11-24, 乙): the folder whole when it fits, else its middle folders left out,
+        the first ones first; the drive and the folder's own name always shown, the line never cut. The hourly limit on
+        the line under it (user, 2026-11-29)."""
         from patchright.sync_api import sync_playwright
         cases = [  # folder, its first part, its own name, whether it is shortened in English
             (r'D:\Refs', 'D:\\', 'Refs', False),
@@ -1723,16 +1920,17 @@ class CapsulePageTests(unittest.TestCase):
                             testState = {...testState, mode: 'idle', ...(english ? {lang: 'en'} : {})}; }""", [folder, english])
                         page.evaluate("async () => { panel = ''; await tick(); await act('settings'); await loadSettings(); render(true); }")
                         page.wait_for_function("!root.classList.contains('animating') && !!root.querySelector('.nav-sub[data-path]')")
-                        line = page.locator('.nav-row[data-page=download] .nav-sub')
+                        line = page.locator('.nav-row[data-page=download] .nav-sub[data-path]')
                         text = line.inner_text()
                         self.assertTrue(page.evaluate("(e) => e.scrollWidth <= e.clientWidth", line.element_handle()), text)
                         self.assertTrue(text.startswith(first), text)
-                        limit = '200/h per publisher' if english else '每家每小时 200 篇'
-                        self.assertTrue(text.endswith(own + ' · ' + limit), text)
+                        self.assertTrue(text.endswith(own), text)
                         if shortened is False:
-                            self.assertEqual(text, folder + ' · ' + limit)
+                            self.assertEqual(text, folder)
                         if shortened:
                             self.assertIn('…', text)
+                        limit = '200/h per publisher' if english else '每家每小时 200 篇'
+                        self.assertEqual(page.locator('.nav-row[data-page=download] .nav-sub').nth(1).inner_text(), limit)
                 finally:
                     browser.close()
 
@@ -1941,6 +2139,104 @@ class CapsulePageTests(unittest.TestCase):
                     self.assertEqual(page.locator('input[data-field=hourly]').input_value(), '600')
                 finally:
                     browser.close()
+
+    def test_the_download_page_sets_serial_or_parallel(self):
+        """同时下载 (user, 2026-11-29): under 每家出版社每小时最多, serial or parallel in two buttons, serial by default;
+        parallel, a light grey panel of 不同出版社 and 同一出版社, each a box between − and +, 2 and 1 at first, their
+        boxes in line; what it means in the tip on its icon; saved with 保存; 恢复默认 is serial again. In English and
+        French no unit after 不同出版社's number."""
+        from patchright.sync_api import sync_playwright
+        fields = [{'name': 'hourly', 'label': '每家出版社每小时最多', 'unit': '篇', 'value': 100, 'default': 100, 'page': 'download'},
+                  {'name': 'pubs', 'label': '不同出版社', 'unit': '家', 'value': 1, 'default': 1, 'page': 'parallel'},
+                  {'name': 'each', 'label': '同一出版社', 'unit': '篇', 'value': 1, 'default': 1, 'page': 'parallel'}]
+        for code in ('zh', 'en', 'fr', 'ja'):
+            with self.subTest(language=code), sync_playwright() as p:
+                browser, page = self.drag_page(p, 'darwin', english=code != 'zh')
+                try:
+                    page.evaluate("""([code, fields]) => { window.saved = [];
+                        Object.assign(pywebview.api, {
+                          settings: async () => ({notify: true, parallel: false, download_dir: '/papers', language: code,
+                            fields: structuredClone(fields)}),
+                          save_settings: async (values, folder, parallel) => { saved.push([values, parallel]); return {ok: true}; }});
+                        testState = {...testState, lang: code}; }""", [code, fields])
+                    page.evaluate("async () => { await tick(); await openSettings({page: 'download'}); }")
+                    page.wait_for_function("lang === %r" % code)
+                    serial = page.locator('[data-act=parallel_mode][data-mode=serial]')
+                    serial.wait_for()
+                    # Its row comes after the hourly limit's; serial chosen, no panel.
+                    rows = page.evaluate("[...document.querySelectorAll('.settings .row')].map((r) => r.querySelector('input[data-field=hourly]')"
+                                         " ? 'hourly' : r.querySelector('[data-act=parallel_mode]') ? 'mode' : '')")
+                    self.assertEqual(rows.index('mode'), rows.index('hourly') + 1)
+                    self.assertEqual(serial.get_attribute('aria-checked'), 'true')
+                    self.assertEqual(page.locator('.sub-panel').count(), 0)
+                    words = {'zh': ('同时下载', '串行', '并行', '不同出版社', '同一出版社', '家', '篇'),
+                             'en': ('Download mode', 'Serial', 'Parallel', 'Different publishers', 'Same publisher', '', 'papers'),
+                             'fr': ('Téléchargement', 'Série', 'Parallèle', 'Éditeurs différents', 'Même éditeur', '', 'articles'),
+                             'ja': ('同時ダウンロード', '順次', '並列', '異なる出版社', '同じ出版社', '社', '件')}[code]
+                    self.assertEqual(page.locator('.tip-row .tip-label').last.inner_text().strip(), words[0])
+                    self.assertEqual(page.locator('.seg button').all_inner_texts(), [words[1], words[2]])
+                    page.locator('[data-act=parallel_mode][data-mode=parallel]').click()
+                    page.locator('.sub-panel').wait_for()
+                    self.assertEqual(page.locator('.sub-row > span:first-child').all_inner_texts(), [words[3], words[4]])
+                    self.assertEqual([s.strip() for s in page.locator('.sub-row > span:last-child').all_inner_texts()], [words[5], words[6]])
+                    pubs, each = page.locator('input[data-field=pubs]'), page.locator('input[data-field=each]')
+                    self.assertEqual((pubs.input_value(), each.input_value()), ('2', '1'))
+                    # The boxes in line, whatever the labels' and units' lengths.
+                    lefts = page.evaluate("[...document.querySelectorAll('.stepper')].map((s) => Math.round(s.getBoundingClientRect().left))")
+                    self.assertEqual(len(set(lefts)), 1)
+                    minus = page.locator('.stepper button[data-delta="-1"]')
+                    self.assertEqual([m.is_disabled() for m in minus.all()], [False, True])
+                    page.locator('[data-field-step=each][data-delta="1"]').click()
+                    self.assertEqual(each.input_value(), '2')
+                    self.assertFalse(minus.nth(1).is_disabled())
+                    pubs.fill('5')
+                    # The tip: two columns, the left as wide as its words; inside the window.
+                    page.wait_for_timeout(600)
+                    page.locator('.tip-row .mini-wrap.info').last.hover()
+                    tip = page.locator('.tip-row .mini-tip.wide')
+                    tip.wait_for(state='visible')
+                    if code == 'zh':
+                        self.assertEqual(tip.locator('.tip-grid > span').all_inner_texts(),
+                                         ['串行', '逐篇下载', '并行', '同时下载 = 出版社数 × 每家篇数', '', '例：2 家 × 1 篇 = 同时下载 2 篇'])
+                        self.assertEqual(tip.locator('.tip-after').inner_text(), '并行数越多，触发风控风险越高，建议合理设置')
+                    self.assertTrue(page.evaluate("document.querySelector('.mini-tip.wide').getBoundingClientRect().right"
+                                                  " <= root.getBoundingClientRect().right + 1"))
+                    page.locator('.settings .head .title').hover()  # the pointer leaves the icon: the tip goes
+                    tip.wait_for(state='hidden')
+                    page.locator('[data-act=save]').click()
+                    page.wait_for_function("saved.length === 1")
+                    self.assertEqual(page.evaluate("saved[0]"), [{'hourly': '100', 'pubs': '5', 'each': '2'}, True])
+                    # Back on the page: 恢复默认 is serial, its panel gone.
+                    page.evaluate("async () => { await openSettings({page: 'download'}); }")
+                    page.locator('[data-act=parallel_mode][data-mode=parallel]').click()
+                    page.locator('.sub-panel').wait_for()
+                    page.locator('[data-act=defaults]').click()
+                    page.wait_for_function("!document.querySelector('.sub-panel')")
+                    page.locator('[data-act=save]').click()
+                    page.wait_for_function("saved.length === 2")
+                    self.assertEqual(page.evaluate("saved[1]"), [{'hourly': '100'}, False])
+                finally:
+                    browser.close()
+
+    def test_the_home_page_says_the_folder_then_the_hourly_limit_and_serial_or_parallel(self):
+        """The 下载 row on the settings' home page (user, 2026-11-29): the folder on a line of its own; then 每家每小时 N 篇
+        and 串行, or 并行 with both numbers, on one line, without 同时下载's own words (they did not fit parallel)."""
+        from patchright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser, page = self.drag_page(p, 'darwin')
+            try:
+                for parallel, said in ((False, '每家每小时 100 篇 · 串行'), (True, '每家每小时 100 篇 · 并行，3 家 × 2 篇')):
+                    page.evaluate("""parallel => { Object.assign(pywebview.api, {
+                        settings: async () => ({notify: true, parallel, download_dir: '/papers', language: 'zh', fields: [
+                          {name: 'hourly', label: '每家出版社每小时最多', unit: '篇', value: 100, default: 100, page: 'download'},
+                          {name: 'pubs', label: '不同出版社', unit: '家', value: 3, default: 1, page: 'parallel'},
+                          {name: 'each', label: '同一出版社', unit: '篇', value: 2, default: 1, page: 'parallel'}]})}); }""", parallel)
+                    page.evaluate("async () => { await tick(); await openSettings({page: 'home'}); }")
+                    lines = page.locator('[data-page=download] .nav-sub')
+                    lines.first.wait_for()
+                    self.assertEqual(lines.all_inner_texts(), ['/papers', said])
+            finally:
+                browser.close()
 
     def test_api_keys_page_and_the_download_behind_the_settings(self):
         from patchright.sync_api import sync_playwright
@@ -2383,7 +2679,8 @@ class CapsulePageTests(unittest.TestCase):
                 rows = page.locator('.login-row[data-act=login_open]')
                 self.assertEqual(rows.count(), 1)
                 self.assertIn('默认', rows.first.inner_text())
-                self.assertIn('自动填写', rows.first.inner_text())
+                # Its tag only says whether Pro has tested it (bcec67cbc, user 2026-11-28): 已验证, else 未验证.
+                self.assertIn('已验证', rows.first.inner_text())
                 # 添加学校: a row like the schools', opened to its search (user, 2026-11-20); found by name, its
                 # status said, added; what was typed there kept on a redraw.
                 self.assertEqual(page.locator('#school-query').count(), 0)
@@ -2395,7 +2692,7 @@ class CapsulePageTests(unittest.TestCase):
                 page.press('#school-query', 'Enter')
                 page.wait_for_selector('.login-found')
                 self.assertEqual(page.evaluate('asked'), ['Lanshan University'])
-                self.assertIn('需自己登录', page.locator('.login-found').inner_text())
+                self.assertIn('未验证', page.locator('.login-found').inner_text())
                 page.locator('[data-act=add_school]').click()
                 page.wait_for_function("document.querySelectorAll('.login-row[data-act=login_open]').length === 2")
                 self.assertEqual(page.locator('#login-error').inner_text(), '已添加，请填账号和密码')
@@ -2522,7 +2819,7 @@ class CapsulePageTests(unittest.TestCase):
                 page.locator('[data-act=support_part][data-key=广东]').click()
                 page.wait_for_selector('#support-list .login-found')
                 self.assertEqual(page.locator('#support-list .ls-name').all_inner_texts(), ['红木兰大学', '蓝杉大学'])
-                self.assertIn('需自己登录', page.locator('#support-list').inner_text())
+                self.assertIn('未验证', page.locator('#support-list').inner_text())  # 蓝杉大学's (bcec67cbc)
                 page.locator('[data-act=support_part][data-key=香港]').click()
                 page.wait_for_function("document.querySelectorAll('#support-list .login-found').length === 3")
                 page.locator('[data-act=support_part][data-key=广东]').click()
@@ -2714,7 +3011,10 @@ class CapsulePageTests(unittest.TestCase):
                             const dots = head.parentNode.querySelector('.ls-dots'), d = dots && dots.getBoundingClientRect();
                             const parts = [...head.children].map((c) => c.getBoundingClientRect()).filter((b) => b.height);
                             return {name: named.textContent, cut: named.scrollWidth > named.clientWidth + 1,
-                                    lines: new Set(parts.map((b) => Math.round(b.top + b.height / 2))).size,
+                                    // Lines by where each part sits, a few pixels between a name, its tags and ⌄ the same
+                                    // line (the 已验证 tag's own height, bcec67cbc: 83, 84 and 86 px read as two lines).
+                                    lines: parts.map((b) => b.top + b.height / 2).sort((a, b) => a - b)
+                                      .filter((c, i, all) => i === 0 || c - all[i - 1] > 8).length,
                                     inside: parts.every((b) => b.right <= r.right + 0.5),
                                     clear: !d || [...head.querySelectorAll('.ls-name, .tag')].map((t) => t.getBoundingClientRect())
                                       .every((b) => b.right <= d.left || b.top >= d.bottom)}; })""")
@@ -2859,8 +3159,10 @@ class CapsulePageTests(unittest.TestCase):
                 browser, page = self.drag_page(p, 'darwin', english=True)
                 try:
                     page.evaluate("""() => { Object.assign(pywebview.api, {
-                        settings: async () => ({notify: true, download_dir: '/Users/alexandria/Downloads', language: 'zh', fields: [
+                        settings: async () => ({notify: true, parallel: true, download_dir: '/Users/alexandria/Downloads', language: 'zh', fields: [
                           {name: 'hourly', label: '每家出版社每小时最多', value: 200, default: 200, page: 'download'},
+                          {name: 'pubs', label: '不同出版社', unit: '家', value: 12, default: 1, page: 'parallel'},
+                          {name: 'each', label: '同一出版社', unit: '篇', value: 10, default: 1, page: 'parallel'},
                           {name: 'login', label: '学校登录最多等', value: 180, default: 180, page: 'wait'}]}),
                         api_keys: async () => ({ok: true, filled: 12, total: 12, groups: []}),
                         pro_status: async () => ({ok: true, installed: true, version: '0.13.12', access: {mode: 'free'}, converted: 12858,

@@ -30,11 +30,22 @@ NO_INSTITUTION_ENTRY = "no_institution_entry"
 
 
 # PaperSearch Pro's school sign-in (school_login.py): the reminder when it leaves a step to the user.
+#: How long the captcha service may take over one image code on a school's sign-in page (its form waits).
+SCHOOL_CODE_SEC = 30.0
 SIGN_IN_REFUSED = "学校没有接受保存的密码，自动登录已关闭：请在浏览器窗口完成机构登录，并在设置里更新密码"
 SIGN_IN_SECOND_STEP = "学校还要再验证一步（如微信扫码），请在浏览器窗口完成"
 SIGN_IN_FOR_THE_USER = "学校登录页要你本人操作（验证码、扫码或另一个账号），请在浏览器窗口完成"
 #: A school's login page whose certificate Chrome will not take, and not the one Pro's survey saw there.
 SIGN_IN_CERTIFICATE = "学校登录页的证书和之前记下的不一样，没有自动填写：请确认是学校的网站后，在浏览器窗口完成机构登录"
+#: Every school is tried, tested or not (user, 2026-11-28: what fails is told, never decided for the user in advance);
+#: what kept it from being filled in, said to the user. The next sign-in tries again; only a wrong password stops it.
+SIGN_IN_NO_FORM = "学校登录页上没认出账号密码框，没有自动填写：请在浏览器窗口完成机构登录"
+SIGN_IN_UNCLEAR = "学校登录页的表单不明确（有几个密码框），没有自动填写：请在浏览器窗口完成机构登录"
+SIGN_IN_NO_REPLY = "已自动填写并提交，但学校没有说账号是否正确（可能是学校服务器出错或网络问题）：请在浏览器窗口检查，需要的话自己登录"
+SIGN_IN_UNTRUSTED = "学校登录页的证书有问题（过期或不受信任），没有自动填写：请确认是学校的网站后，在浏览器窗口完成机构登录"
+SIGN_IN_HOURLY = "这所学校一小时内自动填写的次数已满，这次没有填写：请在浏览器窗口完成机构登录"
+#: A sign-in page with no form read for this long is said to have none (a page still being drawn is not).
+NO_FORM_NOTE_SEC = 8.0
 #: The note naming the check the school's page asks for (Pro's school sign-in tells which, 2026-11-19).
 SIGN_IN_ASKS = {
     "image_code": "学校登录页要输入图片验证码，请在浏览器窗口完成",
@@ -44,7 +55,29 @@ SIGN_IN_ASKS = {
     "qr_scan": "学校登录页要扫码，请在浏览器窗口完成",
     "site_check": "学校登录页要完成人机检查，请在浏览器窗口完成",
     "second_factor": "学校还要二次验证，请在浏览器窗口完成",
+    # Pro's site_refused (2026-11-28): the sent form turned away by the school's site, no word about the account.
+    "site_refused": "学校网站的安全防护拦下了这次自动登录，请在浏览器窗口自己登录",
 }
+
+
+def _school_code_ask(config: dict, budget: Any, say: Any) -> Any:
+    """Give Pro a budgeted transport for the user's configured image service.
+
+    Only image bytes and task options cross this boundary, never form fields.
+    """
+    from ..browser.challenge.services import solver
+
+    if not solver.configured(config):
+        return None
+    seconds = min(SCHOOL_CODE_SEC, float(config.get("captcha_timeout") or SCHOOL_CODE_SEC))
+
+    def ask(image: bytes, **options: Any) -> str:
+        if budget is not None and not budget.take():
+            say("image code: the captcha service's budget for this run is used up")
+            return ""
+        return str(solver.solve_image(image, config, timeout=seconds, **options) or "")
+
+    return ask
 
 
 class LoginMixin:
@@ -102,6 +135,7 @@ class LoginMixin:
         snapshot = self._access_snapshot(page) if not self._is_auth_page(str(page.url)) else None
         if snapshot is not None and self._ip_blocked_text(snapshot.text):
             # Science, 2026-11-16: the driver went on to the school's login and waited out its time.
+            self._event(result, "ip_blocked_page", self._ip_blocked_words(snapshot.text)[:240])
             raise PublisherAccessBlocked("publisher_access_blocked")
         if self._institution_pdf_entitlement_missing(page, snapshot=snapshot):
             return False
@@ -224,12 +258,20 @@ class LoginMixin:
     def _wait_past_redirect_page(self, page: Any, result: DownloadResult, timeout_sec: float = 20) -> None:
         """Let a publisher's script redirect page (linkinghub "Redirecting") move on
         before the access check: it is neither the article nor a login page. A
-        verification shown there is waited for by the challenge wait instead."""
+        verification shown there is waited for by the challenge wait instead, and a
+        page saying the site throttles or blocks this address, at the redirect's own
+        address (Optica's reader, 2026-11-26), is not waited on: the access check
+        reads it as such."""
         started = time.time()
         deadline = started + timeout_sec
         waited = False
+        looked = started  # a look at the page's words once a second, the first after a second
         while (self.adapter.is_redirect_page(str(getattr(page, "url", "") or "")) and time.time() < deadline
                and not self._challenge_shell(page)):
+            if time.time() - looked >= 1:
+                looked = time.time()
+                if self._ip_blocked_text(self._body_text(page, 20_000)):
+                    break
             waited = True
             page.wait_for_timeout(POLL_MS)
         if waited:
@@ -271,15 +313,21 @@ class LoginMixin:
                 result._visited_idp = True
 
         page.on("framenavigated", observe_login_navigation)
+        turn = False
         try:
             from ..browser import watchdog
             # Human authentication has its own budget, not the automation's.
             with watchdog.pause_operation():
+                # Another window at the school's login or a verification first (并行下载): this one waits for its
+                # turn before it opens the school's login, then goes through on the login the other one made.
+                turn = self._take_user_turn(page, result) is not None
                 signed_in = self._complete_login_steps(page, result)
                 if signed_in:
                     self._return_to_article_after_login(page, result)
             return signed_in
         finally:
+            if turn:
+                self._give_user_turn()
             page.remove_listener("framenavigated", observe_login_navigation)
             self._set_login_attention(result, "")
             last = next((e["state"] for e in reversed(result.events) if e["state"] != "wait"), "")
@@ -409,21 +457,57 @@ class LoginMixin:
 
     def _school_sign_in(self, page: Any, result: DownloadResult) -> bool:
         """PaperSearch Pro fills the school's sign-in in for the user (its tests and survey in the Pro repository):
-        on the school's own https page, for a school Pro has tested, with the account the user
+        on the school's own https page, for any school (tested or not, user 2026-11-28), with the account the user
         saved, once a paper and at most school_login.PER_HOUR times an hour. True when the form
-        was sent. A wrong password turns it off for the school: the user signs in and saves the
+        was sent. What keeps it from filling in is said to the user (_sign_in_note); the next paper tries again.
+        A wrong password turns it off for the school: the user signs in and saves the
         account again. Never the account in an event."""
         from .. import school_login
 
         if os.environ.get(school_login.SURVEY_ENV) in {"1", "press"}:
             return self._school_sign_in_survey(page, result)
-        if getattr(result, "_sign_in_tried", False):
-            return False
         entity_id = str(self.config.get("idp_entity_id") or "").strip()
         account = school_login.saved(self.config, entity_id)
-        pro = school_login.module() if account and account.get("enabled") else None
+        pro = school_login.module()
         if pro is None:
-            return False  # no account to fill in, turned off, or no Pro: the user signs in as before
+            return False
+        continuation = getattr(result, "_sign_in_continuation", None)
+        if not hasattr(result, "_sign_in_continuation"):
+            factory = getattr(pro, "entry_continuation", None)
+            continuation = factory(entity_id) if callable(factory) else None
+            result._sign_in_continuation = continuation
+        resume = False
+        inspector = getattr(pro, "inspect_entry", None)
+        if callable(inspector) and (self._login_wait_page(page) == "school_login" or getattr(result, "_visited_idp", False)):
+            also = school_login.pro_login_hosts(pro, entity_id) + tuple(sorted(getattr(self, "_shared_from_school", ()) or ()))
+            plain = school_login.pro_plain_hosts(pro, entity_id)
+            allowed = lambda address: school_login.may_fill(address, self.config, also, plain)
+            address = str(getattr(page, "url", "") or "")
+            probed = getattr(result, "_entry_probed", frozenset())
+            switched = []
+            blocked = inspector(page, allowed, school=entity_id, switch=address not in probed,
+                                on_switch=switched.append)
+            if continuation is not None:
+                resume = continuation.observe(page, allowed, tried=getattr(result, "_sign_in_tried", False),
+                                              blocked=blocked)
+            # A loading page with no candidate has not used its switch budget.
+            # Only an actual attempt makes this URL ineligible for another three-step search.
+            if switched:
+                result._entry_probed = probed | {address}
+            if blocked:
+                detail = "qr(" + str(blocked.get("app") or "") + ")" if blocked.get("entry") == "qr_only" else "sms"
+                if blocked.get("sms_alternative"):
+                    detail += ",sms"
+                if detail != getattr(result, "_school_page_blocked", ""):
+                    self._event(result, "school_page_blocked", detail)
+                result._school_page_blocked = detail
+                result._sign_in_note = school_login.entry_notice(blocked)
+                return False
+            if getattr(result, "_school_page_blocked", ""):
+                result._school_page_blocked = ""
+                result._sign_in_note = ""
+        if not account or not account.get("enabled") or (getattr(result, "_sign_in_tried", False) and not resume):
+            return False
 
         def skipped(why: str) -> bool:
             # Why nothing was filled in, once a paper for each reason: what a school's test reads
@@ -437,21 +521,33 @@ class LoginMixin:
         if not school_login.fills_for(entity_id, pro):
             return skipped(f"not tested: {school_login.school_status(entity_id, pro) or 'not listed'}")
         url = str(getattr(page, "url", "") or "")
-        also = school_login.pro_login_hosts(pro, entity_id)  # its login page on another domain of its own
-        if not school_login.may_fill(url, self.config, also) and not (
-                self._fill_school_places(entity_id) and school_login.may_fill(url, self.config, also)):
+        also = school_login.pro_login_hosts(pro, entity_id) + tuple(sorted(getattr(self, "_shared_from_school", ()) or ()))  # its login page on another domain of its own
+        plain = school_login.pro_plain_hosts(pro, entity_id)  # its login page on plain http, as its survey found
+        if not school_login.may_fill(url, self.config, also, plain) and not (
+                self._fill_school_places(entity_id) and school_login.may_fill(url, self.config, also, plain)):
             return skipped(f"not the school's page: {urlparse(url).scheme}://{urlparse(url).hostname or ''}")
         kind = self._login_wait_page(page)
         if kind != "school_login":
             return skipped(f"not a sign-in page: {kind}")
         if self._idp_confirmation(page):
             return False  # the school's consent or terms: agreed to by _accept_idp_confirmation, no form
-        allowed = lambda address: school_login.may_fill(address, self.config, also)  # noqa: E731
+        allowed = lambda address: school_login.may_fill(address, self.config, also, plain)  # noqa: E731
+        strict_reply = bool(school_login.entry_for(entity_id, pro))
+        if strict_reply and not pro.entry_ready(page, allowed, school=entity_id):
+            return skipped("waiting for the account and password form")
         try:
             if not pro.ready(page, allowed, school=entity_id):
-                # A consent page, a chooser, a form already being typed in: what Pro saw.
+                # A consent page, a chooser, a form already being typed in: what Pro saw. Said to the user once the
+                # page has shown none for NO_FORM_NOTE_SEC (a page still being drawn is not one without a form).
+                since = getattr(result, "_sign_in_no_form_since", 0.0) or time.time()
+                result._sign_in_no_form_since = since
+                if time.time() - since >= NO_FORM_NOTE_SEC and not getattr(result, "_sign_in_tried", False):
+                    result._sign_in_note = SIGN_IN_NO_FORM
                 describe = getattr(pro, "describe", None)
                 return skipped("no form to fill: " + (describe(page, allowed, school=entity_id) if describe else "?"))
+            result._sign_in_no_form_since = 0.0
+            if getattr(result, "_sign_in_note", "") == SIGN_IN_NO_FORM:
+                result._sign_in_note = ""  # the form has come since
         except Exception as exc:
             if not _is_browser_error(exc):
                 raise
@@ -462,21 +558,37 @@ class LoginMixin:
         error, digest = school_login.page_certificate(page)
         if not school_login.certificate_allows(urlparse(url).hostname or "", error, digest, pins):
             result._sign_in_tried = True
-            if digest and pins:
-                result._sign_in_note = SIGN_IN_CERTIFICATE
+            result._sign_in_note = SIGN_IN_CERTIFICATE if digest and pins else SIGN_IN_UNTRUSTED
             return skipped(f"certificate not taken: {error or 'unread'}")
         result._sign_in_tried = True
+        if continuation is not None:
+            continuation.consume()
         if not school_login.take_turn(entity_id):
             self._event(result, "school_sign_in", f"not filled: {school_login.PER_HOUR} in the last hour")
+            result._sign_in_note = SIGN_IN_HOURLY
             return False
         secrets = (str(account["password"]), str(account["username"]))
         attempt = school_login.Attempt(
             username=str(account["username"]), password=str(account["password"]), allowed=allowed,
             event=lambda state, detail="": self._event(result, state, school_login.hide(str(detail), secrets)),
-            hidden=secrets, school=entity_id)
+            hidden=secrets, school=entity_id, strict_reply=strict_reply,
+            ask_code=_school_code_ask(self.config, getattr(self, "_captcha_budget", None),
+                                          lambda detail: self._event(result, "school_sign_in_step", detail)),
+            # A reCAPTCHA, hCaptcha or Turnstile box on the school's page: the publishers' handlers (user, 2026-11-28).
+            pass_check=school_login.check_passer(self.config, getattr(self, "_captcha_budget", None),
+                                                 lambda detail: self._event(result, "school_challenge", detail),
+                                                 lambda: self._check_user_decision(result, page)),
+            # A sign-in chooser's way, picked in the progress window once and pressed again after (user, 2026-11-29).
+            way=str(account.get("way") or ""),
+            choose_way=self._choose_way(page, result, str(self.config.get("school_name") or "")),
+            remember_way=lambda way: school_login.set_way(entity_id, way))
         try:
             outcome = str(pro.sign_in(page, attempt) or "failed")
         except Exception as exc:
+            from ..entitlements import UserMarkedNoEntitlement
+            from ..browser import watchdog as browser_watchdog
+            if isinstance(exc, (UserMarkedNoEntitlement, browser_watchdog.BrowserUnresponsive)):
+                raise  # the user's decision during a box's check (pass_check), or the browser gone: not the sign-in's
             if not _is_browser_error(exc):
                 logger.warning("PaperSearch Pro's school sign-in failed: %s", type(exc).__name__)
             outcome = "failed"
@@ -484,13 +596,51 @@ class LoginMixin:
         if outcome == "rejected":
             school_login.turn_off(entity_id, "rejected")
             result._sign_in_note = SIGN_IN_REFUSED
+        elif outcome == "failed":
+            result._sign_in_note = SIGN_IN_NO_REPLY
+        elif outcome == "no_form":
+            result._sign_in_note = SIGN_IN_NO_FORM
+        elif outcome == "unsafe_form":
+            result._sign_in_note = SIGN_IN_UNCLEAR
         elif outcome == "submitted":
             # A step only the user can take may follow (a WeChat scan, a code: a new account, or one
             # not used for long; user, 2026-11-19): the wait goes on, its reminder saying so.
             result._sign_in_note = SIGN_IN_SECOND_STEP
         elif outcome == "needs_user":
-            result._sign_in_note = SIGN_IN_ASKS.get(str(attempt.asks or ""), SIGN_IN_FOR_THE_USER)
+            result._sign_in_note = (school_login.entry_notice(attempt.blocked_entry) if attempt.blocked_entry
+                                    else SIGN_IN_ASKS.get(str(attempt.asks or ""), SIGN_IN_FOR_THE_USER))
+            if attempt.blocked_entry:
+                result._school_page_blocked = attempt.asks
+                if continuation is not None:
+                    continuation.observe(page, allowed, tried=True, blocked=attempt.blocked_entry)
         return outcome == "submitted"
+
+    def _choose_way(self, page: Any, result: DownloadResult, school: str):
+        """Pro's ``attempt.choose_way``: the ways a sign-in chooser offers, picked from in the progress window, which
+        opens on them (user, 2026-11-29); within the school login's own time. The pick's index, -1 once the chooser
+        is gone (the user pressed a way in the browser), None when none was picked in time. 跳过本篇 and 终止 on the
+        card end the paper or the batch as anywhere else (_check_user_decision)."""
+        def choose(names: list[str], still: Any) -> int | None:
+            from .. import entitlements
+
+            key = f"choose-way:{id(self)}:{result.doi}"
+            since, deadline = time.time(), self._school_login_deadline(result)
+            progress_reporter.set_attention(key, f"选择 {school} 的登录方式" if school else "选择登录方式",
+                                            current=result.doi, phase="机构登录", deadline=deadline,
+                                            ways=names, school=school)
+            try:
+                while time.time() < deadline:
+                    picked = entitlements.take_way(result.doi, since)
+                    if picked is not None:
+                        return picked
+                    self._check_user_decision(result, page)
+                    if not still():
+                        return -1
+                    time.sleep(POLL_MS / 1000)
+                return None
+            finally:
+                progress_reporter.clear_attention(key)
+        return choose
 
     def _school_sign_in_survey(self, page: Any, result: DownloadResult) -> bool:
         """A maintainer's survey of a school's sign-in page without its account (school_login.SURVEY_ENV):
@@ -505,12 +655,13 @@ class LoginMixin:
         if self._login_wait_page(page) != "school_login":
             return False
         result._sign_in_surveyed = result._survey_finished = True
-        also = school_login.pro_login_hosts(pro, str(self.config.get("idp_entity_id") or "").strip())
-        if not school_login.may_fill(url, self.config, also):
+        also = school_login.pro_login_hosts(pro, str(self.config.get("idp_entity_id") or "").strip()) + tuple(sorted(getattr(self, "_shared_from_school", ()) or ()))
+        plain = school_login.pro_plain_hosts(pro, str(self.config.get("idp_entity_id") or "").strip())
+        if not school_login.may_fill(url, self.config, also, plain):
             self._event(result, "school_sign_in_survey", f"not the school's page: {urlparse(url).scheme}://{urlparse(url).hostname or ''}")
             return False
         try:
-            said = str(pro.survey(page, lambda address: school_login.may_fill(address, self.config, also),
+            said = str(pro.survey(page, lambda address: school_login.may_fill(address, self.config, also, plain),
                                   press=os.environ.get(school_login.SURVEY_ENV) == "press",
                                   school=str(self.config.get("idp_entity_id") or "").strip()))
         except Exception as exc:
@@ -682,7 +833,8 @@ class LoginMixin:
                 step_since = (step_since or time.time()) if user_step else 0.0
                 message = ""
                 if user_step and (time.time() - step_since >= self.LOGIN_PROMPT_GRACE_SEC
-                                  or getattr(result, "_login_attention", "")):
+                                  or getattr(result, "_login_attention", "")
+                                  or getattr(result, "_school_page_blocked", "")):
                     kind = self._login_wait_page(page)
                     message = ("请在浏览器窗口选择学校并完成机构登录" if kind in {"school_choice", "institution_chooser"}
                                else getattr(result, "_sign_in_note", "") or "请在浏览器窗口完成机构登录")
@@ -703,8 +855,11 @@ class LoginMixin:
                         self._event(result, "login_round_trip_returned", here.geturl()[:160])
                 if getattr(result, "_route_round_trip", False):
                     # Back from the school's side by the login's route, unseen by this wait (_note_route_hop): the
-                    # next try of the PDF is the one after the login, as when the wait saw it come back.
-                    result._route_round_trip, returned = False, True
+                    # next try of the PDF is the one after the login, as when the wait saw it come back, and a page
+                    # other than the article has the article opened again below. ACS (10.1021/jacs.6c10351, Windows
+                    # 2026-11-26): the school's sign-in kept from the paper before, the login came back to its home
+                    # page, taken for one to choose the school on until the page wait ran out (login_not_reached).
+                    result._route_round_trip, returned, visited_idp = False, True, True
                 if (on_publisher and self._is_success_article_url(here.geturl())
                         and not self._is_auth_page(here.geturl()) and not self._challenge_shell(page)
                         and (returned or time.time() - last_probe >= self.WAIT_PROBE_EVERY_SEC)

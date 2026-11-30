@@ -195,6 +195,30 @@ class ReadPageTests(unittest.TestCase):
                                   ADAPTER, sample=True)
         self.assertEqual(why, "")
 
+    def test_a_page_withholding_its_full_text_says_so_at_once(self):
+        # Optica's "Not Accessible" box (2026-11-26): the read waited 15 s for a body not coming.
+        class Withheld(FakePage):
+            def evaluate(self, script, **options):
+                if script == "withheld":
+                    self.scripts.append(script)
+                    return " Not Accessible\n Your library or personal account may give you access "
+                return super().evaluate(script, **options)
+
+        adapter = SimpleNamespace(fulltext_shown_js="shown", fulltext_images_js="images", fulltext_withheld_js="withheld")
+        page = Withheld(shown=False)
+        with mock.patch.object(fulltext_page, "SHOWN_WAIT_MS", 50):
+            read, why = read_page(page, page.doi, adapter)
+        self.assertIsNone(read)
+        self.assertEqual(why, "fulltext_not_shown: Not Accessible Your library or personal account may give you access")
+        self.assertNotIn("shown", page.scripts)
+        # A maintainer's sample is read whatever the site says.
+        with mock.patch.object(fulltext_page, "_SAMPLE_SHOWN_JS", "shown"), \
+             mock.patch.object(fulltext_page, "SHOWN_WAIT_MS", 0):
+            sample = Withheld(shown=True)
+            read, _ = read_page(sample, page.doi, adapter, sample=True)
+        self.assertIsNotNone(read)
+        self.assertNotIn("withheld", sample.scripts)
+
     def test_a_maintainers_sample_is_kept_even_when_the_general_rule_sees_no_full_text(self):
         with mock.patch.object(fulltext_page, "_SAMPLE_SHOWN_JS", "shown"), \
              mock.patch.object(fulltext_page, "_SAMPLE_IMAGES_JS", "images"), \

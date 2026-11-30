@@ -37,6 +37,27 @@ class HourlyLimitTests(unittest.TestCase):
         rate_limit.record("Elsevier", now=8300)  # hours over are dropped (Wiley's ended at 4800)
         self.assertEqual(rate_limit._read_json(rate_limit.ledger_path()), {"Elsevier": {"start": 8300, "count": 1}})
 
+    def test_windows_opening_articles_at_once_stay_within_the_limit_together(self):
+        """并行下载 (user, 2026-11-29): a publisher's windows together, never more than its limit, no count lost."""
+        import threading
+
+        opened, barrier = [], threading.Barrier(12)
+
+        def window():
+            barrier.wait()
+            if rate_limit.take("Elsevier", 5, now=1000) == 0:
+                opened.append(1)
+
+        threads = [threading.Thread(target=window) for _ in range(12)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(len(opened), 5)
+        self.assertEqual(rate_limit._read_json(rate_limit.ledger_path()), {"Elsevier": {"start": 1000, "count": 5}})
+        self.assertEqual(rate_limit.take("Elsevier", 5, now=1100), 1000 + 3600 - 1100 + 1)  # waits, nothing counted
+        self.assertEqual(rate_limit.take("Elsevier", 0, now=1100), 0)  # 0 = no limit
+
     def test_a_ledger_of_the_times_opened_goes_on_as_an_hour_from_the_oldest(self):
         """Before 0.6.3 the ledger kept each article's time; an update in the middle of an
         hour goes on counting it."""

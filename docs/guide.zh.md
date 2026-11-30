@@ -1,6 +1,6 @@
 # PaperSearch 使用说明
 
-安装、API key 和机构下载的配置见 [README](../README.md)。下面的命令也可以在终端或脚本里直接运行，输出默认是 JSON。
+安装、API key 和机构下载的配置见 [README](../README.zh.md)。下面的命令也可以在终端或脚本里直接运行，输出默认是 JSON。
 
 ## 命令示例
 

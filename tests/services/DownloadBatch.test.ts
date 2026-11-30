@@ -842,14 +842,18 @@ describe("serial download batch", () => {
       () => {},
       tiers,
     );
-    expect(updates.slice(0, 6).map((u) => [u.done, u.total, u.succeeded, u.failed, u.finished, u.phase, u.channel, u.lanes])).toEqual([
-      [1, 6, 1, 0, false, "开放下载：已查 1/6 篇，找到 1 篇", "开放下载", undefined],
-      [1, 6, 1, 0, false, "开放下载：已查 2/6 篇，找到 1 篇", "开放下载", "开放下载 1 篇 · 机构下载 0 篇"],
-      [2, 6, 2, 0, false, "开放下载：已查 3/6 篇，找到 2 篇", "开放下载", "开放下载 2 篇 · 机构下载 0 篇"],
-      [3, 6, 3, 0, false, "开放下载：已查 4/6 篇，找到 3 篇", "开放下载", "开放下载 3 篇 · 机构下载 0 篇"],
-      [3, 6, 3, 0, false, "开放下载：已查 5/6 篇，找到 3 篇", "开放下载", "开放下载 3 篇 · 机构下载 0 篇"],
-      [4, 6, 4, 0, false, "开放下载：已查 6/6 篇，找到 4 篇", "开放下载", "开放下载 4 篇 · 机构下载 0 篇"],
-    ]);
+    // The open-access stretch: one line for each paper checked (three at once since 2026-11-29, so in the order they
+    // end), its count going up one at a time and never back; the lanes line from the first paper missed on.
+    const open = updates.slice(0, 6);
+    expect(open.map((u) => /^开放下载：已查 (\d)\/6 篇，找到 (\d) 篇$/.exec(u.phase ?? "")?.[1])).toEqual(["1", "2", "3", "4", "5", "6"]);
+    for (const [at, u] of open.entries()) {
+      const found = Number(/找到 (\d) 篇/.exec(u.phase!)![1]);
+      expect([u.done, u.total, u.succeeded, u.failed, u.finished, u.channel]).toEqual([found, 6, found, 0, false, "开放下载"]);
+      if (at) expect(u.done).toBeGreaterThanOrEqual(open[at - 1].done);
+      if (u.lanes !== undefined) expect(u.lanes).toBe(`开放下载 ${found} 篇 · 机构下载 0 篇`);
+    }
+    expect(open[5].phase).toBe("开放下载：已查 6/6 篇，找到 4 篇");
+    expect(open.some((u) => u.lanes !== undefined)).toBe(true);
     // Between the school's papers the lanes line goes on; the one held for its try at the end is told of; the last one
     // ends the count.
     expect(updates.slice(6)).toEqual([
@@ -859,8 +863,12 @@ describe("serial download batch", () => {
       expect.objectContaining({ total: 6, done: 6, succeeded: 5, failed: 1, finished: true }),
       expect.objectContaining({ total: 6, done: 6, succeeded: 5, failed: 1, finished: true, results: expect.any(Object) }),
     ]);
-    expect(entitled.map((c) => [c.batch?.index, c.batch?.total, c.batch?.done, c.batch?.succeeded])).toEqual([
-      [2, 6, 1, 1],
+    // The first school paper while open access goes on (its place after the papers found by then), then the failed one
+    // and its try at the end.
+    const [first, ...rest] = entitled.map((c) => [c.batch?.index, c.batch?.total, c.batch?.done, c.batch?.succeeded]);
+    expect(first[0]).toBe((first[2] as number) + 1);
+    expect(first[2]).toBe(first[3]);
+    expect(rest).toEqual([
       [6, 6, 5, 5],
       [6, 6, 5, 5],  // 原因不明 once more at the end
     ]);

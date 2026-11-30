@@ -62,6 +62,39 @@ describe("run ledger", () => {
     expect(pruneOldRuns(join(root, "missing"), now)).toEqual([]);
   });
 
+  it("gives a diagnostic in the run's shared folder only its own pictures, not those of the papers before it", () => {
+    // Windows 2026-11-26: in a batch's diagnostics folder each failure listed every earlier paper's pictures too.
+    const root = mkdtempSync(join(tmpdir(), "ledger-shared-"));
+    const shared = join(root, "PLOS", "_run", "diagnostics");
+    mkdirSync(shared, { recursive: true });
+    const placed = (paper: string, stamp: string, state: string) => {
+      const file = join(shared, `${paper}_${stamp}_${state}.json`);
+      writeFileSync(file, JSON.stringify({ state }));
+      for (const picture of ["screenshot.png", "snapshot-1-article-access-checked.jpg"]) writeFileSync(join(shared, `${paper}_${stamp}_${picture}`), "p");
+      return file;
+    };
+    // A title with digits of its own, and a paper placed twice (its PDF, then its supplements).
+    const first = placed("Optica_2025-10_Lens 20261126 design", "20261126-043017", "browser_operation_timeout");
+    placed("Optica_2025-10_Lens 20261126 design", "20261126-043502", "failed");
+    const second = placed("Opt Express_2025-11_Absorber", "20261126-043616", "browser_operation_timeout");
+    writeFileSync(join(shared, "Opt Express_2025-11_Absorber_20261126-043616_page.html"), "<html>");
+
+    const ledger = RunLedger.open({ kind: "download_batch", mode: "entitled_only", total: 2 }, { PAPER_SEARCH_RUNLOG_DIR: root })!;
+    for (const [index, diagnostic] of [[1, first], [2, second]] as const) {
+      const paper = { index, paperId: `10.1/${index}`, doi: `10.1/${index}` };
+      ledger.stage(paper, { stage: "entitled_access", status: "error", message: "stuck", code: "browser_operation_timeout",
+        startedAt: new Date().toISOString(), durationMs: 10, trace: { driver: "publisher", diagnostic } });
+      ledger.item(paper, { status: "error", attempts: [] });
+    }
+    ledger.close({});
+    const items = readFileSync(join(ledger.dir, "items.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    const shots = (i: number) => items[i].stages[0].backend.diagnostic.screenshots.map((p: string) => p.slice(shared.length + 1)).sort();
+    expect(shots(0)).toEqual(["Optica_2025-10_Lens 20261126 design_20261126-043017_screenshot.png",
+      "Optica_2025-10_Lens 20261126 design_20261126-043017_snapshot-1-article-access-checked.jpg"]);
+    expect(shots(1)).toEqual(["Opt Express_2025-11_Absorber_20261126-043616_screenshot.png",
+      "Opt Express_2025-11_Absorber_20261126-043616_snapshot-1-article-access-checked.jpg"]);
+  });
+
   it("records stages, the backend's collapsed events and screenshots, and the final counts", () => {
     const root = mkdtempSync(join(tmpdir(), "ledger-"));
     const diagDir = join(root, "out", ".browser_runs", "diagnostics", "10.1_x");

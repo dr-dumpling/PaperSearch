@@ -5,7 +5,9 @@ keeps what it needs, in two steps that never load the article page again:
 
 1. ``read_page``, on the article page before the PDF is captured: once the page has
    stopped changing, and only when it names this DOI and shows the full text (the
-   adapter's ``fulltext_shown_js``, waited for up to 15 s: a body may come after), the page's HTML and the figure images it lists
+   adapter's ``fulltext_shown_js``, waited for up to 15 s: a body may come after; not waited for
+   when the adapter's ``fulltext_withheld_js`` finds the site saying this reader gets the abstract
+   alone), the page's HTML and the figure images it lists
    (the adapter's ``fulltext_images_js``). An adapter's ``fulltext_prepare_js`` runs
    first, in the page's own world (ScienceDirect keeps each formula's MathML), given the
    text of the document its ``fulltext_prepare_source`` names (PLOS's article XML, which the
@@ -229,6 +231,13 @@ def read_page(page: Any, doi: str, adapter: Any, *, sample: bool = False) -> tup
         pdf_only = str(page.evaluate(_PDF_ONLY_JS) or "")
         if pdf_only:
             return None, f"fulltext_not_shown: {PDF_ONLY}: {pdf_only}"
+        # The site's own words that this reader gets the abstract alone (Optica's "Not Accessible"
+        # box): no body is coming, not a page to wait SHOWN_WAIT_MS on. The school's login may
+        # still open it (the read after the login is the caller's).
+        withheld_js = getattr(adapter, "fulltext_withheld_js", None)
+        withheld = " ".join(str(page.evaluate(withheld_js) or "").split()) if withheld_js and own else ""
+        if withheld:
+            return None, f"fulltext_not_shown: {withheld[:160]}"
     # A site may show the abstract first and fetch the body after it (ScienceDirect: the
     # page stood still with "body":{} in its state, 2026-11-14): wait for the full text.
     from .batch_common import pump_until

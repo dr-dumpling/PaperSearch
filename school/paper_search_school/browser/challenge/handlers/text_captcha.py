@@ -3,6 +3,8 @@
 Geometry and form structure, not publisher domains, identify the code. Visible
 password/email fields and article metadata exclude login/article pages. No
 hidden fields, cookies, DOM text answers or full-page images leave the browser.
+Without Pro the 0.8.0 displayed-image, single-reading behavior is preserved.
+Pro can provide its own reader through the optional versioned interface.
 """
 from __future__ import annotations
 
@@ -10,6 +12,8 @@ from typing import Any
 
 from ...driver import Error
 from ..services import solver
+from .. import pro
+from ..continuation import Expired
 from ..local import submission
 
 _FIND = r'''() => {
@@ -67,18 +71,42 @@ def solve(page: Any, config: dict, *, limits: Any, observation: Any) -> bool:
             if not controls:
                 note('image_code: no unambiguous standalone code form')
                 return False
-            picture = page.locator(controls['picture'])
-            image = picture.screenshot(scale='css', timeout=min(2000, int(limits.remaining()*1000)))
-            if not limits.budget.take():
-                note('service budget exhausted')
-                return False
-            answer = solver.solve_image(image, config, timeout=min(limits.remaining(), float(config.get('captcha_timeout', 90))),
-                                        checkpoint=limits.remaining)
+            spent = []
+
+            def ask(image, **options):
+                # The host owns transport and the shared request budget, not reading rules.
+                if not limits.budget.take():
+                    spent.append(True)
+                    return None
+                return solver.solve_image(image, config, timeout=min(limits.remaining(), float(config.get('captcha_timeout', 90))),
+                                          checkpoint=limits.remaining, **options)
+
+            extension = pro.verification()
+            image = None
+            if extension is not None:
+                try:
+                    answer = extension.read_code(page, controls['picture'], controls['field'], ask)
+                    if not isinstance(answer, str):
+                        raise TypeError('invalid Pro reader result')
+                except Expired:
+                    raise
+                except Exception as exc:
+                    limits.remaining()
+                    pro.log.warning('PaperSearch Pro code reader failed (%s); using public reader', type(exc).__name__)
+                    extension = None
+            if extension is None:
+                # Published 0.8.0 behavior, including screenshot scale and strict text acceptance.
+                picture = page.locator(controls['picture'])
+                image = picture.screenshot(scale='css', timeout=min(2000, int(limits.remaining()*1000)))
+                answer = ask(image)
+                if answer and (len(answer) > 64 or not answer.isalnum()):
+                    answer = None
             limits.remaining()
-            if not answer or len(answer)>64 or not answer.isalnum():
-                note('image_code: service failed or invalid text')
+            if not answer:
+                note('service budget exhausted' if spent else 'image_code: service failed or invalid text')
                 return False
-            if controls != find(page) or image != picture.screenshot(scale='css', timeout=min(2000, int(limits.remaining()*1000))):
+            if (controls != find(page) or (image is not None and image != picture.screenshot(
+                    scale='css', timeout=min(2000, int(limits.remaining()*1000))))):
                 note('image_code: code changed; discard answer')
                 continue
             page.locator(controls['field']).fill(answer, timeout=min(2000, int(limits.remaining()*1000)))

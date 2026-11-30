@@ -16,12 +16,25 @@ thread: :func:`interrupt` ends the item at once (the running call is cancelled
 and every later call raises the given exception until :func:`clear_interrupt`),
 and :func:`run_soon` runs work, such as handling a problem report, on the
 browser thread before its next call.
+
+Each browser thread has its own: a batch downloading several papers at once runs
+one browser thread per window (并行下载, user 2026-11-29), and a skip, a slow call
+or work queued for one paper stays with its window. A thread a browser thread
+starts for its paper (the window's requests) says whose it is (:func:`adopt`).
+``fired`` is the process's: a call that never returns ends the backend. In a window
+of a batch whose papers run at once (:func:`in_window`) it is that window's: its
+paper ends as ``browser_unresponsive`` and the other windows' papers go on; the
+client takes the batch's next papers to a new backend once they are done. Ending
+them all, or stopping the watch after the first, left another window's stuck call
+waiting for the 20-minute item timeout (Windows, 2026-11-30).
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 import threading
+import types
 import time
 import traceback
 from contextlib import contextmanager
@@ -45,24 +58,99 @@ _abandoned: set[int] = set()
 _local = threading.local()
 _installed = False
 # A browser call longer than this is reported to ``on_slow_call(name, seconds,
-# ended, caller)``, set by the downloader for the article it runs: a Playwright
-# default timeout of 30 s otherwise passes without a trace (Sage, 2026-11-02).
+# ended, caller)``, set by the downloader for the article it runs (its thread's,
+# _ThreadState): a Playwright default timeout of 30 s otherwise passes without a
+# trace (Sage, 2026-11-02).
 SLOW_CALL_SEC = 10
-on_slow_call: Any = None
-# The browser calls since the article's previous step (``take_period``): a long
-# silence then says whether it was spent in the browser, and on what.
-_period: dict[str, Any] = {"calls": 0, "seconds": 0.0, "slowest": "", "slowest_sec": 0.0}
+fired: dict[str, Any] | None = None
+
+
+class _ThreadState:
+    """One browser thread's: its paper's skip or stop (``interrupted``), the callback for its slow calls
+    (``on_slow_call``), its calls since the paper's previous step (``period``, :func:`take_period`), the work queued
+    for it (:func:`run_soon`)."""
+
+    def __init__(self) -> None:
+        self.interrupted: BaseException | None = None
+        self.on_slow_call: Any = None
+        self.period: dict[str, Any] = _new_period()
+        self.soon: list[Any] = []
+        self.running_soon = False
+        #: A window's paper in a batch whose papers run at once (:func:`in_window`), and what ended its calls.
+        self.window = False
+        self.fired: dict[str, Any] | None = None
+
+
+def _new_period() -> dict[str, Any]:
+    return {"calls": 0, "seconds": 0.0, "slowest": "", "slowest_sec": 0.0}
+
+
+_states: dict[int, _ThreadState] = {}
+# A window's calls already cancelled (check): each once.
+_window_cancelled: set[int] = set()
+
+
+def _thread() -> int:
+    """The browser thread the caller works for: its own, or the one that adopted it."""
+    return getattr(_local, "owner", None) or threading.get_ident()
+
+
+def _state(thread: int | None = None) -> _ThreadState:
+    key = _thread() if thread is None else thread
+    found = _states.get(key)
+    if found is None:
+        found = _states.setdefault(key, _ThreadState())
+    return found
+
+
+def adopt(thread: int) -> None:
+    """This thread works for the browser thread ``thread`` (a paper's watch of the window's requests): its
+    :func:`interrupt`, :func:`run_soon` and ``interrupted`` are that thread's."""
+    _local.owner = thread
 
 
 def take_period() -> dict[str, Any]:
     """The browser calls since the last time asked (count, seconds, the slowest), and start again."""
-    global _period
-    taken, _period = _period, {"calls": 0, "seconds": 0.0, "slowest": "", "slowest_sec": 0.0}
+    state = _state()
+    taken, state.period = state.period, _new_period()
     return taken
-fired: dict[str, Any] | None = None
-interrupted: BaseException | None = None
-_soon: list[Any] = []
-_running_soon = False
+
+
+def _thread_attribute(name: str, default: Any) -> property:
+    """A module attribute that is the calling thread's ``name`` (its _ThreadState); deleting it puts back ``default()``."""
+    def get(self: Any) -> Any:
+        return getattr(_state(), name)
+
+    def put(self: Any, value: Any) -> None:
+        setattr(_state(), name, value)
+
+    def reset(self: Any) -> None:
+        setattr(_state(), name, default())
+
+    return property(get, put, reset)
+
+
+class _Module(types.ModuleType):
+    """``interrupted``, ``on_slow_call`` and the queued work and call counts (``_soon``, ``_running_soon``, ``_period``),
+    read and set as module attributes, are the calling thread's."""
+
+    interrupted = _thread_attribute("interrupted", lambda: None)
+    on_slow_call = _thread_attribute("on_slow_call", lambda: None)
+    _soon = _thread_attribute("soon", list)
+    _running_soon = _thread_attribute("running_soon", lambda: False)
+    _period = _thread_attribute("period", _new_period)
+
+    @property
+    def fired(self) -> dict[str, Any] | None:
+        """What ended the browser calls: the process's, else the calling thread's window's (:func:`in_window`)."""
+        return _fired_of()
+
+    @fired.setter
+    def fired(self, value: dict[str, Any] | None) -> None:
+        globals()["fired"] = value
+
+
+sys.modules[__name__].__class__ = _Module
 
 
 class BrowserUnresponsive(Exception):
@@ -178,14 +266,33 @@ def pause_operation():
         _local.budgets = stack
 
 
+def in_window(on: bool) -> bool:
+    """The calling thread begins a window's paper of a batch whose papers run at once (``on``), or another paper
+    (server.py). Returns whether a call of the last paper in this window ran past its time: that page is not the next
+    paper's (its call may still be waiting)."""
+    state = _state(threading.get_ident())
+    ended = state.fired is not None
+    state.window, state.fired = bool(on), None
+    return ended
+
+
+def _fired_of(state: _ThreadState | None = None) -> dict[str, Any] | None:
+    """What ended the calling thread's browser calls: the process's, else its window's."""
+    if fired is not None:
+        return fired
+    return (_state() if state is None else state).fired
+
+
 def failure_code() -> str:
-    return "browser_operation_timeout" if fired and fired.get("operation") else "browser_unresponsive"
+    ended = _fired_of()
+    return "browser_operation_timeout" if ended and ended.get("operation") else "browser_unresponsive"
 
 
-def _timeout_error() -> BrowserUnresponsive:
-    if fired and fired.get("operation"):
-        return BrowserOperationTimeout(f"{fired['operation']} exceeded its page budget during {fired['call']}")
-    return BrowserUnresponsive(f"browser unresponsive since {fired['call']}")
+def _timeout_error(ended: dict[str, Any] | None = None) -> BrowserUnresponsive:
+    ended = ended or _fired_of()
+    if ended and ended.get("operation"):
+        return BrowserOperationTimeout(f"{ended['operation']} exceeded its page budget during {ended['call']}")
+    return BrowserUnresponsive(f"browser unresponsive since {ended['call']}")
 
 
 def install(limit_sec: float = LIMIT_SEC) -> None:
@@ -198,15 +305,17 @@ def install(limit_sec: float = LIMIT_SEC) -> None:
     def timing(original: Any) -> Any:
         def timed_sync(self: Any, coro: Any) -> Any:
             name = getattr(coro, "__qualname__", "") or type(coro).__name__
-            if fired is not None:
+            state = _state(threading.get_ident())
+            ended_by = _fired_of(state)
+            if ended_by is not None:
                 coro.close()
-                raise _timeout_error()
-            if interrupted is not None:
+                raise _timeout_error(ended_by)
+            if state.interrupted is not None:
                 coro.close()
-                raise interrupted
-            if _soon and not _running_soon:
+                raise state.interrupted
+            if state.soon and not state.running_soon:
                 try:
-                    _run_soon_calls()
+                    _run_soon_calls(state)
                 except BaseException:
                     coro.close()
                     raise
@@ -222,7 +331,7 @@ def install(limit_sec: float = LIMIT_SEC) -> None:
                     raise BrowserBudgetExhausted(f"{label} exhausted its page budget before {name}")
                 _call_deadlines[key] = (deadline, label)
             _inflight[key] = (started, name, traceback.format_stack(limit=8)[:-1],
-                              getattr(self, "_loop", None), coro, _greenlet())
+                              getattr(self, "_loop", None), coro, _greenlet(), threading.get_ident())
             ended = "returned"
             try:
                 return original(self, coro)
@@ -230,10 +339,10 @@ def install(limit_sec: float = LIMIT_SEC) -> None:
                 ended = "cancelled"
                 if key in _abandoned:
                     raise CallAbandoned(name) from None
-                if fired is not None:
-                    raise _timeout_error() from None
-                if interrupted is not None:
-                    raise interrupted from None
+                if _fired_of(state) is not None:
+                    raise _timeout_error(_fired_of(state)) from None
+                if state.interrupted is not None:
+                    raise state.interrupted from None
                 raise
             except BaseException as exc:
                 ended = type(exc).__name__
@@ -242,13 +351,15 @@ def install(limit_sec: float = LIMIT_SEC) -> None:
                 _inflight.pop(key, None)
                 _call_deadlines.pop(key, None)
                 _abandoned.discard(key)
+                _window_cancelled.discard(key)
                 elapsed = time.monotonic() - started
-                _period["calls"] += 1
-                _period["seconds"] += elapsed
-                if elapsed > _period["slowest_sec"]:
-                    _period["slowest"], _period["slowest_sec"] = name, elapsed
-                if elapsed > SLOW_CALL_SEC and on_slow_call is not None:
-                    _report_slow(name, elapsed, ended)
+                period = state.period
+                period["calls"] += 1
+                period["seconds"] += elapsed
+                if elapsed > period["slowest_sec"]:
+                    period["slowest"], period["slowest_sec"] = name, elapsed
+                if elapsed > SLOW_CALL_SEC and state.on_slow_call is not None:
+                    _report_slow(state.on_slow_call, name, elapsed, ended)
         return timed_sync
 
     for base in sync_bases():
@@ -257,7 +368,7 @@ def install(limit_sec: float = LIMIT_SEC) -> None:
     threading.Thread(target=_watch, args=(limit_sec,), name="browser-watchdog", daemon=True).start()
 
 
-def _report_slow(name: str, seconds: float, ended: str) -> None:
+def _report_slow(on_slow_call: Any, name: str, seconds: float, ended: str) -> None:
     """Tell ``on_slow_call`` about a long call, with the engine's line that made it."""
     frames = [f for f in traceback.extract_stack(limit=16)
               if "paper_search_school" in f.filename and not f.filename.endswith("watchdog.py")]
@@ -273,8 +384,43 @@ def _watch(limit_sec: float) -> None:
         time.sleep(0.25)
 
 
+def _what_ended(key: int, entry: tuple, deadlines: dict, now: float, limit_sec: float) -> dict[str, Any]:
+    started, name = entry[:2]
+    ended: dict[str, Any] = {"call": name, "seconds": int(now - started)}
+    deadline = deadlines.get(key)
+    if deadline and deadline[0] <= now and deadline[0] <= started + limit_sec:
+        ended["operation"] = deadline[1]
+    return ended
+
+
+def _window_of(entry: tuple) -> _ThreadState | None:
+    """The state of the window whose call ``entry`` is (in_window), or None."""
+    state = _states.get(entry[6]) if len(entry) > 6 else None
+    return state if state is not None and state.window else None
+
+
+def _end_window(state: _ThreadState, key: int, entry: tuple, deadlines: dict, now: float, limit_sec: float) -> None:
+    """A window's call past its time: that window's paper ends (its calls cancelled, its later calls raise), the
+    other windows go on."""
+    if state.fired is None:
+        state.fired = ended = _what_ended(key, entry, deadlines, now, limit_sec)
+        code = "browser_operation_timeout" if ended.get("operation") else "browser_unresponsive"
+        log.warning("%s (one window): %s waited %ss; operation=%s; caller:\n%s", code, ended["call"],
+                    ended["seconds"], ended.get("operation", ""), "".join(entry[2]))
+        from ..log import dump_stacks
+
+        dump_stacks(f"{code} (one window): {ended['call']} waited {ended['seconds']}s")
+    for other_key, other in list(_inflight.items()):
+        if len(other) > 6 and other[6] == entry[6] and other_key not in _window_cancelled:
+            _window_cancelled.add(other_key)
+            loop, coro = other[3], other[4]
+            if loop is not None and not loop.is_closed():
+                loop.call_soon_threadsafe(_cancel, coro)
+
+
 def check(limit_sec: float) -> bool:
-    """Cancel a call that has run past ``limit_sec``; True once fired."""
+    """Cancel a call that has run past ``limit_sec``; True once fired for the process. A window's call
+    (:func:`in_window`) ends that window's paper only, and the watch goes on."""
     global fired
     if fired is not None:
         return True
@@ -285,12 +431,18 @@ def check(limit_sec: float) -> bool:
                or (key in deadlines and now >= deadlines[key][0] + OPERATION_GRACE_SEC)]
     if not overdue:
         return False
-    key, entry = min(overdue, key=lambda pair: pair[1][0])
-    started, name, stack, loop, coro, _ = entry
-    fired = {"call": name, "seconds": int(now - started)}
-    deadline = deadlines.get(key)
-    if deadline and deadline[0] <= now and deadline[0] <= started + limit_sec:
-        fired["operation"] = deadline[1]
+    rest = []
+    for key, entry in sorted(overdue, key=lambda pair: pair[1][0]):
+        window = _window_of(entry)
+        if window is not None:
+            _end_window(window, key, entry, deadlines, now, limit_sec)
+        else:
+            rest.append((key, entry))
+    if not rest:
+        return False
+    key, entry = rest[0]
+    started, name, stack, loop, coro = entry[:5]
+    fired = _what_ended(key, entry, deadlines, now, limit_sec)
     log.warning("%s: %s waited %ss; operation=%s; caller:\n%s", failure_code(), name,
                 fired["seconds"], fired.get("operation", ""), "".join(stack))
     # Every thread's stack, for the cause of the hang (still unknown, 2026-11-01).
@@ -302,34 +454,35 @@ def check(limit_sec: float) -> bool:
     return True
 
 
-def interrupt(exc: BaseException) -> None:
-    """End the item at once: cancel the running browser call; it and every later
-    call raise ``exc`` until :func:`clear_interrupt`."""
-    global interrupted
-    interrupted = exc
-    for _, _, _, loop, coro, _ in list(_inflight.values()):
-        if loop is not None and not loop.is_closed():
+def interrupt(exc: BaseException, thread: int | None = None) -> None:
+    """End the item of the browser thread at once (the caller's, or ``thread``): cancel
+    its running browser call; it and every later call of that thread raise ``exc``
+    until :func:`clear_interrupt`. Another window's paper goes on."""
+    key = _thread() if thread is None else thread
+    _state(key).interrupted = exc
+    for entry in list(_inflight.values()):
+        loop, coro, owner = entry[3], entry[4], entry[6]
+        if owner == key and loop is not None and not loop.is_closed():
             loop.call_soon_threadsafe(_cancel, coro)
 
 
 def clear_interrupt() -> None:
-    global interrupted
-    interrupted = None
+    _state().interrupted = None
 
 
-def run_soon(work: Any) -> None:
-    """Run ``work()`` on the browser thread before its next browser call."""
-    _soon.append(work)
+def run_soon(work: Any, thread: int | None = None) -> None:
+    """Run ``work()`` on the browser thread (the caller's, or ``thread``) before its next browser call."""
+    _state(thread).soon.append(work)
 
 
-def _run_soon_calls() -> None:
-    global _running_soon
-    _running_soon = True
+def _run_soon_calls(state: _ThreadState | None = None) -> None:
+    state = _state() if state is None else state
+    state.running_soon = True
     try:
-        while _soon:
-            _soon.pop(0)()
+        while state.soon:
+            state.soon.pop(0)()
     finally:
-        _running_soon = False
+        state.running_soon = False
 
 
 def _cancel(coro: Any) -> None:

@@ -48,6 +48,41 @@ class ChromiumPDFCaptureTests(unittest.TestCase):
         self.assertFalse(captured["receiving"])
         session.send.assert_any_call("IO.close", {"handle": "utf8-stream"})
 
+    def test_the_stream_is_read_in_small_pieces_each_said_on_the_card(self):
+        # Optica (2026-11-26): 4 MB pieces came in 41 and 44 s at about 100 KB/s and the third went past the
+        # stall limit; small ones come back every few seconds, and each is said on the window's card.
+        from paper_search_school.browser import watchdog
+        from paper_search_school.engine import batch_capture
+
+        seen = []
+
+        class Arriving:
+            def __init__(self, kind, size=0, **kw):
+                seen.append(("start", kind, size))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                seen.append(("end",))
+
+            def add(self, count):
+                seen.append(("add", count))
+
+        chunks = iter([{"data": base64.b64encode(b"%PDF-1.7 ").decode(), "base64Encoded": True, "eof": False},
+                       {"data": base64.b64encode(b"x" * 10).decode(), "base64Encoded": True, "eof": True}])
+        session = Mock()
+        session.send.side_effect = lambda method, params=None: (
+            {"stream": "pieces"} if method == "Fetch.takeResponseBodyAsStream" else next(chunks) if method == "IO.read" else {})
+        downloader = PublisherBatchDownloader(config={}, profile=ELSEVIER_PROFILE)
+        result = DownloadResult(doi="10.0000/example", status="failed")
+        with patch.object(watchdog, "extend_operation"), patch.object(batch_capture.progress_reporter, "Transfer", Arriving):
+            body = downloader._read_paused_pdf(session, "request", result, {}, 19)
+        self.assertEqual(body, b"%PDF-1.7 " + b"x" * 10)
+        self.assertEqual(seen, [("start", "pdf", 19), ("add", 9), ("add", 10), ("end",)])
+        self.assertEqual({call.args[1]["size"] for call in session.send.call_args_list if call.args[0] == "IO.read"},
+                         {256 * 1024})
+
     def capture(self, status=200, content_type="application/pdf", body=None, body_error=False, title=None,
                 disposition=None, length="its own", another_copy=False):
         pdf_bytes = body if body is not None else article_pdf()
@@ -183,13 +218,14 @@ class ChromiumPDFCaptureTests(unittest.TestCase):
                                                 "responseHeaders": [], "body": ""}), calls)
         self.assertNotIn(("Fetch.continueRequest", {"requestId": "another-copy"}), calls)
 
-    def test_a_pdf_without_its_size_or_over_8_mb_is_read_in_pieces(self):
+    def test_a_pdf_without_its_size_or_over_2_mb_is_read_in_pieces(self):
         # IEEE (2026-11-18): getPDF.jsp sent a 31.8 MB PDF and a 37 MB one without a size, each
-        # read in one call (46 and 57 s of the step's 60); the step ran out.
+        # read in one call (46 and 57 s of the step's 60); the step ran out. Over 2 MB since 2026-11-26
+        # (8 before): an 8 MB one at 100 KB/s took the step's minute too.
         from paper_search_school.browser import watchdog
         from paper_search_school.engine import batch_capture
 
-        self.assertEqual(batch_capture.STREAM_PDF_BYTES, 8 * 1024 * 1024)
+        self.assertEqual(batch_capture.STREAM_PDF_BYTES, 2 * 1024 * 1024)
         real = watchdog.extend_operation
         watchdog.extend_operation = lambda seconds: None
         try:

@@ -35,7 +35,15 @@ from .batch_common import (
 # each paper written 待适配.
 _IP_BLOCKED = re.compile(r"\byour ip(?: address)?(?: [0-9a-f.:]+)? (?:has been|is) blocked\b"
                          r"|\bthe ip address (?:of )?[0-9a-f.:]+ has not been recogni[sz]ed to access\b"
-                         r"|访问请求可能对网站造成安全威胁")
+                         r"|访问请求可能对网站造成安全威胁"
+                         # A throttle, any site's words for it (Optica, 2026-11-26: "This IP address is subject to a
+                         # downloading timeout based on heavy usage. Please try again in a few minutes."): by the address,
+                         r"|\b(?:this|your) ip(?: address)?(?: [0-9a-f.:]+)? (?:has been |is |was )?(?:temporarily )?"
+                         r"(?:subject to|limited|throttled|rate[- ]limited|restricted|suspended|banned)\b"
+                         # or by the use, with the time to come back,
+                         r"|\b(?:heavy|excessive|unusually high|unusual)\s+(?:usage|use|downloading|downloads|requests|traffic"
+                         r"|activity)\b[^.!?]{0,100}[.!?]?\s*(?:please\s+)?(?:try again|come back|retry)\s+(?:later|in\b|after\b)"
+                         r"|(?:访问|请求|下载)(?:过于|太|过度)频繁", re.I)
 _GATEWAY_ERROR_MARKERS = (
     "upstream connect error or disconnect/reset before headers",
     "502 bad gateway", "503 service unavailable", "503 service temporarily unavailable",
@@ -175,12 +183,24 @@ class AccessMixin:
                 and "you are unable to access" in text)
 
     @staticmethod
-    def _ip_blocked_text(text: str) -> bool:
-        """The publisher's own page for a blocked address, under its usual title (Science,
-        2026-11-16: "Your IP 69.63.193.18 has been blocked."): no login can open it. Read
-        from the article page's text the access check reads anyway (``_access_snapshot``)."""
-        # Its start, and its end: Taylor & Francis writes it after the site's whole header.
-        return bool(_IP_BLOCKED.search(" ".join((text[:4000] + "\n" + text[-2000:]).lower().split())))
+    def _ip_blocked_words(text: str) -> str:
+        """The publisher's own words that it blocks or throttles this address, under its usual
+        title (Science, 2026-11-16: "Your IP 69.63.193.18 has been blocked."; Optica, 2026-11-26:
+        "This IP address is subject to a downloading timeout based on heavy usage. Please try
+        again in a few minutes."): no login opens it, and the site's other addresses answer the
+        same; "" for any other page. Read from the page's text: the article page's, which the
+        access check reads anyway (``_access_snapshot``), and the page a PDF attempt ended on."""
+        # Its start, and its end: Taylor & Francis writes it after the site's whole header, Optica before its footer.
+        window = " ".join((str(text or "")[:4000] + "\n" + str(text or "")[-2000:]).split())
+        found = _IP_BLOCKED.search(window)
+        if found:
+            return window[max(0, found.start() - 60):found.end() + 80]
+        # A bare 429 page ("Too Many Requests"), not an article that names the status.
+        return window[:200] if len(window) <= 1500 and "too many requests" in window.lower() else ""
+
+    @classmethod
+    def _ip_blocked_text(cls, text: str) -> bool:
+        return bool(cls._ip_blocked_words(text))
 
     def _raise_on_publisher_access_blocked(self, page: Any) -> None:
         if self._publisher_access_blocked(page):

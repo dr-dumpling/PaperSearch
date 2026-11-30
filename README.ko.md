@@ -7,7 +7,7 @@
 <p align="center"><b>가볍고 완전 자동인 AI 문헌 올인원 도구</b><br>
 한 문장이면 AI가 문헌 검색, 확인, 전문과 보충 자료 다운로드를 백그라운드에서 자동으로 끝냅니다.</p>
 
-<p align="center"><a href="README.md">简体中文</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.en.md">English</a> | <a href="README.ja.md">日本語</a> | 한국어 | <a href="README.fr.md">Français</a></p>
+<p align="center"><a href="README.md">English</a> | <a href="README.zh.md">简体中文</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | 한국어 | <a href="README.fr.md">Français</a></p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/papersearch"><img src="https://badgen.net/npm/v/papersearch?style=flat" alt="npm"></a>
@@ -210,9 +210,6 @@ paper-search school status --format text   # 설치됐는지 확인
 | 논문 검색, DOI 실재 확인 | `CROSSREF_MAILTO` | 발급 불필요([Crossref 설명](https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/)) |
 | 학교 구독 다운로드 중 이미지 인증 자동 해결 | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)([안내](https://docs.qq.com/aio/DTUhYbkVjektKeHdV), 중국어) |
 
-입력한 뒤 설정의 ‘테스트’로 남은 포인트를 확인할 수 있습니다. YesCaptcha에는 인증 문제 이미지와 질문만 전송하며(AWS WAF 격자, 문자 인증, reCAPTCHA·hCaptcha 이미지 문제), 답 입력과 클릭은 로컬 브라우저에서 수행합니다. 학교 로그인 페이지는 전송하지 않습니다.
-
-내장형 Turnstile은 로컬 인증이 완료되지 않으면 공개 사이트 출처와 위젯 매개변수만 보내 서비스로 이어서 처리합니다. 전체 페이지 Cloudflare 검사는 로컬에서 처리합니다.
 
 #### 구독 전문 다운로드 (선택)
 

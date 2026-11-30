@@ -26,6 +26,23 @@ class PublisherManualWaitTests(unittest.TestCase):
         result = DownloadResult(doi='10.1000/test', status='failed')
         self.assertFalse(self.downloader._wait_for_challenge(self.page, result))
         self.downloader._verification_attention.assert_called()
+        self.page.reload.assert_not_called()  # a publisher's page: not loaded again
+
+    def test_a_check_on_the_schools_own_page_is_loaded_once_more_before_the_user_is_asked(self):
+        # User, 2026-11-28: a Cloudflare check on the school's page the program's steps did not pass is tried once more.
+        self.page.url = 'https://login.hongmulan.example/cas/login'
+        self.downloader._is_idp_host = Mock(side_effect=lambda host: host == 'login.hongmulan.example')
+        self.downloader._verification_attention = Mock()
+        self.downloader._automatic_challenge_step = Mock(return_value=False)
+
+        def reload(**_kwargs):
+            self.downloader._title.return_value = '统一身份认证'
+            self.downloader._body_text.return_value = '用户名 密码 登录'
+        self.page.reload.side_effect = reload
+        result = DownloadResult(doi='10.1000/test', status='failed')
+        self.assertTrue(self.downloader._wait_for_challenge(self.page, result))
+        self.page.reload.assert_called_once()
+        self.assertIn('school page reloaded once for its check', [event.get('detail') for event in result.events])
 
     def test_challenge_at_article_url_is_not_fulltext_access(self):
         self.downloader._looks_logged_out = Mock(return_value=False)

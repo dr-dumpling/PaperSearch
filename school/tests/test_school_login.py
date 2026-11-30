@@ -58,6 +58,17 @@ class WherePagesMayGetTheAccount(unittest.TestCase):
         self.assertFalse(school_login.may_fill("https://other.hongmulan-campus.example/login", SCHOOL, also))
         self.assertEqual(school_login.pro_login_hosts(SimpleNamespace(), ENTITY), ())  # an older Pro
 
+    def test_a_login_page_on_plain_http_only_on_the_hosts_pro_has(self):
+        # User, 2026-11-28: a school's login page served on http only is filled in, on the hosts its survey filled.
+        pro = SimpleNamespace(plain_hosts=lambda entity: ("sso.hongmulan.example",) if entity == ENTITY else ())
+        plain = school_login.pro_plain_hosts(pro, ENTITY)
+        self.assertTrue(school_login.may_fill("http://sso.hongmulan.example/login", SCHOOL, (), plain))
+        self.assertTrue(school_login.may_fill("https://sso.hongmulan.example/login", SCHOOL, (), plain))
+        self.assertFalse(school_login.may_fill("http://cas.hongmulan.example/login", SCHOOL, (), plain))  # another host
+        self.assertFalse(school_login.may_fill("http://sso.hongmulan.example/login", SCHOOL))
+        self.assertFalse(school_login.may_fill("ftp://sso.hongmulan.example/login", SCHOOL, (), plain))
+        self.assertEqual(school_login.pro_plain_hosts(SimpleNamespace(), ENTITY), ())  # an older Pro
+
 
 class KeepingTheAccount(TempConfig):
     def test_saved_masked_kept_from_the_config_listing_and_reports(self):
@@ -115,9 +126,9 @@ class LoadingProsPart(unittest.TestCase):
              patch.object(school_login, "pro_features", return_value=True):
             pro = school_login.module()
             self.assertEqual(school_login.school_status(ENTITY, pro), "trial")
-            self.assertFalse(school_login.fills_for(ENTITY, pro))
-            with patch.dict(os.environ, {school_login.TRIAL_ENV: "1"}):
-                self.assertTrue(school_login.fills_for(ENTITY, pro))
+            # Every school is tried once Pro is there, tested or not (user, 2026-11-28): its status only says which.
+            self.assertTrue(school_login.fills_for(ENTITY, pro))
+            self.assertFalse(school_login.fills_for(ENTITY, None))
             # Surveyed (its form filled in and pressed, the school's "wrong password" read): for everyone.
             with patch.object(pro, "school_status", return_value="surveyed"):
                 self.assertEqual(school_login.school_status(ENTITY, pro), "surveyed")
@@ -151,12 +162,73 @@ class TheLoginWaitsTry(TempConfig):
                                  _idp_confirmation=Mock(return_value=""),
                                  _event=lambda result, state, detail="": self.events.append((state, detail)))
         self.d._school_sign_in_survey = lambda page, result: batch_login.LoginMixin._school_sign_in_survey(self.d, page, result)
+        self.d._choose_way = lambda page, result, school: batch_login.LoginMixin._choose_way(self.d, page, result, school)
         self.d._fill_school_places = lambda entity_id: batch_login.LoginMixin._fill_school_places(self.d, entity_id)
         self.page = SimpleNamespace(url="https://cas.hongmulan.example/cas/login?service=x")
         self.result = SimpleNamespace(doi="10.1000/x")
 
     def sign_in(self) -> bool:
         return batch_login.LoginMixin._school_sign_in(self.d, self.page, self.result)
+
+    def test_empty_entry_probe_does_not_prevent_a_later_password_switch(self):
+        self.d.config.pop('school_logins', None)
+        self.pro.inspect_entry = Mock(return_value=None)
+        self.assertFalse(self.sign_in())
+        self.pro.inspect_entry.return_value = {'entry': 'qr_only', 'app': '企业微信'}
+        self.assertFalse(self.sign_in())
+        self.assertTrue(self.pro.inspect_entry.call_args.kwargs['switch'])
+
+    def test_actual_entry_switch_is_not_repeated_on_the_same_page(self):
+        self.d.config.pop('school_logins', None)
+        switches = []
+        def inspect(page, allowed, **options):
+            switches.append(options['switch'])
+            if options['switch']:
+                options['on_switch']('icon:password-mode')
+            return {'entry': 'qr_only', 'app': '企业微信'}
+        self.pro.inspect_entry = Mock(side_effect=inspect)
+        self.assertFalse(self.sign_in())
+        self.assertFalse(self.sign_in())
+        self.assertEqual(switches, [True, False])
+
+    def test_manual_entry_is_observed_without_a_saved_account(self):
+        self.d.config.pop('school_logins', None)
+        self.pro.school_status.return_value = 'check'
+        self.pro.inspect_entry = Mock(return_value={'entry': 'qr_only', 'app': '企业微信'})
+        self.assertFalse(self.sign_in())
+        self.pro.sign_in.assert_not_called()
+        self.assertIn(('school_page_blocked', 'qr(企业微信)'), self.events)
+        self.assertTrue(self.result._school_page_blocked)
+        self.assertIn('企业微信', self.result._sign_in_note)
+
+    def test_tagged_entry_resumes_only_with_a_password_form_and_keeps_enabled_on_failed(self):
+        self.pro.school_status.return_value = 'check'
+        self.pro.school_entry = Mock(return_value={'entry': 'sms_only', 'app': ''})
+        self.pro.entry_ready = Mock(return_value=False)
+        self.pro.inspect_entry = Mock(return_value=None)
+        self.assertFalse(self.sign_in())
+        self.pro.sign_in.assert_not_called()
+        self.pro.entry_ready.return_value = True
+        self.pro.sign_in.return_value = 'failed'
+        self.assertFalse(self.sign_in())
+        self.assertTrue(self.pro.sign_in.call_args.args[1].strict_reply)
+        self.assertTrue(school_login.saved(config_mod.load_config(), ENTITY)['enabled'])
+
+    def test_scan_or_sms_entry_continues_when_user_reaches_password_form(self):
+        for entry in ('qr_only', 'sms_only', 'check_first'):
+            with self.subTest(entry=entry):
+                self.result = SimpleNamespace(doi='10.1000/entry')
+                self.pro.sign_in.reset_mock()
+                self.pro.school_status.return_value = 'check'
+                self.pro.school_entry = Mock(return_value={'entry': entry, 'app': ''})
+                self.pro.entry_ready = Mock(return_value=True)
+                self.pro.inspect_entry = Mock(return_value={'entry': 'qr_only', 'app': '微信'})
+                self.assertFalse(self.sign_in())
+                self.pro.sign_in.assert_not_called()
+                self.pro.inspect_entry.return_value = None
+                self.assertTrue(self.sign_in())
+                self.pro.sign_in.assert_called_once()
+                self.assertEqual(self.result._school_page_blocked, '')
 
     def test_filled_once_a_paper_and_never_the_account_in_an_event(self):
         def pro_says(page, attempt):
@@ -173,6 +245,21 @@ class TheLoginWaitsTry(TempConfig):
         self.assertFalse(any(PASSWORD in detail or "20261234" in detail for _, detail in self.events))
         self.assertFalse(self.sign_in())  # once a paper
         self.assertEqual(self.pro.sign_in.call_count, 1)
+
+    def test_optional_pro_continuation_keeps_enabled_and_rate_checks(self):
+        continuation = SimpleNamespace(observe=Mock(return_value=True), consume=Mock())
+        self.pro.entry_continuation = Mock(return_value=continuation)
+        self.pro.inspect_entry = Mock(return_value=None)
+        self.result._sign_in_tried = True
+        self.d.config['school_logins'][ENTITY]['enabled'] = False
+        self.assertFalse(self.sign_in())
+        self.pro.sign_in.assert_not_called()
+        continuation.consume.assert_not_called()
+        self.d.config['school_logins'][ENTITY]['enabled'] = True
+        with patch.object(school_login, 'take_turn', return_value=False):
+            self.assertFalse(self.sign_in())
+        self.pro.sign_in.assert_not_called()
+        continuation.consume.assert_called_once()
 
     def test_what_the_reminder_says_when_a_step_is_left_to_the_user(self):
         # A second step after the form (a WeChat scan, user 2026-11-19), or a page Pro would not fill.
@@ -240,8 +327,6 @@ class TheLoginWaitsTry(TempConfig):
         cases = {
             "another site": lambda: setattr(self.page, "url", "https://www.publisher.example/login"),
             "not a sign-in page": lambda: self.d._login_wait_page.configure_mock(return_value="institution_chooser"),
-            "not tested": lambda: self.pro.school_status.configure_mock(return_value=""),
-            "still being tested": lambda: self.pro.school_status.configure_mock(return_value="trial"),
             "no form, or someone typing": lambda: self.pro.ready.configure_mock(return_value=False),
             "turned off": lambda: school_login.save(ENTITY, "", "", enabled=False),
         }
@@ -252,6 +337,85 @@ class TheLoginWaitsTry(TempConfig):
                 self.d.config = config_mod.load_config()
                 self.assertFalse(self.sign_in())
                 self.pro.sign_in.assert_not_called()
+
+    def test_a_shared_login_page_is_the_schools_only_when_its_own_server_sent_there(self):
+        # User, 2026-11-28: a school's Shibboleth sending to Microsoft's login page; filled in there, but
+        # only when this item's hop just before it was the school's own login server (or, user 2026-11-30, a
+        # shared service this sign-in already counts as the school's).
+        microsoft = "https://login.microsoftonline.com/tenant/saml2?SAMLRequest=x"
+        self.page.url = microsoft
+        self.assertFalse(self.sign_in())
+        self.pro.sign_in.assert_not_called()
+        seen: set = set()
+        school_login.note_shared_login("www.publisher.example", microsoft, self.d.config, (), seen)
+        self.assertEqual(seen, set())  # from a publisher: not the school's
+        school_login.note_shared_login("cas.hongmulan.example", "http://login.microsoftonline.com/x", self.d.config, (), seen)
+        self.assertEqual(seen, set())  # not https
+        school_login.note_shared_login("cas.hongmulan.example", microsoft, self.d.config, (), seen)
+        self.assertEqual(seen, {"login.microsoftonline.com"})
+        school_login.note_shared_login("accounts.google.com", "https://other.okta.com/app/x", self.d.config, (), seen)
+        self.assertEqual(seen, {"login.microsoftonline.com"})  # from a shared service not the school's in this sign-in
+        # A school's sign-in (2026-11-30): Microsoft's page, the school's here, sends the account on
+        # to the school's Okta.
+        school_login.note_shared_login("login.microsoftonline.com", "https://acme.okta.com/app/x", self.d.config, (), seen)
+        self.assertEqual(seen, {"login.microsoftonline.com", "acme.okta.com"})
+        self.d._shared_from_school = seen
+        self.assertTrue(self.sign_in())
+        self.pro.sign_in.assert_called_once()
+
+    def test_a_box_on_the_schools_page_is_handed_to_the_service_when_there_is_one(self):
+        # User, 2026-11-28: a reCAPTCHA, hCaptcha or Turnstile box on the school's own page passed as a publisher's.
+        self.sign_in()
+        self.assertIsNone(self.pro.sign_in.call_args.args[1].pass_check)  # no verification service set
+        self.setUp()
+        with patch("paper_search_school.browser.challenge.services.solver.configured", return_value=True):
+            self.sign_in()
+        self.assertTrue(callable(self.pro.sign_in.call_args.args[1].pass_check))
+
+    def test_the_users_decision_during_a_boxs_check_is_not_swallowed(self):
+        from paper_search_school.entitlements import UserMarkedNoEntitlement
+        self.pro.sign_in.configure_mock(side_effect=UserMarkedNoEntitlement("no entitlement"))
+        with self.assertRaises(UserMarkedNoEntitlement):
+            self.sign_in()
+
+    def test_a_school_not_tested_is_filled_in_too(self):
+        # User, 2026-11-28: a school our tests could not pass may work from the user's own network; tried, and what
+        # keeps it from being filled in told on its page, never decided in advance by the lists.
+        for status in ("", "trial", "check"):
+            with self.subTest(status=status):
+                self.setUp()
+                self.pro.school_status.configure_mock(return_value=status)
+                self.d.config = config_mod.load_config()
+                self.assertTrue(self.sign_in())
+                self.pro.sign_in.assert_called_once()
+
+    def test_what_kept_a_school_from_being_filled_in_is_said(self):
+        for outcome, note in (("failed", batch_login.SIGN_IN_NO_REPLY), ("no_form", batch_login.SIGN_IN_NO_FORM),
+                              ("unsafe_form", batch_login.SIGN_IN_UNCLEAR)):
+            with self.subTest(outcome=outcome):
+                self.setUp()
+                self.pro.sign_in.configure_mock(return_value=outcome)
+                self.assertFalse(self.sign_in())
+                self.assertEqual(self.result._sign_in_note, note)
+        # Tried again on the next paper: only a wrong password turns it off.
+        self.setUp()
+        self.pro.sign_in.configure_mock(return_value="failed")
+        self.sign_in()
+        self.result = SimpleNamespace(doi="10.1000/next")
+        self.sign_in()
+        self.assertEqual(self.pro.sign_in.call_count, 2)
+
+    def test_a_page_with_no_form_is_said_so_once_it_has_shown_none_for_a_while(self):
+        self.pro.ready.configure_mock(return_value=False)
+        with patch.object(batch_login.time, "time", return_value=1000.0):
+            self.assertFalse(self.sign_in())
+        self.assertFalse(getattr(self.result, "_sign_in_note", ""))  # a page still being drawn
+        with patch.object(batch_login.time, "time", return_value=1000.0 + batch_login.NO_FORM_NOTE_SEC):
+            self.assertFalse(self.sign_in())
+        self.assertEqual(self.result._sign_in_note, batch_login.SIGN_IN_NO_FORM)
+        self.pro.ready.configure_mock(return_value=True)
+        self.assertTrue(self.sign_in())
+        self.assertNotEqual(getattr(self.result, "_sign_in_note", ""), batch_login.SIGN_IN_NO_FORM)
 
     def test_a_survey_records_what_pro_finds_and_fills_nothing(self):
         self.pro.survey = Mock(return_value="cas.hongmulan.example: passwords=1 account=yes send=yes; send control '登 录' takes a click")
@@ -297,6 +461,7 @@ class ALoginPageWithACertificateChromeWillNotTake(TempConfig):
         self.d = SimpleNamespace(config=config_mod.load_config(), _login_wait_page=Mock(return_value="school_login"),
                                  _idp_confirmation=Mock(return_value=""),
                                  _event=lambda result, state, detail="": self.events.append((state, detail)))
+        self.d._choose_way = lambda page, result, school: batch_login.LoginMixin._choose_way(self.d, page, result, school)
         self.result = SimpleNamespace(doi="10.1000/x")
         self.certificate = self.enterContext(patch.object(school_login, "page_certificate"))
         self.passed = self.enterContext(patch.object(school_login, "pass_warning", return_value=True))
@@ -379,6 +544,16 @@ class TheSettingsPage(TempConfig):
 
         return Api.__new__(Api)
 
+    def test_saved_school_rows_carry_the_pro_entry_label(self):
+        pro = SimpleNamespace(school_status=lambda entity: 'check', school_counts=lambda: {},
+                              school_entry=lambda entity: {'entry': 'qr_only', 'app': '企业微信'})
+        with patch('paper_search_school.progress_capsule.pro_features', return_value=True), \
+             patch.object(school_login, 'module', return_value=pro):
+            state = self.api().school_login_state()
+        self.assertTrue(state['ok'])
+        self.assertEqual(state['schools'][0]['entry'], 'qr_only')
+        self.assertEqual(state['schools'][0]['app'], '企业微信')
+
     def test_what_the_page_reads_and_saves(self):
         api = self.api()
         with patch("paper_search_school.progress_capsule.pro_features", return_value=True), \
@@ -432,11 +607,11 @@ class TheSettingsPage(TempConfig):
             # Its names in other languages too (Wikidata's, 2026-11-21), only those given as text.
             self.assertEqual(api.school_support_list(), {"ok": True, "schools": [
                 {"key": ENTITY, "name": "红木兰大学", "name_en": "Mulan University", "country": "中国", "province": "广东", "area": "",
-                 "kind": "", "status": "surveyed", "names": {}},
+                 "kind": "", "status": "surveyed", "entry": "", "app": "", "names": {}},
                 {"key": "https://idp.westmarsh.example/idp", "name": "Westmarsh University", "name_en": "", "country": "美国",
-                 "province": "", "area": "马萨诸塞州", "kind": "大学", "status": "surveyed", "names": {"zh": "西沼大学"}},
+                 "province": "", "area": "马萨诸塞州", "kind": "大学", "status": "surveyed", "entry": "", "app": "", "names": {"zh": "西沼大学"}},
                 {"key": "https://idp.hualian.example/idp", "name": "華蓮大學", "name_en": "Hualian University", "country": "台湾",
-                 "province": "", "area": "", "kind": "", "status": "surveyed", "names": {}}]})
+                 "province": "", "area": "", "kind": "", "status": "surveyed", "entry": "", "app": "", "names": {}}]})
             # 添加学校 searches 支持哪些学校's way too (user, 2026-11-21: 台湾 found nothing there): by a name Pro has (its
             # Chinese one), a country (in Chinese or English), a state; with its names for the page.
             self.assertEqual([(r["key"], r["federation"]) for r in api.find_school("台湾")["results"]],
@@ -472,6 +647,36 @@ class TheSettingsPage(TempConfig):
             self.assertEqual([s["name"] for s in state["schools"]], ["蓝杉大学"])
             self.assertIsNone(school_login.saved(config_mod.load_config(), ENTITY))
 
+
+class AnImageCodeReadByTheCaptchaService(unittest.TestCase):
+    """The image code on a school's sign-in page, read by the user's YesCaptcha (user, 2026-11-26)."""
+
+    CONFIG = {"captcha_service": "yescaptcha", "captcha_key": "client-key-for-tests", "captcha_timeout": 90}
+
+    def test_without_the_service_the_code_is_the_users(self):
+        # A maintainer's configured environment/key file must not change this no-key case.
+        with patch("paper_search_school.browser.challenge.services.solver.key", return_value=""):
+            self.assertIsNone(batch_login._school_code_ask({}, None, Mock()))
+            self.assertIsNone(batch_login._school_code_ask({"captcha_service": "yescaptcha"}, None, Mock()))
+
+    def test_only_the_picture_goes_to_the_service(self):
+        from paper_search_school.browser.challenge.services import solver
+
+        with patch.object(solver, "solve_image", return_value="2585") as solve:
+            read = batch_login._school_code_ask(self.CONFIG, solver.Budget(limit=5), Mock())
+            self.assertEqual(read(b"\x89PNG\r\npicture"), "2585")
+        self.assertEqual(solve.call_args.args, (b"\x89PNG\r\npicture", self.CONFIG))
+        self.assertLessEqual(solve.call_args.kwargs["timeout"], batch_login.SCHOOL_CODE_SEC)
+
+    def test_the_runs_budget_used_up_sends_nothing(self):
+        from paper_search_school.browser.challenge.services import solver
+
+        say = Mock()
+        with patch.object(solver, "solve_image", return_value="2585") as solve:
+            read = batch_login._school_code_ask(self.CONFIG, solver.Budget(limit=0), say)
+            self.assertEqual(read(b"\x89PNG\r\npicture"), "")
+        solve.assert_not_called()
+        self.assertIn("budget", say.call_args.args[0])
 
 if __name__ == "__main__":
     unittest.main()

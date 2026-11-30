@@ -37,6 +37,15 @@ _STATE: dict[str, Any] = {}
 _STARTED_MONO: float = 0.0
 _STAGE_LISTENER: ContextVar[tuple[str, Callable[[str], None]] | None] = ContextVar(
     "school_request_stage_listener", default=None)
+#: 并行下载 (user, 2026-11-29): the window of a batch whose papers run at once that the current download runs in
+#: (server.py binds it); None for a download on its own or a batch one paper after another.
+_WINDOW: ContextVar[int | None] = ContextVar("school_progress_window", default=None)
+#: What the card says of the paper downloading. In a batch whose papers run at once, each window's paper keeps its own
+#: under ``papers`` (by window), and the card's own fields are those of the paper it shows (``_show``). The browser's
+#: processes (``browser_pid``, ``browser_pids``) are the batch's: its windows are one Chrome (user's Mac, 2026-11-29: a
+#: click on a row said 未能切到下载浏览器, the paper shown being one whose window had none to say).
+PAPER_KEYS = ("current", "title", "journal", "publisher", "notice", "stage", "phase", "part", "transfer",
+              "supplements_saved", "supplements_total", "page_reading", "content", "markdown")
 
 STAGES = frozenset({
     "starting", "opening_article", "waiting_login", "waiting_verification",
@@ -276,6 +285,42 @@ def _batch_state(batch_id: str) -> dict[str, Any] | None:
 PAPER_FIELDS = ("title", "journal", "publisher", "notice")
 
 
+def bind_window(window: int | None):
+    """The current download's window in a batch whose papers run at once (None: none); the token to unbind."""
+    return _WINDOW.set(window)
+
+
+def unbind_window(token) -> None:
+    _WINDOW.reset(token)
+
+
+def _window_paper() -> dict[str, Any] | None:
+    """Under _LOCK: the current window's paper in a batch whose papers run at once ({} once it has left the card:
+    what it says then goes nowhere); None for a download that is no window's."""
+    window = _WINDOW.get()
+    if window is None or not _STATE:
+        return None
+    papers = _STATE.get("papers")
+    return papers.get(str(window), {}) if isinstance(papers, dict) else {}
+
+
+def _show() -> None:
+    """Under _LOCK: the card shows one of the papers downloading at once: the one asking for the user, else the one
+    downloading longest (it stays until it ends). Its fields become the card's."""
+    papers = _STATE.get("papers") if _STATE else None
+    if not isinstance(papers, dict) or not papers:
+        return
+    asking = [str(entry.get("current") or "") for entry in (_STATE.get("attention") or {}).values() if isinstance(entry, dict)]
+    shown = next((paper for paper in papers.values() if asking and paper.get("current") in asking), None)
+    if shown is None:
+        shown = min(papers.values(), key=lambda paper: paper.get("since") or 0)
+    for key in PAPER_KEYS:
+        if key in shown:
+            _STATE[key] = shown[key]
+        elif key not in ("current", "stage", "phase"):
+            _STATE.pop(key, None)
+
+
 def _adopt_batch(batch_id: str, total: int, counts: tuple[int | None, int | None, int | None],
                  *, beside_download: bool = False, **fields: Any) -> bool | None:
     """Continue this batch's report in the current process, or start it (True).
@@ -296,6 +341,10 @@ def _adopt_batch(batch_id: str, total: int, counts: tuple[int | None, int | None
             pass
     previous = _batch_state(batch_id)
     with _LOCK:
+        if (not beside_download and _STATE.get("batch_id") == batch_id and _STATE.get("status") == "running"
+                and _STATE.get("papers") and _WINDOW.get() is None):
+            # Papers downloading at once: a report of the caller changes the totals and its lines only.
+            beside_download = True
         if beside_download:
             if (_STATE.get("batch_id") == batch_id and _STATE.get("status") == "running"
                     and not _STATE.get("awaiting_next")):
@@ -329,6 +378,31 @@ def _adopt_batch(batch_id: str, total: int, counts: tuple[int | None, int | None
                 "revision": 0,
             }
         done, succeeded, failed = counts
+        window = _WINDOW.get()
+        if _STATE.get("batch_id") == batch_id and _STATE.get("status") in ("running", "done"):
+            previous = _STATE  # this process's own report, newer than the file it read above
+        if window is not None and previous is not None and previous.get("status") == "running":
+            # A window's paper of a batch whose papers run at once: the others' papers and prompts stay, and the counts
+            # its download came with (the caller's when it started) never take back what was counted since.
+            papers = previous.get("papers") if isinstance(previous.get("papers"), dict) else {}
+            paper = {"since": time.time(), **{k: v for k, v in fields.items() if k in PAPER_KEYS}}
+            _STATE = {
+                **previous,
+                "batch_id": batch_id,
+                "total": int(total),
+                "status": "running",
+                "awaiting_next": False,
+                "owner_pid": os.getpid(),
+                "papers": {**papers, str(window): paper},
+                **{k: v for k, v in fields.items() if k not in PAPER_KEYS},
+                **{key: max(int(previous.get(key) or 0), value)
+                   for key, value in (("done", done), ("success", succeeded), ("failed", failed)) if value is not None},
+            }
+            _STATE.pop("finished_at", None)
+            _STATE.pop("results", None)
+            _show()
+            _write_state()
+            return True
         _STATE = {
             **previous,
             "batch_id": batch_id,
@@ -342,6 +416,8 @@ def _adopt_batch(batch_id: str, total: int, counts: tuple[int | None, int | None
             **({"failed": failed} if failed is not None else {}),
             **fields,
         }
+        if window is not None:
+            _STATE["papers"] = {str(window): {"since": time.time(), **{k: v for k, v in fields.items() if k in PAPER_KEYS}}}
         _STATE.pop("finished_at", None)
         _STATE.pop("results", None)
         _write_state()
@@ -428,6 +504,10 @@ def sync_batch(batch_id: str, total: int, done: int, succeeded: int, failed: int
         return False
     phase, channel, lanes = _short_line(phase), _short_line(channel), _short_line(lanes)
     school = _short_line(switch_to, 40)
+    if finished:
+        with _LOCK:
+            if _STATE.get("batch_id") == ctx.batch_id:
+                _STATE.pop("papers", None)  # the batch's end: no window's paper is left on the card
     adopted = _adopt_batch(ctx.batch_id, total, (done, succeeded, failed),
                            beside_download=bool(lanes) and not finished,
                            **({"current": current} if current else {}),
@@ -743,7 +823,9 @@ def tracked_download(current: str, output_dir: Any = None, batch: BatchContext |
     try:
         yield outcome
     finally:
-        if outcome.get("paused") and batch is not None:
+        if _WINDOW.get() is not None and batch is not None:
+            _leave_window(outcome)
+        elif outcome.get("paused") and batch is not None:
             with _LOCK:
                 if _STATE:
                     _STATE.update(awaiting_next=True, phase=str(outcome["paused"]),
@@ -751,6 +833,29 @@ def tracked_download(current: str, output_dir: Any = None, batch: BatchContext |
                     _write_state()
         else:
             _finish_download(outcome, current, batch, content)
+
+
+def _leave_window(outcome: dict[str, Any]) -> None:
+    """A window's paper of a batch whose papers run at once ended (or waits for its publisher's hour): it leaves the
+    card, which shows another one downloading; with none left the card waits for the next, as between two papers of
+    a batch. The caller counts it (its next report)."""
+    with _LOCK:
+        if not _STATE:
+            return
+        papers = _STATE.get("papers") if isinstance(_STATE.get("papers"), dict) else {}
+        papers.pop(str(_WINDOW.get()), None)
+        attention = _STATE.get("attention") if isinstance(_STATE.get("attention"), dict) else {}
+        current = str(((outcome.get("result") or {}).get("identifier")) or "")
+        for key in [key for key, entry in attention.items() if isinstance(entry, dict) and current
+                    and str(entry.get("current") or "").lower() == current.lower()]:
+            attention.pop(key, None)
+        if papers:
+            _show()
+        else:
+            _STATE.pop("papers", None)
+            _STATE.update(awaiting_next=True, transfer=None, phase=str(outcome.get("paused") or "")
+                          or f"已完成 {int(_STATE.get('done') or 0)}/{int(_STATE.get('total') or 0)} 篇，等待下一篇")
+        _write_state()
 
 
 def _finish_download(outcome: dict[str, Any], current: str, batch: BatchContext | None,
@@ -796,7 +901,11 @@ def name_journal(current: str, look_up: Callable[[str], dict[str, Any]] | None =
     if look_up is None and os.environ.get("SCHOOL_PROGRESS_BAR") == "0":
         return None  # no card to say it on (and no lookups from the tests)
     with _LOCK:
-        if not _STATE or _STATE.get("journal") or str(_STATE.get("current") or "") != current or not current:
+        paper = _window_paper()
+        if paper is not None:
+            if paper.get("journal") or str(paper.get("current") or "") != current or not current:
+                return None
+        elif not _STATE or _STATE.get("journal") or str(_STATE.get("current") or "") != current or not current:
             return None
 
     def look() -> None:
@@ -812,6 +921,13 @@ def name_journal(current: str, look_up: Callable[[str], dict[str, Any]] | None =
         if not name:
             return
         with _LOCK:
+            papers = _STATE.get("papers") if _STATE and isinstance(_STATE.get("papers"), dict) else {}
+            for paper in papers.values():
+                if str(paper.get("current") or "") == current and not paper.get("journal"):
+                    paper["journal"] = name
+                    _show()
+                    _write_state()
+                    return
             if _STATE and str(_STATE.get("current") or "") == current and not _STATE.get("journal"):
                 _STATE["journal"] = name
                 _write_state()
@@ -931,8 +1047,67 @@ def update(**kw: Any) -> None:
     with _LOCK:
         if not _STATE:
             return
-        _STATE.update(kw)
+        paper = _window_paper()
+        if paper is not None:
+            paper.update({k: v for k, v in kw.items() if k in PAPER_KEYS})
+            _STATE.update({k: v for k, v in kw.items() if k not in PAPER_KEYS})
+            _show()
+        else:
+            _STATE.update(kw)
         _write_state()
+
+
+#: A file arriving is written into the report at most this often (the window reads it twice a second).
+TRANSFER_WRITE_SEC = 0.5
+
+
+class Transfer:
+    """One file arriving, said on the window's card (``transfer``: the PDF or a supplementary file, which of
+    how many, its name, the bytes so far and in all, when it started and when bytes last came). User,
+    2026-11-26: a big file's size and how far it has come, so that a slow one is not taken for a stuck
+    one. A context manager: the report forgets it when it ends (another's, started since, is kept)."""
+
+    def __init__(self, kind: str, size: int = 0, *, index: int = 0, count: int = 0, name: str = "") -> None:
+        self.kind, self.index, self.count, self.name = kind, int(index or 0), int(count or 0), str(name or "")[:120]
+        self.size = max(0, int(size or 0))
+        self.done = 0
+        self.started = self.at = time.time()
+        self._written = 0.0
+        self._id = uuid.uuid4().hex[:12]
+
+    def __enter__(self) -> "Transfer":
+        self._write()
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self.close()
+
+    def add(self, count: int) -> None:
+        """``count`` more bytes have come."""
+        if count <= 0:
+            return
+        self.done += count
+        self.at = time.time()
+        if self.at - self._written >= TRANSFER_WRITE_SEC:
+            self._write()
+
+    def _write(self) -> None:
+        self._written = time.time()
+        update(transfer={"id": self._id, "kind": self.kind, "index": self.index, "count": self.count,
+                         "name": self.name, "size": self.size, "done": self.done,
+                         "started": self.started, "at": self.at})
+
+    def close(self) -> None:
+        with _LOCK:
+            holder = _window_paper()
+            holder = _STATE if holder is None else holder
+            current = holder.get("transfer")
+            if not (isinstance(current, dict) and current.get("id") == self._id):
+                return
+            holder["transfer"] = None
+            if holder is not _STATE:
+                _show()
+            _write_state()
 
 
 def batch_id() -> str:
@@ -945,12 +1120,15 @@ def current_part() -> str:
     """The part of the paper the window says is being fetched ("main", "supplements",
     "markdown"), or ""."""
     with _LOCK:
-        return str(_STATE.get("part") or "")
+        paper = _window_paper()
+        return str((_STATE if paper is None else paper).get("part") or "")
 
 
 def advance(ok: bool, current: str = "", phase: str = "", *, pending: bool = False) -> None:
     """Record one finished item (the hot path for per-paper lanes); ``pending``:
     finished, but whether it succeeded is the caller's to count."""
+    if _WINDOW.get() is not None:
+        return  # papers downloading at once: the batch's caller counts each (its reports)
     with _LOCK:
         if not _STATE:
             return
@@ -973,9 +1151,10 @@ def has_attention(*, current: str = "", excluding: str = "") -> bool:
 
 
 def set_attention(key: str, message: str, *, current: str = "", phase: str = "",
-                  deadline: float | None = None) -> None:
+                  deadline: float | None = None, ways: list[str] | None = None, school: str = "") -> None:
     """Show a manual-action reminder without stopping other workers; ``deadline``
-    (epoch seconds) is when the wait ends, for the window's countdown."""
+    (epoch seconds) is when the wait ends, for the window's countdown. ``ways``: the ways a sign-in chooser
+    offers, picked from in the window itself (with ``school``, whose they are; user, 2026-11-29)."""
     with _LOCK:
         if not _STATE:
             return
@@ -991,6 +1170,9 @@ def set_attention(key: str, message: str, *, current: str = "", phase: str = "",
         }
         if deadline is not None:
             attention[str(key)]["deadline"] = float(deadline)
+        if ways:
+            attention[str(key)].update(ways=[str(way) for way in ways], school=str(school or ""))
+        _show()  # papers downloading at once: the card shows the one asking
         _write_state()
 
 
@@ -1025,6 +1207,7 @@ def clear_attention(key: str) -> None:
         if not isinstance(attention, dict):
             return
         attention.pop(str(key), None)
+        _show()
         _write_state()
 
 

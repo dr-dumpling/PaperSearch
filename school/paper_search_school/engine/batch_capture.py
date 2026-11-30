@@ -61,8 +61,12 @@ _SAME_TAB_JS = """el => { const a = el.closest('a[target]');
 # A PDF over this, or one whose size is not given, is read in pieces, the PDF step's time going on
 # while they arrive: IEEE's getPDF.jsp sent a 31.8 MB PDF and a 37 MB one without a size, read in one
 # call in 46 and 57 s of the step's 60 (2026-11-18; 32 MB before).
-STREAM_PDF_BYTES = 8 * 1024 * 1024
-STREAM_PIECE_BYTES = 4 * 1024 * 1024
+# Over 2 MB since 2026-11-26 (8 before), in pieces of 256 KB (4 MB before): Optica's 4 MB pieces came in 41 and 44 s
+# at about 100 KB/s and the third went past STREAM_STALL_SEC (two reviews of tens of MB lost after five minutes); a
+# small piece comes back every few seconds on a slow line, so only a real stop ends the read, and the window shows
+# the file's size and how far it has come (progress_reporter.Transfer).
+STREAM_PDF_BYTES = 2 * 1024 * 1024
+STREAM_PIECE_BYTES = 256 * 1024
 # How long a piece may take before the read counts as stalled.
 STREAM_STALL_SEC = 45
 
@@ -503,21 +507,24 @@ class CaptureMixin:
         except Exception:
             pass
 
-    # Figshare links: their files are found by its own API in the attachment step.
-    _FIGSHARE_LINKED_JS = "() => !!document.querySelector('a[href*=\"figshare.com\"]')"
-
     def _remember_listed_supplements(self, page: Any, doi: str, result: DownloadResult) -> None:
         """The files the article page lists, read before the PDF takes its tab: the
         attachment step then need not load the page again (AHA's page took more
         than that step's 60 s once, 2026-11-08). Only from an adapter that reads
-        them without leaving the page, and not beside Figshare links."""
+        them without leaving the page (its ``listed_supplement_links``: the files, [] when
+        the page lists none, None when it cannot say), and not beside Figshare
+        resources, whose files Figshare's API gives in the attachment step (Optica's are
+        linked as doi.org/10.6084/m9.figshare.<id>, 2026-11-26)."""
         read = getattr(self.adapter, "listed_supplement_links", None)
-        if read is None or getattr(result, "_listed_supplements", None):
+        if read is None or getattr(result, "_listed_supplements", None) is not None:
             return
         try:
             links = read(page, doi)
-            if links and not page.evaluate(self._FIGSHARE_LINKED_JS):
-                result._listed_supplements = list(links)
+            if links is not None:
+                from ..adapters.platforms.figshare import resources_linked
+
+                if not resources_linked(page):
+                    result._listed_supplements = list(links)
         except Exception as exc:
             if not _is_browser_error(exc):
                 raise
@@ -722,15 +729,16 @@ class CaptureMixin:
         self._remember_fulltext_page(page, doi, result, target=str(result.final_url or self._article_url(doi)))
 
     def _read_paused_pdf(self, cdp_session: Any, request_id: str, result: DownloadResult,
-                         captured: dict[str, Any]) -> bytes:
+                         captured: dict[str, Any], size: int = 0) -> bytes:
         """A large paused PDF response, read in pieces: while they arrive, the PDF step's time
-        goes on (``watchdog.extend_operation``); a piece that takes STREAM_STALL_SEC ends it."""
+        goes on (``watchdog.extend_operation``); a piece that takes STREAM_STALL_SEC ends it.
+        ``size``: its stated length, shown with what has come on the window's card."""
         captured["receiving"] = True
         handle = ""
         pieces: list[bytes] = []
         started = time.monotonic()
         try:
-            with transfer(result):
+            with transfer(result), progress_reporter.Transfer("pdf", size) as arriving:
                 handle = cdp_session.send("Fetch.takeResponseBodyAsStream", {"requestId": request_id})["stream"]
                 while True:
                     watchdog.extend_operation(STREAM_STALL_SEC)
@@ -739,6 +747,7 @@ class CaptureMixin:
                     if data:
                         # CDP's plain stream chunks are UTF-8 text, not Latin-1 bytes.
                         pieces.append(base64.b64decode(data) if piece.get("base64Encoded") else data.encode("utf-8"))
+                        arriving.add(len(pieces[-1]))
                     if piece.get("eof"):
                         break
             body = b"".join(pieces)
@@ -913,7 +922,7 @@ class CaptureMixin:
                     size = _content_length(headers)
                     if not size or size > STREAM_PDF_BYTES:
                         try:
-                            body = self._read_paused_pdf(cdp_session, request_id, result, captured)
+                            body = self._read_paused_pdf(cdp_session, request_id, result, captured, size)
                         finally:
                             # Its body taken, the request cannot go on as it was: answered empty,
                             # the tab stays on the article page (as for an attachment below).
@@ -1456,6 +1465,8 @@ class CaptureMixin:
                 self._note_download_limit(page, result)
             if outcome != "pdf ok" and not any(s["why"] == "pdf attempt failed" for s in result.snapshots):
                 self._snapshot(page, result, "pdf attempt failed")
+            if outcome != "pdf ok":
+                self._note_blocked_page(page, result, captured)
         except Exception as exc:  # the record never ends the capture
             self._event(result, "pdf_attempt_record_error", f"{type(exc).__name__}: {str(exc)[:160]}")
 
@@ -1468,6 +1479,27 @@ class CaptureMixin:
     _DOWNLOAD_LIMIT = re.compile(
         r"download limit|(?:exceeded|reached)\b.{0,60}\bdownloads?\b|too many (?:pdf )?downloads"
         r"|下载.{0,8}(?:达到|超过|超出).{0,4}(?:上限|限额|限制)", re.I | re.S)
+
+    def _note_blocked_page(self, page: Any, result: DownloadResult, captured: dict[str, Any]) -> None:
+        """A PDF attempt that ended on the site's own page blocking or throttling this address
+        (``_ip_blocked_words``; Optica, 2026-11-26: twelve articles in a row each tried the
+        page's other PDF addresses, all answering the same, until the step's minute ran out, and
+        ended as 页面或浏览器卡住): the step ends as blocked, its other addresses not asked for,
+        and the batch waits on the site (three in a row) instead of going on into it."""
+        if captured.get("bytes") or captured.get("block_reason"):
+            return
+        from ..browser import watchdog
+        try:
+            words = self._ip_blocked_words(self._body_text(page, 20_000))
+        except Exception as exc:
+            if exc is watchdog.interrupted:
+                raise  # the window's skip or stop
+            return  # a look for the record: the attempt is recorded either way
+        if not words:
+            return
+        captured["block_reason"] = "ip_blocked"
+        host = urlparse(str(getattr(page, "url", "") or "")).hostname or ""
+        self._event(result, "ip_blocked_page", f'{host}: "{words[:200]}"')
 
     def _note_download_limit(self, page: Any, result: DownloadResult) -> None:
         """A PDF attempt that got no PDF, with a dialog over the page saying the downloads

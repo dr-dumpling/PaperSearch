@@ -46,10 +46,10 @@ def test_a_configured_executable_is_used_only_when_it_exists(tmp_path):
 
 def test_launch_options_are_public_chrome_switches(chrome):
     options = backend._chrome_options(False, {"server": "http://proxy.test:1"},
-                                      ["--disable-features=CrossOriginOpenerPolicy",
+                                      ["--disable-features=CrossOriginOpenerPolicy,HttpsFirstBalancedModeAutoEnable",
                                        "--proxy-server=http://proxy.test:1"], {})
     assert options == {"executable_path": str(chrome), "headless": False,
-                       "args": ["--disable-features=CrossOriginOpenerPolicy", "--test-type", "--lang=en-US",
+                       "args": ["--disable-features=CrossOriginOpenerPolicy,HttpsFirstBalancedModeAutoEnable", "--test-type", "--lang=en-US",
                                 "--accept-lang=en-US,en"],
                        "chromium_sandbox": True,
                        "proxy": {"server": "http://proxy.test:1"}, "no_viewport": True}

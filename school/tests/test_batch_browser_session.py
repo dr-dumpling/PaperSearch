@@ -209,6 +209,37 @@ class _IdlePage:
         self.waits.append(ms)
 
 
+class _IdleContext:
+    def __init__(self):
+        self.waits = []
+
+    def wait_for_event(self, event, timeout=None):
+        from patchright.sync_api import TimeoutError as Waited
+
+        self.waits.append((event, timeout))
+        raise Waited("no event")
+
+
+def test_a_window_without_a_page_answers_while_its_driver_is_connected(monkeypatch):
+    """Windows, 2026-11-30 (并行下载): a window whose paper was done and whose pages were closed slept,
+    its driver still connected; the windows opened after that did not load (their requests go to
+    every driver first). It answers through its context now, sleeping only once its driver is gone."""
+    from paper_search_school.browser import batch_session
+
+    slept = []
+    monkeypatch.setattr(batch_session.time, "sleep", lambda seconds: slept.append(seconds))
+    window = BatchBrowser(1, first=BatchBrowser())
+    window.context, window.page = _IdleContext(), None
+    window.pump()
+    window.page = _IdlePage(closed=True)
+    window.pump()
+    assert window.context.waits == [("close", batch_session.IDLE_PASS_MS)] * 2
+    assert window.page.waits == [] and slept == []
+    window.context = None  # its driver gone
+    window.pump()
+    assert slept == [batch_session.IDLE_PASS_MS / 1000]
+
+
 def test_pump_lets_the_batchs_tab_answer_between_papers(monkeypatch):
     """Windows, 2026-11-18: with no paper running, the school's login page did not move after
     登录; Patchright's route for the tab is heard only during a browser call."""

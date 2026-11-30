@@ -9,6 +9,7 @@ import {
   type FailureClass,
   type FailureDescription,
 } from "../../infrastructure/runlog/failureClass.js";
+import { picturesOf } from "../../infrastructure/runlog/RunLedger.js";
 import { CHALLENGE_TYPE_LABELS, schoolShortReason } from "../../infrastructure/school/index.js";
 
 /**
@@ -224,11 +225,13 @@ export function summarizeFailures(root: string, query: FailureQuery = {}): Failu
     supplementsMissing: papers.length - failed, supplementGroups: byClass(shortfalls.values()) };
 }
 
-/** The diagnostic's screenshots: the page when it failed, then the pages kept on the way. */
+/** The diagnostic's screenshots: the page when it failed, then the pages kept on the way; only its own, also in a
+ *  run recorded before 0.8.1, whose list held the pictures of the papers before it (picturesOf). */
 function screenshotsOf(backend: Record<string, unknown> | undefined): string[] {
   const diagnostic = backend?.diagnostic as Record<string, unknown> | undefined;
   const listed = Array.isArray(diagnostic?.screenshots) ? diagnostic.screenshots : [];
-  return [...new Set(listed.filter((file): file is string => typeof file === "string" && file !== ""))];
+  const files = [...new Set(listed.filter((file): file is string => typeof file === "string" && file !== ""))];
+  return typeof diagnostic?.file === "string" && diagnostic.file ? picturesOf(diagnostic.file, files) : files;
 }
 
 /** Run directories are named <yyyymmdd>-<hhmmss>-<id>, so names sort by start time. */

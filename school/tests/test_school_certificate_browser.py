@@ -130,6 +130,25 @@ class ALoginPageWithACertificateChromeWillNotTake(unittest.TestCase):
         self.assertIn("统一身份认证", self.page.title())
         self.assertEqual(school_login.page_certificate(self.page), (error, self.digest))
 
+    def test_certificate_read_does_not_wait_forever_for_session_cleanup(self):
+        import asyncio
+        import time
+        from patchright._impl._cdp_session import CDPSession
+        self.at_the_warning()
+        original = CDPSession.detach
+
+        async def slow_detach(session):
+            await asyncio.sleep(3)
+            return await original(session)
+
+        with patch.object(CDPSession, 'detach', slow_detach):
+            started = time.monotonic()
+            answer = school_login.page_certificate(self.page)
+            elapsed = time.monotonic() - started
+        self.assertEqual(answer, ('net::ERR_CERT_AUTHORITY_INVALID', self.digest))
+        self.assertLess(elapsed, 2.5)
+        self.assertEqual(school_login.warning_for(self.page, (SCHOOL,)), SCHOOL)
+
     def test_a_valid_page_reads_as_one_chrome_takes(self):
         self.page.set_content("<p>x</p>")
         self.assertEqual(school_login.page_certificate(self.page)[0], "")
