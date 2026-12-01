@@ -19,6 +19,8 @@ export interface JournalMetricsRow {
         cas_top?: string;
         cas_zone?: string;
         cas_small_zones?: string[];
+        /** 新锐分区 (the XR journal ranking), its large class: "医学1区". */
+        xr?: string;
         esi?: string;
         warning?: string;
         pku?: string;

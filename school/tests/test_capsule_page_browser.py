@@ -1862,8 +1862,8 @@ class CapsulePageTests(unittest.TestCase):
                     page.locator('[data-act=update_all]').click()
                     page.wait_for_selector('.update-steps')
                     self.assertEqual(page.locator('.update-steps li').all_inner_texts(),
-                                     ['PaperSearch 0.7.3', 'School extension', 'Skill', 'Pro'] if english
-                                     else ['PaperSearch 0.7.3', '学校订阅下载扩展', 'Skill', 'Pro'])
+                                     ['PaperSearch 0.7.3', 'Desktop extension', 'Skill', 'Pro'] if english
+                                     else ['PaperSearch 0.7.3', '桌面扩展', 'Skill', 'Pro'])
                     self.assertEqual(page.locator('.about-version').inner_text(), 'Updating to 0.7.3…' if english else '正在更新到 0.7.3…')
                     self.assertEqual(page.locator('.about-caption').first.inner_text(),
                                      'The window reopens when done' if english else '完成后窗口会自动重新打开')
@@ -2090,6 +2090,118 @@ class CapsulePageTests(unittest.TestCase):
                     page.wait_for_function("saved.length === 1")
                     self.assertEqual(page.evaluate('saved'), [True])
                     self.assertEqual(switch.get_attribute('aria-checked'), 'true')
+                finally:
+                    browser.close()
+
+    def test_the_zotero_page_fits_its_card_in_every_language(self):
+        """User, 2026-12-01: in Japanese the metrics' rows ran out of the card (a scroll bar under it, the menus cut off).
+        In each language nothing of the page is wider than the card, a menu open included."""
+        from patchright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser, page = self.drag_page(p, 'win32', english=True)
+            try:
+                page.evaluate("""() => { Object.assign(pywebview.api, {
+                    settings: async () => ({notify: true, download_dir: 'C:\\\\Users\\\\me\\\\Downloads', language: 'zh', fields: []}),
+                    zotero_state: async () => ({running: true, version: '10.0.8', read: true, write: 'allowed', supplements: true, asking: false,
+                      problem: '', easyscholar: false, metrics: {on: true, zone: 'cas_upgraded',
+                      fields: {impact: 'libraryCatalog', zone: 'callNumber', citations: 'archiveLocation'}}}) }); }""")
+                for code in ('zh', 'zh-Hant', 'en', 'ja', 'ko', 'fr'):
+                    for pick in ('', 'impact', 'table'):
+                        with self.subTest(language=code, menu=pick):
+                            page.evaluate("async ([code, pick]) => { testState = {...testState, lang: code}; await tick(); await openSettings({page: 'zotero'});"
+                                          " zoteroPick = pick; render(true); }", [code, pick])
+                            page.locator('.zotero-metrics').wait_for()
+                            page.wait_for_function("!root.classList.contains('animating')")
+                            wide = page.evaluate("""() => { const card = root.getBoundingClientRect(), body = document.querySelector('.settings');
+                                const out = [...document.querySelectorAll('.settings .row, .zotero-metrics .sub-row, .pick, .pick-menu, .zotero-need')]
+                                  .filter((e) => { const r = e.getBoundingClientRect(); return r.left < card.left - 0.5 || r.right > card.right + 0.5; })
+                                  .map((e) => e.className + ': ' + e.innerText.split('\\n')[0]);
+                                return {scroll: body.scrollWidth - body.clientWidth, out}; }""")
+                            self.assertEqual(wide, {'scroll': 0, 'out': []})
+            finally:
+                browser.close()
+
+    def test_the_zotero_row_of_the_home_page_always_has_its_line(self):
+        """A line under Zotero as under the other rows (user, 2026-12-01): while its state is asked, why it could not be
+        told (a paper-search without the zotero command), whether Zotero is open, and its version once connected."""
+        from patchright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser, page = self.drag_page(p, 'darwin')
+            try:
+                page.evaluate("""() => { Object.assign(pywebview.api, {
+                    settings: async () => ({notify: true, download_dir: '/papers', language: 'zh', fields: []}),
+                    zotero_state: () => new Promise(() => {}) }); }""")  # not answered yet
+                page.evaluate("async () => { await tick(); await openSettings({page: 'home'}); }")
+                line = page.locator('[data-page=zotero] .nav-sub')
+                line.wait_for()
+                self.assertEqual(line.inner_text(), '正在查看…')
+                for state, said in (({'problem': 'failed', 'running': False, 'version': ''}, '没能查看 Zotero 的状态'),
+                                    ({'problem': 'command_missing', 'running': False, 'version': ''}, '找不到 paper-search 命令'),
+                                    ({'running': False, 'version': '', 'problem': ''}, '没有打开'),
+                                    ({'running': True, 'version': '10.0.9', 'read': True, 'write': 'allowed', 'problem': ''}, '已连接 · 10.0.9')):
+                    page.evaluate('z => { zotero = z; root.innerHTML = `<div class="surface">${settingsCard()}</div>`; }', state)
+                    self.assertEqual(page.locator('[data-page=zotero] .nav-sub').inner_text(), said)
+            finally:
+                browser.close()
+
+    def test_the_zotero_metrics_switch_opens_its_rows_and_a_field_taken_is_swapped(self):
+        """写入影响因子和被引次数 (user, 2026-12-01): off by default; on, three rows under it, each into a field of the user's
+        choice and the zone of the table chosen (JCR's first; a Chinese window starts on 中科院升级版, another on JCR's). A
+        field another one had is swapped with it; the menus open upwards, whole within the card; Zotero's own names."""
+        from patchright.sync_api import sync_playwright
+        for english in (False, True):
+            with self.subTest(english=english), sync_playwright() as p:
+                browser, page = self.drag_page(p, 'darwin', english=english)
+                try:
+                    page.evaluate("""english => { window.saved = [];
+                        window.zoteroNow = {running: true, version: '10.0.9', read: true, write: 'allowed', supplements: true, asking: false,
+                          problem: '', easyscholar: false, metrics: {on: false, fields: {impact: 'libraryCatalog', zone: 'callNumber', citations: 'archiveLocation'}}};
+                        Object.assign(pywebview.api, {
+                          settings: async () => ({notify: true, download_dir: '/papers', language: english ? 'en' : 'zh', fields: []}),
+                          zotero_state: async () => zoteroNow,
+                          set_zotero_metrics: async (wanted) => { saved.push(wanted); zoteroNow = {...zoteroNow, metrics: wanted}; return {ok: true, metrics: wanted}; }});
+                        if (english) testState = {...testState, lang: 'en'}; }""", english)
+                    page.evaluate("async () => { await tick(); await openSettings({page: 'zotero'}); }")
+                    switch = page.locator('[data-act=zotero_metrics]')
+                    switch.wait_for()
+                    self.assertEqual(switch.get_attribute('aria-checked'), 'false')
+                    self.assertEqual(page.locator('.zotero-metrics').count(), 0)
+                    switch.click()
+                    page.wait_for_function("saved.length === 1")
+                    self.assertEqual(page.evaluate('saved[0]'), {'on': True, 'zone': 'jcr' if english else 'cas_upgraded',
+                                                                 'fields': {'impact': 'libraryCatalog', 'zone': 'callNumber', 'citations': 'archiveLocation'}})
+                    page.locator('.zotero-metrics').wait_for()
+                    page.wait_for_function("!root.classList.contains('animating')")  # the card at its new height
+                    rows = page.locator('.zotero-metrics .sub-row')
+                    self.assertEqual([r.split('\n')[0] for r in rows.all_inner_texts()],
+                                     ['Ranking', 'Impact factor', 'Quartile', 'Citations'] if english else ['分区版本', '影响因子', '分区', '被引次数'])
+                    self.assertEqual(page.locator('.zotero-need').inner_text().split('\n')[0],
+                                     'Impact factor and quartile need an EasyScholar key' if english else '影响因子和分区需要 EasyScholar key')
+                    # The zone's tables, JCR's first.
+                    page.locator('[data-pick=table]').first.click()
+                    menu = page.locator('.pick-menu')
+                    self.assertEqual(menu.locator('button').all_inner_texts(),
+                                     ['JCR quartile', 'CAS, upgraded', 'CAS, basic', 'Xinrui ranking'] if english else ['JCR 分区', '中科院升级版', '中科院基础版', '新锐分区'])
+                    self.assertTrue(page.evaluate("(() => { const m = document.querySelector('.pick-menu').getBoundingClientRect(), r = root.getBoundingClientRect();"
+                                                  " return m.top >= r.top && m.bottom <= r.bottom; })()"))
+                    page.mouse.click(5, 5)  # a press elsewhere closes it
+                    self.assertEqual(menu.count(), 0)
+                    # 影响因子 into 索书号: 分区, there before, goes to 文库编目.
+                    page.locator('[data-pick=impact]').click()
+                    fields = page.locator('.pick-menu button')
+                    self.assertEqual(fields.all_inner_texts(), ['Library Catalog', 'Call Number', 'Archive', 'Loc. in Archive', 'License', 'Extra'] if english
+                                     else ['文库编目', '索书号', '档案', '档案编号', '版权', '其他'])
+                    fields.nth(1).click()
+                    page.wait_for_function("saved.length === 2")
+                    self.assertEqual(page.evaluate('saved[1].fields'), {'impact': 'callNumber', 'zone': 'libraryCatalog', 'citations': 'archiveLocation'})
+                    # Two on lines of Extra: no swap.
+                    page.locator('[data-pick=impact]').click(); page.locator('.pick-menu button').nth(5).click()
+                    page.wait_for_function("saved.length === 3")
+                    page.locator('[data-pick=citations]').click(); page.locator('.pick-menu button').nth(5).click()
+                    page.wait_for_function("saved.length === 4")
+                    self.assertEqual(page.evaluate('saved[3].fields'), {'impact': 'extra', 'zone': 'libraryCatalog', 'citations': 'extra'})
+                    if english:
+                        self.assertFalse(page.evaluate("/[\\u4e00-\\u9fff]/.test(document.querySelector('.settings').innerText)"))
                 finally:
                     browser.close()
 
@@ -2394,7 +2506,7 @@ class CapsulePageTests(unittest.TestCase):
                 self.assertEqual(page.evaluate("[...document.querySelector('.about-name').childNodes].map((n) => n.textContent.trim()).filter(Boolean)"), ['PaperSearch', 'Pro'])
                 self.assertEqual(page.locator('.about-hero .app-icon.pro').count(), 1)
                 self.assertEqual(page.locator('.about-sec').count(), 0)
-                for said in ('测试期间免费', '待定', '即将推出', 'Zotero 整合', '文献关系图', '用着有问题？'):
+                for said in ('测试期间免费', '待定', '即将推出', '文献关系图', '用着有问题？'):
                     self.assertIn(said, text)
                 self.assertEqual(page.locator('[data-act=install_pro]').count(), 0)
                 # Nothing of paying for it (the feature 文献订阅, a subscription to papers, is not that).
@@ -2435,8 +2547,8 @@ class CapsulePageTests(unittest.TestCase):
                 self.assertEqual(page.locator('[data-page=pro_activate]').inner_text(), '激活 Pro')
                 self.assertEqual(page.locator('.about-caption').inner_text(), '测试期间免费')
                 self.assertEqual(page.locator('[data-act=install_pro]').count() + page.locator('#pro-code').count(), 0)
-                self.assertEqual(page.locator('.about-feat b').all_inner_texts(), ['Markdown 全文', '学校自动登录', 'Zotero 整合', '文献关系图', '文献订阅'])
-                self.assertEqual(page.locator('.pro-tag').all_inner_texts(), ['计划中', '计划中', '计划中'])
+                self.assertEqual(page.locator('.about-feat b').all_inner_texts(), ['Markdown 全文', '学校自动登录', '文献关系图', '文献订阅'])
+                self.assertEqual(page.locator('.pro-tag').all_inner_texts(), ['计划中', '计划中'])
                 self.assertTrue(page.evaluate("[...document.querySelectorAll('.about-feat')].slice(2).every((f) => f.firstElementChild.tagName === 'B'"
                                               " && f.children[1].classList.contains('pro-tag'))"))  # the name first, 计划中 after it
                 self.assertEqual(page.locator('.pro-stats').count(), 0)

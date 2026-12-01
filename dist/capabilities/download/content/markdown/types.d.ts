@@ -27,7 +27,8 @@ export interface Shortfall {
 export type FulltextVia = "pmc" | "europepmc" | "elsevier" | "publisher_page";
 export interface FulltextFigure {
     label: string;
-    kind: "figure" | "table";
+    /** formula: a formula given only as an image, listed in fulltext.json's formulas, not its figures. */
+    kind: "figure" | "table" | "formula";
     /** Saved file, relative to the package folder. */
     file?: string;
     url: string;

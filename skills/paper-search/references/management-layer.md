@@ -7,7 +7,7 @@ Use this file to judge whether `paper-search` is installed, configured and worki
 When the user installed this Skill first (for example with `npx skills add`) but `command -v paper-search` finds no command, do the following directly. Do not search other directories for the command, and do not read `~/.npmrc` or shell configuration files: they may hold tokens, which would show up in the output.
 
 1. Run `node --version`. Without Node.js, or below version 22, ask the user to install the Node.js LTS first (https://nodejs.org) and to continue in a new terminal once it is installed; do not install Node.js for the user.
-2. Ask the user first, and install only after they agree: explain that this installs the PaperSearch command-line program globally with npm (the npm package `papersearch`, which provides the `paper-search` command), with the command `npm install -g papersearch@latest`.
+2. In "start setup", the one question and the one command of `setup.md` take the place of this step and the next. Otherwise ask the user first, and install only after they agree: explain that this installs the PaperSearch command-line program globally with npm (the npm package `papersearch`, which provides the `paper-search` command), with the command `npm install -g papersearch@latest`; its registry is chosen as "npm registry" in `setup.md` says.
 3. After the user agrees, run it, then run `paper-search --version` to confirm. On a permission error (`EACCES`), do not add `sudo`; give the command to the user to run in their own terminal. When Windows PowerShell blocks `npm` or `paper-search` (script execution policy), use `npm.cmd` and `paper-search.cmd` instead; do not change the execution policy.
 4. Do not run `paper-search skills update`: the Skill is already installed (it is the one you are reading), and installing it again would add a second Skill of the same name. When PaperSearch is upgraded later, this Skill updates automatically.
 5. Run `paper-search doctor --format text`, tell the user in one sentence what they can use now, then carry on with the user's original request: for "start setup", go on with `setup.md`; for a literature request, first mention that they can say "start setup" when they need setup, then do it.
@@ -24,6 +24,10 @@ paper-search skills diff --format text
 paper-search skills update --pretty
 paper-search tools --pretty
 paper-search config list --pretty
+paper-search update check --format text
+paper-search update install
+paper-search zotero --format text
+paper-search uninstall --dry-run
 ```
 
 | Command | What it does | When to use |
@@ -42,11 +46,11 @@ paper-search config list --pretty
 
 When the user wants to uninstall PaperSearch:
 
-1. Run `paper-search uninstall --dry-run --format text`, and tell the user what will be deleted and what kept (school subscription downloads and the sign-in state, run logs, configuration and API keys, the Skill in each AI tool; downloaded papers are kept).
+1. Run `paper-search uninstall --dry-run --format text`, and tell the user what will be deleted and what kept (the desktop extension and the school sign-in state, run logs, configuration and API keys, the Skill in each AI tool; downloaded papers are kept).
 2. After the user agrees, run `paper-search uninstall --yes --format text`. When some files were not deleted, ask the user, as the output says, to close the progress window and the Chrome used for downloads, then run it again.
 3. Last, run `npm uninstall -g papersearch` (in Windows PowerShell use `npm.cmd`).
 
-To remove only school subscription downloads, use `paper-search school uninstall` (see `school-setup.md`).
+To remove only the desktop extension, use `paper-search school uninstall` (see `school-setup.md`).
 
 ## Health check (doctor)
 
@@ -58,10 +62,10 @@ Each item in the capability summary is an independent capability:
 - `citation_expansion`: the citing papers (OpenAlex) and the references (the publisher's list in Crossref, or OpenAlex) of a known paper; no key needed. `OPENALEX_API_KEY` is optional: without it, at most the newest 10,000 citing papers are listed; with it, all.
 - `body_snippet_search`: Semantic Scholar open-access body snippet search; needs `SEMANTIC_SCHOLAR_API_KEY`.
 - `journal_metrics`: EasyScholar journal metrics; needs `EASYSCHOLAR_KEY`.
-- `pdf_discovery`: PDF retrieval and download, through the source's own download, the PDF address in the metadata, open-access sources, institutional repositories, Unpaywall, and the Sci-Hub fallback that is on by default.
+- `pdf_discovery`: PDF retrieval and download, through the source's own download, the PDF address in the metadata, open-access sources, institutional repositories, Unpaywall, the publishers' full-text APIs with the user's own keys (`publisher_api`), and the Sci-Hub fallback that is on by default (papers first published in 2022 or later skip it (Sci-Hub has added none since)).
 - `entitled_access`: the optional school download backend (school subscription downloads). The school download backend (school subscription downloads) is the only optional authorized download backend, off by default. `doctor`, the interactive `setup` and the live smoke test give its running state: `disabled` (not enabled), `absent` (backend not found), `incompatible` (backend version incompatible) or `available` (reachable); the offline capability summary does not start the backend and shows `not_evaluated`.
 
-Publisher or database keys (recorded as `metadata_entitled`) have nothing to do with `entitled_access`: they open only metadata or open-access APIs, and cannot serve as a local authorized PDF backend. Apart from the school download backend, there is no browser, WebVPN or EZProxy fallback.
+Publisher or database keys (recorded as `metadata_entitled`) have nothing to do with `entitled_access`: they open metadata, open-access and the publishers' full-text APIs (`publisher_api`, over HTTPS without a browser), and cannot serve as the browser route of the school download. Apart from the school download backend, there is no browser, WebVPN or EZProxy fallback.
 
 `PAPER_SEARCH_SCHOOL_ENABLED` is not a secret; the school download backend is enabled only when its value is exactly `true`. The per-request `useEntitledAccess` defaults to `true`, but can only turn off this layer, never bypass the global switch. One failed download affects only that download and does not rewrite the global availability.
 
@@ -104,7 +108,7 @@ paper-search skills update --pretty
 
 Automatic sync after an upgrade: the first time `paper-search` runs after PaperSearch is upgraded (except `skills` and `setup`), it updates the Skills the user installed to the bundled version: only the places installed before are updated, and the user's own files are kept; replaced old files, and files left by the old version that the new version no longer uses, are backed up in `${XDG_DATA_HOME:-~/.local/share}/paper-search-cli/skill-backups/`, and one line on stderr says so; when none is installed, it only says once how to install it. `paper-search config set PAPER_SEARCH_SKILL_AUTO_UPDATE false` turns this off; then sync by hand with `skills update`. The `skills` item of `doctor` lists whether each place is up to date. When you see the update note on stderr, tell the user that only a new AI session reads the new version.
 
-When the installed Skill is newer than the command-line program (the `metadata.version` at the top of the Skill is larger), automatic sync does not overwrite it with the older bundled Skill; stderr notes "PaperSearch 有新版本……本机版本为……" (PaperSearch has a new version …; this computer has …) at most once a day, and `doctor` says the same there. What needs updating then is the command-line program: tell the user and ask whether to run `npm install -g papersearch@latest`; do not run `skills update` (it would put the old Skill back).
+When the installed Skill is newer than the command-line program (the `metadata.version` at the top of the Skill is larger), automatic sync does not overwrite it with the older bundled Skill; stderr notes "PaperSearch 有新版本……本机版本为……" (PaperSearch has a new version …; this computer has …) at most once a day, and `doctor` says the same there. What needs updating then is the command-line program: tell the user and ask whether to run `paper-search update install` (or, when that fails, `npm install -g papersearch@latest`, its registry chosen as "npm registry" in `setup.md` says); do not run `skills update` (it would put the old Skill back).
 
 ## Package update and capability setup
 
@@ -112,10 +116,10 @@ When the installed Skill is newer than the command-line program (the `metadata.v
 
 `paper-search setup` only configures keys, emails and Skill install locations for the currently installed command; it does not update the package itself.
 
-Update steps for ordinary users (when upgrading from the old package `paper-search-cli`, first run `npm uninstall -g paper-search-cli`: the two packages provide the same `paper-search` command and cannot be installed together; configuration and the Skill are kept):
+Update steps for ordinary users (when upgrading from the old package `paper-search-cli`, first run `npm uninstall -g paper-search-cli`: the two packages provide the same `paper-search` command and cannot be installed together; configuration and the Skill are kept; npm's registry is chosen as "npm registry" in `setup.md` says). `update install` updates the copy in use from npm's registry or npmmirror, whichever is faster; when it is missing (an old install) or fails, use `npm install -g papersearch@latest` instead:
 
 ```bash
-npm install -g papersearch@latest
+paper-search update install
 paper-search skills update --pretty
 paper-search doctor --pretty
 paper-search setup
@@ -139,7 +143,7 @@ paper-search smoke --mock --pretty
 
 `npm install -g .` links the global command to this repository directory; after the repository is rebuilt, the global command changes with it. To install a fixed version, first run `npm pack`, then `npm install -g <the generated .tgz>`. Before a release, or before installing a local build globally on this computer, verify the repository this way.
 
-The school subscription downloads backend is updated separately from PaperSearch itself, and installed only when the user asks:
+The desktop extension (school subscription downloads and its windows) is updated separately from PaperSearch itself, and installed only when the user asks:
 
 ```bash
 paper-search school status --format text

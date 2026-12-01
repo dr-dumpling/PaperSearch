@@ -7,6 +7,31 @@ import { renderDoctorTextReport } from "../../src/management/reports/index.js";
 
 // The settings window's 更新 (user, 2026-11-21: one version, one button).
 describe("PaperSearch's own update", () => {
+  it("installs from npmmirror when it answers faster, from npm's registry when that fails, and from the user's own", async () => {
+    const npm = ["node", "npm-cli.js"];
+    const checked = { ok: true as const, source: "npm" as const, current: "0.7.2", latest: "0.7.3", update: true, releaseNotesUrl: "" };
+    const probe = async (url: string) => (url.startsWith("https://registry.npmmirror.com") ? 1_000_000 : 1_000);
+    const argv = (...registry: string[]) => [...npm, "install", "-g", "--no-audit", "--no-fund", ...registry, "papersearch@0.7.3"];
+    let runs: string[][] = [];
+    const failingFirst = (stderr: string) => (command: string[]) => { runs.push(command); return { status: runs.length === 1 ? 1 : 0, stderr }; };
+    expect(await installSelf(checked, { source: { kind: "npm" }, npm, env: {}, userRegistry: "", probe, run: failingFirst("npm ERR! code ETIMEDOUT") }))
+      .toMatchObject({ ok: true });
+    expect(runs).toEqual([argv("--registry=https://registry.npmmirror.com"), argv()]);
+    // Permissions: the other registry would not help.
+    runs = [];
+    expect(await installSelf(checked, { source: { kind: "npm" }, npm, env: {}, userRegistry: "", probe, run: failingFirst("npm ERR! code EACCES") }))
+      .toMatchObject({ ok: false, code: "npm_permission_denied" });
+    expect(runs).toHaveLength(1);
+    runs = [];
+    await installSelf(checked, { source: { kind: "npm" }, npm, env: {}, userRegistry: "https://npm.corp.example", probe,
+      run: (command) => { runs.push(command); return { status: 0, stderr: "" }; } });
+    expect(runs).toEqual([argv()]);
+    runs = [];
+    await installSelf(checked, { source: { kind: "npm" }, npm, env: { PAPER_SEARCH_MIRROR: "official" }, userRegistry: "", probe,
+      run: (command) => { runs.push(command); return { status: 0, stderr: "" }; } });
+    expect(runs).toEqual([argv()]);
+  });
+
   it("updates from where its package says: the private install from its repository, any other from npm", () => {
     expect(updateSourceOf({ paperSearch: { updateFrom: "github:dr-dumpling/PaperSearch-Private#main" } }))
       .toEqual({ kind: "github", owner: "dr-dumpling", repo: "PaperSearch-Private", branch: "main" });

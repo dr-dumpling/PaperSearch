@@ -4,6 +4,34 @@
 
 0.4.0 以前的 npm 包名是 `paper-search-cli`。
 
+## 0.8.2（2026-12-01）
+
+- **安装与配置**
+  - 调整：要装的扩展改称“桌面扩展”（原“学校订阅下载扩展”）：它带来学校订阅下载、补充材料、自动过人机验证、进度胶囊和设置窗口，原来的名字只说了其中一样。用学校账号下载这件事仍叫学校订阅下载；`paper-search school` 命令和 `PAPER_SEARCH_SCHOOL_*` 设置项不变。
+  - 调整：安装桌面扩展前提示的下载量改为约 100 MB，和 README、Skill 一致。
+  - 新增：安装和更新先测速，自动用官方源和国内镜像里更快的：命令行程序用 npm 官方源或 npmmirror，桌面扩展的 uv、Python 和依赖用官方源、清华大学或阿里云的 PyPI 镜像、npmmirror；镜像出错或卡住时改用下一个，最后回到官方源；你给 npm、uv、pip 设过的源照用。AI 改用镜像安装前会说一声。新增设置项 `PAPER_SEARCH_MIRROR`（`auto`、`official`、`china`）。
+  - 调整：说“请开始配置”后只问一次要不要安装：有图形界面的电脑，命令行程序和桌面扩展用一条命令一起装好，扩展装完弹出设置窗口，再问学校；没有图形界面的电脑只装命令行程序，建议填 EasyScholar、Semantic Scholar 和 Unpaywall、Crossref 两个联系邮箱。
+  - 修复：安装桌面扩展时，`~/.local/bin` 里会多出一个 `python3.12`（Windows 上是 `python3.12.exe`，并登记进注册表），卸载扩展后它就失效。现在安装不再放这个命令、不再登记，卸载时删掉以前留下的 `python3.12`。
+- **检索与核对**
+  - 新增：期刊指标多给新锐分区（`xr`）。
+- **开放下载**
+  - 改进：2022 年及以后发表的论文不再到 Sci-Hub 查找，批量下载时更快转入学校订阅下载。
+- **进度窗口**
+  - 新增：设置里多一页“Zotero”，显示 Zotero 是否打开、文献库能否读取和写入，可以在这里打开 Zotero、允许写入，以及决定补充材料是否一起存进 Zotero。
+  - 新增：Zotero 页多一个“写入影响因子和被引次数”的开关（默认关）；打开后可选分区用 JCR、中科院升级版、中科院基础版还是新锐分区，以及影响因子、分区、被引次数各写到哪个字段。
+- **下载结果**
+  - 新增：对接本机的 Zotero（`paper-search zotero`、`zotero_save` 等六个工具）。下载的文献可以存进 Zotero 指定的分类（没说分类时，AI 先问一次存到哪个分类并给出建议），条目、正文 PDF 和补充材料一起存；存之前先查库，库里已有的条目只补挂缺的 PDF，不重复建。还可以列出某个分类里缺 PDF 的条目供下载，查看、搜索和导出文献库，找出重复条目，改标签、加笔记、整理分类。只连本机的 Zotero，不需要 Zotero 账号、API key 或插件；需要 Zotero 10 及以上。
+  - 新增：存进 Zotero 时可写入期刊的影响因子、分区和被引次数，写法和默认位置同 Zotero One 插件（文库编目 `9.2 (Q1)`、索书号 `1`、档案编号 `95616 citation(s)`，查不到写 `0`），只填空着的字段；`zotero_edit` 的 `metrics` 覆盖重写。影响因子和分区需要 EasyScholar key，被引次数取自 Crossref。
+- **文档**
+  - 新增：README 和使用说明（六种语言）加 Zotero 一节：能做什么、可以怎么说、存进去的规则、第一次用要在 Zotero 里做的两件事和版本要求；使用说明加命令示例、`paper-search zotero` 命令、补充材料开关和排障一行。
+  - 新增：README 和使用说明的 Zotero 部分加上写入影响因子和被引次数的开关和设置项。
+  - 调整：README 的安装、配置演示按“只问一次、一条命令装完”重录；学校订阅下载一组的英文版换成英文界面，最后加一张“存进 Zotero”（连同 PDF 和影响因子）。
+  - 调整：README 顶部总览图加上“存进 Zotero”；快速开始第 3 步写全装了学校订阅下载后在设置窗口填什么；使用说明里设置窗口一行加上 Zotero 页。
+  - 调整：架构说明和路线图改为英文（`docs/ARCHITECTURE.md`、`docs/ROADMAP.md`），按当前版本重写：下载顺序里 Sci-Hub 只查 2021 年及以前发表的论文、人机验证的处理方式、批量文件夹的 `_run/`、Zotero、安装和镜像；路线图去掉已发布的并行下载和 Zotero。
+  - 调整：使用说明（六种语言）补上 Sci-Hub 的年份规则、学校订阅下载的并行和“接着下”、批量文件夹的 `folderName` 和 `_run/`、工作方式图里的 Zotero、`paper-search status` 和 `diagnostics`、`HTTP_PROXY`/`HTTPS_PROXY`、Zotero 分区和字段的取值；Unpaywall 邮箱的设置项写成 `PAPER_SEARCH_UNPAYWALL_EMAIL`；英文版同名论文的文件夹改正为后一篇加 `_2`。
+  - 调整：`.env.example` 补上 `CROSSREF_MAILTO`、`PAPER_SEARCH_MIRROR`、Zotero 和自动更新等设置项，删去程序不读的 `MAX_FILE_SIZE_MB`、`RATE_LIMIT_*`。
+  - 调整：随包 Skill 按现在的命令和行为更新：更新命令行程序先用 `paper-search update install`；补上 `paper-search zotero`、设置窗口的 Zotero 页、`setup --skip-school`/`--install-school`；Sci-Hub 的年份规则、学校订阅下载的并行、勾选框和 YesCaptcha 的处理写进各处；Zotero 存入的两种结果（只补补充材料、已全在库里）和三个错误码，没有设置窗口时的设置项写法；“暂不支持”的来源按“待适配”说。
+
 ## 0.8.1（2026-11-30）
 
 - **开放下载**

@@ -1,4 +1,5 @@
 import axios from "axios";
+import { type Probe } from "../mirrors.js";
 export interface UpdateSource {
     kind: "npm" | "github";
     owner?: string;
@@ -64,7 +65,10 @@ export type SelfInstall = {
     code: string;
     message: string;
 };
-/** The version ``checked`` found, installed over this one with npm (-g). */
+/**
+ * The version ``checked`` found, installed over this one with npm (-g). An install that fails for any reason but
+ * permissions is tried once more from the other registry.
+ */
 export declare function installSelf(checked: Extract<SelfCheck, {
     ok: true;
 }>, options: {
@@ -82,5 +86,9 @@ export declare function installSelf(checked: Extract<SelfCheck, {
     ghStatus?: () => string;
     /** Where this copy is installed (globalPrefixOf): the new one goes there, not where the npm would put it. */
     prefix?: string;
+    /** How fast a registry answers (mirrors.ts); without it npm's own registry comes first. */
+    probe?: Probe;
+    /** The registry the user set for npm ("" for none); read from npm's settings when not given. */
+    userRegistry?: string;
 }): Promise<SelfInstall>;
 //# sourceMappingURL=selfUpdate.d.ts.map

@@ -5,6 +5,7 @@ import { handleSemanticSnippets } from "../capabilities/body-snippet-search/hand
 import { handleGetPaperCitations, handleGetPaperReferences, } from "../capabilities/citation-expansion/handler.js";
 import { handleGenericSearch, handleGetPaperByDoi, handleSearchPapers, } from "../capabilities/metadata-search/handler.js";
 import { handleJournalMetrics } from "../capabilities/journal-metrics/handler.js";
+import { handleZoteroDuplicates, handleZoteroEdit, handleZoteroExport, handleZoteroItem, handleZoteroItems, handleZoteroSave } from "../capabilities/zotero/handler.js";
 import { handleDownloadBatch, handleDownloadPaper, handleDownloadWithFallback, } from "../capabilities/download/handler.js";
 import { getGenericSearchToolPlatform, isPlatformAlias, } from "../registry/platformMetadata.js";
 function jsonTextResponse(text) {
@@ -114,6 +115,12 @@ const TOOL_HANDLERS = {
     download_with_fallback: async (args, searchers, dependencies) => handleDownloadWithFallback(args, searchers, dependencies.schoolBackend),
     download_batch: async (args, searchers, dependencies) => handleDownloadBatch(args, searchers, dependencies.schoolBackend),
     query_journal_metrics: async (args) => handleJournalMetrics(args),
+    zotero_items: async (args) => handleZoteroItems(args),
+    zotero_item: async (args) => handleZoteroItem(args),
+    zotero_duplicates: async (args) => handleZoteroDuplicates(args),
+    zotero_export: async (args) => handleZoteroExport(args),
+    zotero_save: async (args) => handleZoteroSave(args),
+    zotero_edit: async (args) => handleZoteroEdit(args),
     search_google_scholar: async (args, searchers) => {
         const { query, maxResults, yearLow, yearHigh, author } = args;
         const results = await searchers.googlescholar.search(query, {

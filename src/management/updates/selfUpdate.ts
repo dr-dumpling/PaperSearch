@@ -15,6 +15,7 @@ import axios from "axios";
 import { USER_AGENT } from "../../config/constants.js";
 import { GITHUB_LOGIN_REQUIRED, githubLoginMissing, githubToken } from "../pro/install.js";
 import { compareStableRelease, queryLatestStable, RELEASE_NOTES } from "./index.js";
+import { mirrorMode, NPM_MIRROR, NPM_OFFICIAL, orderSources, userNpmRegistry, type Probe } from "../mirrors.js";
 
 export interface UpdateSource { kind: "npm" | "github"; owner?: string; repo?: string; branch?: string }
 
@@ -163,7 +164,23 @@ export type SelfInstall =
   | { ok: true; from: string; to: string }
   | { ok: false; code: string; message: string };
 
-/** The version ``checked`` found, installed over this one with npm (-g). */
+/**
+ * The registries npm installs from, in turn ("" is npm's own setting): the user's when they set one, else npm's
+ * registry or npmmirror, the faster first (mirrors.ts). The package's dependencies come from it too.
+ */
+async function npmRegistries(env: Record<string, string | undefined>, probe?: Probe, userRegistry?: string): Promise<string[]> {
+  if (userRegistry ?? userNpmRegistry(env)) return [""];
+  const order = await orderSources([
+    { name: "npm", official: true, probeUrl: `${NPM_OFFICIAL}/papersearch/latest`, value: "" },
+    { name: "npmmirror", official: false, probeUrl: `${NPM_MIRROR}/papersearch/latest`, value: NPM_MIRROR },
+  ], mirrorMode(env), probe);
+  return order.map((candidate) => candidate.value);
+}
+
+/**
+ * The version ``checked`` found, installed over this one with npm (-g). An install that fails for any reason but
+ * permissions is tried once more from the other registry.
+ */
 export async function installSelf(checked: Extract<SelfCheck, { ok: true }>, options: {
   source: UpdateSource;
   env?: Record<string, string | undefined>;
@@ -176,6 +193,10 @@ export async function installSelf(checked: Extract<SelfCheck, { ok: true }>, opt
   ghStatus?: () => string;
   /** Where this copy is installed (globalPrefixOf): the new one goes there, not where the npm would put it. */
   prefix?: string;
+  /** How fast a registry answers (mirrors.ts); without it npm's own registry comes first. */
+  probe?: Probe;
+  /** The registry the user set for npm ("" for none); read from npm's settings when not given. */
+  userRegistry?: string;
 }): Promise<SelfInstall> {
   const npm = options.npm ?? npmCommand();
   const run = options.run ?? ((argv: string[]) => {
@@ -198,9 +219,15 @@ export async function installSelf(checked: Extract<SelfCheck, { ok: true }>, opt
       target = join(folder, `papersearch-${checked.latest}.tgz`);
       writeFileSync(target, Buffer.from(response.data));
     }
-    const done = run([...npm, "install", "-g", ...(options.prefix ? ["--prefix", options.prefix] : []), "--no-audit", "--no-fund", target]);
+    const deniedBy = (stderr: string) => /EACCES|EPERM|permission denied/i.test(stderr);
+    let done = { status: 1 as number | null, stderr: "" };
+    for (const registry of await npmRegistries(options.env ?? process.env, options.probe, options.userRegistry)) {
+      done = run([...npm, "install", "-g", ...(options.prefix ? ["--prefix", options.prefix] : []), "--no-audit", "--no-fund",
+        ...(registry ? [`--registry=${registry}`] : []), target]);
+      if (done.status === 0 || deniedBy(done.stderr)) break;
+    }
     if (done.status !== 0) {
-      const denied = /EACCES|EPERM|permission denied/i.test(done.stderr);
+      const denied = deniedBy(done.stderr);
       return { ok: false, code: denied ? "npm_permission_denied" : "npm_install_failed",
         message: denied ? "没有权限更新全局安装的 PaperSearch，请在终端运行更新命令" : "更新 PaperSearch 出错" };
     }

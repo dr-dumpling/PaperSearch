@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "@jest/globals";
 import {
   normalizeCacheClearResult,
@@ -162,6 +165,22 @@ describe("SchoolResultNormalizer", () => {
     // Anything else in its place is no reason.
     expect(() => normalizeDownloadResult(textResult({ success: true, fulltext_page_not_saved: "Page text: <b>secret</b>" }), "10.1000/example"))
       .toThrow(expect.objectContaining({ code: "invalid_download_result" }));
+  });
+
+  it("takes the page's formula images apart from its figures", () => {
+    // The formulas given only as images, fetched after the figures (2026-11-30).
+    const outputDir = mkdtempSync(join(tmpdir(), "papersearch-formula-"));
+    mkdirSync(join(outputDir, "x_fulltext_page/images"), { recursive: true });
+    for (const name of ["article.html", "images/f1.jpg", "images/eq1.gif", "images/eq2.gif"]) writeFileSync(join(outputDir, "x_fulltext_page", name), "x");
+    const page = { file: join(outputDir, "x_fulltext_page/article.html"), url: "https://example.org/doi/10.1000/example",
+      images: [{ url: "https://example.org/f1.jpg", file: join(outputDir, "x_fulltext_page/images/f1.jpg") }],
+      formula_images: [{ url: "https://example.org/eq1.gif", file: join(outputDir, "x_fulltext_page/images/eq1.gif") },
+        { url: "javascript:alert(1)", file: join(outputDir, "x_fulltext_page/images/eq2.gif") }] };
+    const outcome = normalizeDownloadResult(textResult({ success: true, fulltext_page: page }), "10.1000/example", outputDir);
+    expect(outcome).toMatchObject({ kind: "attempt_error", code: "fulltext_page_only", fulltextPage: {
+      images: [{ url: "https://example.org/f1.jpg" }],
+      formulaImages: [{ url: "https://example.org/eq1.gif", file: join(outputDir, "x_fulltext_page/images/eq1.gif") }],
+    } });
   });
 
   it("does not turn a failure carrying file/source into success", () => {

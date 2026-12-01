@@ -28,11 +28,11 @@ describe("the settings window's API keys", () => {
   it("come second in the hint for a missing key, after the terminal that works everywhere", () => {
     expect(apiKeyHint("EASYSCHOLAR_KEY")).toBe(
       "Get one at https://www.easyscholar.cc/, then run `paper-search setup EASYSCHOLAR_KEY` in your own terminal; "
-      + "with school subscription downloads installed, `paper-search settings EASYSCHOLAR_KEY` opens a window for it instead.");
+      + "with the desktop extension installed, `paper-search settings EASYSCHOLAR_KEY` opens a window for it instead.");
     expect(apiKeyHint("ELSEVIER_INSTTOKEN")).toBe("Run `paper-search setup ELSEVIER_INSTTOKEN` in your own terminal.");
     expect(apiKeyHint("NCBI_EMAIL")).toBe("Run `paper-search setup NCBI_EMAIL` in your own terminal.");
     expect(apiKeyHint("PAPER_SEARCH_UNPAYWALL_EMAIL")).toBe("Run `paper-search setup PAPER_SEARCH_UNPAYWALL_EMAIL` in your own terminal; "
-      + "with school subscription downloads installed, `paper-search settings PAPER_SEARCH_UNPAYWALL_EMAIL` opens a window for it instead.");
+      + "with the desktop extension installed, `paper-search settings PAPER_SEARCH_UNPAYWALL_EMAIL` opens a window for it instead.");
   });
 });
 

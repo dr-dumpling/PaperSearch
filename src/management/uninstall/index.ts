@@ -34,10 +34,10 @@ export interface UninstallResult {
 }
 
 const DATA_PARTS: Array<[string, string]> = [
-  ["school-runtime", "学校订阅下载程序"],
+  ["school-runtime", "桌面扩展"],
   ["school", "学校设置和登录状态"],
   // Their names before 0.6.1, while not yet taken over.
-  ["carsi-runtime", "学校订阅下载程序"],
+  ["carsi-runtime", "桌面扩展"],
   ["carsi", "学校设置和登录状态"],
   ["runs", "运行记录"],
   ["skill-backups", "Skill 备份"],

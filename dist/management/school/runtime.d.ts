@@ -10,6 +10,15 @@ export declare const UV_ARCHIVES: Readonly<Record<string, {
     file: string;
     sha256: string;
 }>>;
+/**
+ * The same uv as PyPI's wheels: their path under files.pythonhosted.org/packages/ (the mirrors keep it) and SHA-256
+ * (PyPI's JSON, 2026-12-01). The program is the wheel's uv-<version>.data/scripts/uv (uv.exe on Windows).
+ */
+export declare const UV_WHEELS: Readonly<Record<string, {
+    file: string;
+    path: string;
+    sha256: string;
+}>>;
 export declare const PYTHON_VERSION = "3.12";
 export declare function uvArchiveUrl(file: string): string;
 /** `${XDG_DATA_HOME:-~/.local/share}/paper-search-cli/school-runtime`, beside the backend's data directory. */

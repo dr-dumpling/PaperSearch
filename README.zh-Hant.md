@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.svg" width="80" alt="PaperSearch 圖示">
+  <img src="assets/logo/logo.svg" width="80" alt="PaperSearch 圖示">
 </p>
 
 <h1 align="center">PaperSearch</h1>
@@ -13,7 +13,7 @@
   <a href="https://www.npmjs.com/package/papersearch"><img src="https://badgen.net/npm/v/papersearch?style=flat" alt="npm"></a>
   <a href="https://github.com/dr-dumpling/PaperSearch/actions/workflows/publish.yml"><img src="https://github.com/dr-dumpling/PaperSearch/actions/workflows/publish.yml/badge.svg" alt="發布工作流狀態"></a>
   <a href="https://nodejs.org/"><img src="https://badgen.net/npm/node/papersearch?style=flat" alt="Node.js 版本要求"></a>
-  <a href="#1-學校訂閱下載"><img src="https://img.shields.io/badge/school%20login-eduGAIN%20%2B%20OpenAthens-7284CE?style=flat-square" alt="學校訂閱下載：eduGAIN 中的學術身份聯盟和 OpenAthens"></a>
+  <a href="#1-桌面擴展"><img src="https://img.shields.io/badge/school%20login-eduGAIN%20%2B%20OpenAthens-7284CE?style=flat-square" alt="學校訂閱下載：eduGAIN 中的學術身份聯盟和 OpenAthens"></a>
   <a href="docs/guide.zh-Hant.md#agent-skill"><img src="https://img.shields.io/badge/Agent%20Skill-bundled-D97757?style=flat-square" alt="隨包 Agent Skill"></a>
   <a href="#快速開始"><img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-555555?style=flat-square" alt="支援 macOS 和 Windows"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-2F9E44?style=flat-square" alt="AGPL-3.0 許可證"></a>
@@ -21,20 +21,21 @@
 </p>
 
 <p align="center">
-  <a href="#演示影片">演示影片</a> · <a href="#快速開始">快速開始</a> · <a href="#1-學校訂閱下載">學校訂閱下載</a> · <a href="#2-api-key">API key</a> · <a href="docs/guide.zh-Hant.md">使用說明</a> · <a href="docs/ARCHITECTURE.zh.md">架構說明</a> · <a href="docs/ROADMAP.zh.md">路線圖</a> · <a href="https://github.com/dr-dumpling/PaperSearch/issues/new/choose">反饋問題</a>
+  <a href="#演示影片">演示影片</a> · <a href="#快速開始">快速開始</a> · <a href="#1-桌面擴展">桌面擴展</a> · <a href="#2-api-key">API key</a> · <a href="#3-zotero">Zotero</a> · <a href="docs/guide.zh-Hant.md">使用說明</a> · <a href="docs/ARCHITECTURE.md">架構說明</a> · <a href="docs/ROADMAP.md">路線圖</a> · <a href="https://github.com/dr-dumpling/PaperSearch/issues/new/choose">反饋問題</a>
 </p>
 
 PaperSearch 提供 `paper-search` 命令和一份隨包 Skill。裝好後，Claude Code、Codex、DeepSeek、GLM、Kimi Code、Qwen Code、CodeBuddy 等支援本機命令調用的 AI 工具，就能替你：
 
 - **檢索論文**：一次查 PubMed、Crossref、OpenAlex、Semantic Scholar、arXiv 等 20 多個資料源，按 DOI 合併重複，核對 DOI。
 - **搜正文片段**：利用 Semantic Scholar 收錄的論文正文，搜原句，找到方法、結果的原文和出處。
-- **查期刊 IF 與分區**：利用 EasyScholar，查找 JCR 影響因子、JCR 分區和中科院分區。
+- **查期刊 IF 與分區**：利用 EasyScholar，查找 JCR 影響因子、JCR 分區、中科院分區和新銳分區。
 - **查引文和參考文獻**：順著一篇論文，找出引用它的研究和它引用的文獻。
 - **下載全文和補充材料**：
   - OA 文章：直接下載。
-  - 非 OA 文章：通過「[學校訂閱下載](#1-學校訂閱下載)」（推薦）或 [API key](#2-api-key) 配置。
+  - 非 OA 文章：通過「[學校訂閱下載](#1-桌面擴展)」（推薦）或 [API key](#2-api-key) 配置。
+- **存進 Zotero**：把下好的論文連同補充材料存進你電腦上的 Zotero，存之前先查庫、不重複存；也能找出缺 PDF 的條目下載補上、整理標籤和分類、匯出參考文獻。不用裝外掛、不登入帳號，全在本機完成。
 
-<p align="center"><img src="assets/overview.en.png" width="840" alt="PaperSearch 能做的事：檢索論文、搜正文片段、查期刊 IF 與分區、查引文和參考文獻、下載全文和補充材料"></p>
+<p align="center"><img src="assets/images/01-overview.en.png" width="840" alt="PaperSearch 能做的事：檢索論文、搜正文片段、查期刊 IF 與分區、查引文和參考文獻、下載全文和補充材料、存進 Zotero"></p>
 
 ## 演示影片
 
@@ -66,22 +67,22 @@ Windows 上這條命令需要 Git，沒有的話先裝 [Git for Windows](https:/
 /paper-search 請開始配置
 ```
 
-AI 會先問你要不要裝 PaperSearch 的命令行程式，你同意後裝好，再帶你配置學校訂閱下載和 API key。
+AI 只問一次要不要安裝，你同意後它一次裝好命令行程式和桌面擴展，設定視窗隨即彈出，再問你的學校。
 
-<p align="center"><img src="assets/install.en.webp" width="840" alt="安裝演示：把一句話發給 AI，它先裝好 Skill；引用 Skill 說「請開始配置」，它先問再裝命令行程式，列出能用的功能，接著帶你配置"></p>
+<p align="center"><img src="assets/animations/01-install.en.webp" width="840" alt="安裝演示：把一句話發給 AI，它裝好 Skill；引用 Skill 說「請開始配置」，AI 只問一次，同意後一條命令裝好命令行程式和桌面擴展，設定視窗隨即打開"></p>
 
-### 2. 配置時裝上學校訂閱下載
+### 2. 配置時裝上桌面擴展
 
-說了「請開始配置」後，AI 會先問你要不要裝[學校訂閱下載](#1-學校訂閱下載)：用學校帳號下載非 OA 文章的全文和補充材料，需要 Chrome（沒有的話一起裝）。你同意後它才安裝，裝完問你的學校並設好，然後彈出設定視窗。
+AI 問的那一次就包括[桌面擴展](#1-桌面擴展)：學校訂閱下載（用學校帳號下載非 OA 文章的全文和補充材料）、進度膠囊和設定視窗都靠它，約 100 MB，需要 Chrome（沒有的話一起裝）。你同意後它和命令行程式一起裝好，彈出設定視窗，再問你的學校並設好。沒有圖形介面的電腦（如伺服器）不裝這個擴展，也不問。
 
-<p align="center"><img src="assets/config.en.webp" width="840" alt="配置演示：說「請開始配置」，AI 先問再裝學校訂閱下載和 Chrome，設好學校；之後在設定視窗里填 key、點「測試」，下載資料夾、等待時間和通知也在這裡改"></p>
+<p align="center"><img src="assets/animations/02-config.en.webp" width="840" alt="配置演示：AI 問你的學校，回答後設好；在設定視窗填 Crossref 聯絡信箱、點「測試」、儲存，再在 Zotero 頁開啟寫入影響因子和被引次數，選好分區版本和各寫到哪個欄位"></p>
 
 ### 3. 按需填 API key
 
-說了「請開始配置」後，AI 先問你要不要用學校訂閱下載，再按你的選擇一步步來：
+裝好後分兩種情況：
 
-- **用學校訂閱下載**：API key、下載資料夾、等待時間和提醒都在設定視窗里填，每個 key 都能點「測試」。之後想改，讓 AI 打開設定，或點膠囊上的齒輪。
-- **不用**：AI 列出還缺的 key 和申請入口（也見 [API key](#2-api-key)），你在終端執行 `paper-search setup` 填入，輸入時不顯示；填完 AI 逐個測試能不能用。
+- **裝了桌面擴展**：在彈出的設定視窗裡填 API key 和下載資料夾（AI 建議先填 EasyScholar、Semantic Scholar 和兩個聯絡信箱），每個 key 都能點「測試」，等待時間和提醒也在這裡改。之後想改，讓 AI 打開設定，或點膠囊上的齒輪。
+- **沒裝**（沒有圖形介面的電腦，或你不要這個擴展）：AI 建議填 EasyScholar、Semantic Scholar 和兩個聯絡信箱（也見 [API key](#2-api-key)），你在終端執行 `paper-search setup` 填入，輸入時不顯示；填完 AI 逐個測試能不能用，再問預設下載資料夾。
 
 ### 4. 開始使用
 
@@ -94,12 +95,14 @@ AI 會先問你要不要裝 PaperSearch 的命令行程式，你同意後裝好�
 | 查期刊 IF 與分區 | `/paper-search` 它們發表在哪些期刊？影響因子和分區各是多少 |
 | 查引文和參考文獻 | `/paper-search` DAPA-HF 試驗發表後，有哪些研究引用了它 |
 | 下載全文和補充材料 | `/paper-search` 把這些論文的全文和補充材料下載到指定路徑 |
+| 存進 Zotero | `/paper-search` 把剛下好的論文連同補充材料存進 Zotero 的「SGLT2 心衰」分類 |
+| 補全 Zotero 裡缺的 PDF | `/paper-search` Zotero 裡「SGLT2 心衰」分類中沒有 PDF 的，下載補上 |
 
 **拿到結果：**
 
-<p align="center"><img src="assets/chat-results.en.webp" width="840" alt="拿到結果：檢索論文、搜正文片段、查期刊 IF 與分區、查引文和參考文獻，結果直接列在對話裡"></p>
+<p align="center"><img src="assets/images/02-chat-results.en.webp" width="840" alt="拿到結果：檢索論文、搜正文片段、查期刊 IF 與分區、查引文和參考文獻，結果直接列在對話裡"></p>
 
-<p align="center"><img src="assets/results.en.webp" width="840" alt="拿到結果：對話裡列出下好的 6 篇和各自的補充材料數量；帶補充材料時下載資料夾里每篇一個資料夾，補充材料在 supplements/ 里"></p>
+<p align="center"><img src="assets/images/03-results.en.webp" width="840" alt="拿到結果：對話裡列出下好的 6 篇和各自的補充材料數量；帶補充材料時下載資料夾里每篇一個資料夾，補充材料在 supplements/ 里"></p>
 
 - 檢索、正文片段、期刊指標和引文，直接在對話裡列給你。
 - 每次下載在下載資料夾里新建一個 `年月日-時分秒_PaperSearchDownload` 資料夾：PDF 直接放在裡面；取到了補充材料的論文單獨一個資料夾，PDF、補充材料（supplements/）都在其中；每篇的 PDF 和補充材料在這一篇下載時一起完成；沒拿到的篇目告訴你原因。
@@ -108,7 +111,7 @@ AI 會先問你要不要裝 PaperSearch 的命令行程式，你同意後裝好�
 
 功能對比：
 
-| | 裝好就能用 |  API key | 學校訂閱下載 |
+| | 裝好就能用 |  API key | 桌面擴展 |
 |---|:---:|:---:|:---:|
 | **檢索** | | | |
 | &emsp;檢索論文、查引文和參考文獻 | ✅ | — | — |
@@ -120,17 +123,21 @@ AI 會先問你要不要裝 PaperSearch 的命令行程式，你同意後裝好�
 | &emsp;下載 OA 文章 | ✅ | — | — |
 | &emsp;下載非 OA 文章 | — | ✅（Elsevier、Springer） | ✅（30+主流出版社） |
 | &emsp;下載補充材料 | — | — | ✅ |
+| **Zotero** | | | |
+| &emsp;存進 Zotero，讀取和整理文獻庫 | ✅（需要 Zotero 10） | — | — |
 
-### 1. 學校訂閱下載
+### 1. 桌面擴展
 
-開放渠道下不到的論文，可以借你學校的訂閱來下：程式經你學校所屬的學術身份聯盟登入出版社，用學校帳號下載。配置時只要說出學校名稱，即可登入下載非OA文獻。
+桌面擴展給 PaperSearch 加上瀏覽器和視窗：學校訂閱下載、補充材料、自動過人機驗證、進度膠囊和設定視窗都靠它。需要圖形介面和 Google Chrome。
+
+**學校訂閱下載**：開放渠道下不到的論文，可以借你學校的訂閱來下：程式經你學校所屬的學術身份聯盟登入出版社，用學校帳號下載。配置時只要說出學校名稱，即可登入下載非OA文獻。
 
 1. 通過 [eduGAIN](https://edugain.org/) 互聯，如中國CARSI、香港HKAF，新加坡SGAF等；
 2. 沒有加入本國聯盟的學校，有 [OpenAthens](https://www.openathens.net/) 權限的，也能經它登入。
 
 **支援的學術身份聯盟**
 
-<p align="center"><img src="assets/federation-map.en.png" width="840" alt="學校訂閱下載能用的國家和地區：經本國學術身份聯盟（eduGAIN）的 76 個國家和地區，遍及亞洲、歐洲、美洲、大洋洲和非洲；台灣、泰國、菲律賓等經 OpenAthens"></p>
+<p align="center"><img src="assets/images/04-federation-map.en.png" width="840" alt="學校訂閱下載能用的國家和地區：經本國學術身份聯盟（eduGAIN）的 76 個國家和地區，遍及亞洲、歐洲、美洲、大洋洲和非洲；台灣、泰國、菲律賓等經 OpenAthens"></p>
 
 <details>
 <summary>展開查看各國聯盟（按大洲和區域）</summary>
@@ -178,23 +185,27 @@ paper-search school status --format text   # 查看是否裝好
 
 **進度膠囊**
 
-<p align="center"><img src="assets/school-capsule.en.webp" width="840" alt="進度膠囊：下載時縮成小膠囊，懸停查看每篇進度，最小化到程式塢照常下載，點一下就回來"></p>
+<p align="center"><img src="assets/animations/03-school-capsule.en.webp" width="840" alt="進度膠囊：下載時縮成小膠囊，懸停查看每篇進度，最小化到程式塢照常下載，點一下就回來"></p>
 
 **自動過驗證**
 
-<p align="center"><img src="assets/school-verify.en.webp" width="840" alt="自動過驗證：被人機驗證頁攔住時，驗證自動通過，不用你動手"></p>
+<p align="center"><img src="assets/animations/04-school-verify.en.webp" width="840" alt="自動過驗證：被人機驗證頁攔住時，驗證自動通過，不用你動手"></p>
 
 **自動登入學校**
 
-<p align="center"><img src="assets/school-signin.en.webp" width="840" alt="自動登入學校：自動點機構登入、填好學校，轉到學校登入頁"></p>
+<p align="center"><img src="assets/animations/05-school-signin.en.webp" width="840" alt="自動登入學校：自動點機構登入、填好學校，轉到學校登入頁"></p>
 
 **需要你時提醒**
 
-<p align="center"><img src="assets/school-attention.en.webp" width="840" alt="需要你時提醒：要登入學校時膠囊變黃，點它切到瀏覽器，也能跳過這一篇"></p>
+<p align="center"><img src="assets/animations/06-school-attention.en.webp" width="840" alt="需要你時提醒：要登入學校時膠囊變黃，點它切到瀏覽器，也能跳過這一篇"></p>
 
 **結束清單**
 
-<p align="center"><img src="assets/school-finish.en.webp" width="840" alt="結束清單：跳過不想等的論文；下完列出結果，沒下到的寫明原因，點題名在自己的瀏覽器裡打開"></p>
+<p align="center"><img src="assets/animations/07-school-finish.en.webp" width="840" alt="結束清單：跳過不想等的論文；下完列出結果，沒下到的寫明原因，點題名在自己的瀏覽器裡打開"></p>
+
+**存進 Zotero**
+
+<p align="center"><img src="assets/animations/08-zotero.en.webp" width="840" alt="存進 Zotero：同一批論文存進 Zotero 新建的分類，連同 PDF 入庫，影響因子、分區和被引次數寫進條目的欄位"></p>
 
 ### 2. API key
 
@@ -238,6 +249,32 @@ paper-search school status --format text   # 查看是否裝好
 
 配置儲存在 `~/.config/paper-search-cli/config.json`，只有你自己能讀。下載資料夾、代理和自動更新等其他設定，見 [使用說明 · 其他設定](docs/guide.zh-Hant.md#其他設定)。
 
+### 3. Zotero
+
+Zotero 10 版本新增功能，允許其他軟體控制 Zotero 進行通訊，因此 PaperSearch 已加上此新功能，能直接控制 Zotero 進行讀寫。
+
+| 想做什麼 | 可以這樣說 |
+|---|---|
+| 存進 Zotero | `/paper-search` 把這次下載的論文連同補充材料存進 Zotero 的「SGLT2 心衰」分類 |
+| 下載前先查庫 | `/paper-search` 這 20 篇裡哪些 Zotero 裡已經有了？沒有的再下載 |
+| 補全缺的 PDF | `/paper-search` Zotero 裡「SGLT2 心衰」分類中沒有 PDF 的，下載補上 |
+| 整理 | `/paper-search` 給這幾篇加上「待讀」標籤，再放進「綜述素材」分類 |
+| 匯出 | `/paper-search` 把「SGLT2 心衰」分類匯出成 BibTeX；這三篇按 APA 格式列出參考文獻 |
+| 找重複 | `/paper-search` 看看 Zotero 裡有哪些重複的條目 |
+
+存進去是什麼樣子，見桌面擴展一節最後的[「存進 Zotero」](#1-桌面擴展)動圖。
+
+- **不重複**：存之前按 DOI、PMID、題名查庫。已有的條目不再新建，只放進你說的分類（同一個條目同時在幾個分類裡，不是複製一份）；已有 PDF 的不再掛第二份，缺 PDF 的補上。
+- **存進去什麼**：條目資訊（取自 Crossref、PubMed）、PDF 和補充材料；補充材料的標題和檔名帶 Supplementary。不想存補充材料，在設定視窗的 Zotero 頁關掉即可。
+- **先給你看再寫**：寫入前 AI 先列出要新建、要補的條目，你同意後才寫；刪除只移到 Zotero 的垃圾桶。
+- **重複條目**：只列出來，合併請在 Zotero 裡做。
+- **影響因子和被引次數（可選）**：在設定視窗的 Zotero 頁開啟後，存進去時把期刊的影響因子、分區（JCR、中科院或新銳分區，可選）和被引次數寫進你選的欄位，預設和 Zotero One 外掛的位置一樣；只填空著的欄位，要更新時讓 AI 更新指標。影響因子和分區需要 EasyScholar key。
+
+第一次用要在 Zotero 裡做兩件事，各做一次：
+
+1. 在 Zotero 的「Settings → 進階」裡勾選「允許此電腦上的其他應用程式與 Zotero 通訊」（讀取文獻庫）。
+2. 第一次寫入時 Zotero 會彈出授權視窗，選「Always Allow」（寫入文獻庫）。
+
 ## 更多文檔
 
 [使用說明](docs/guide.zh-Hant.md)：[命令示例](docs/guide.zh-Hant.md#命令示例)、[工作方式](docs/guide.zh-Hant.md#工作方式)、[檢索來源](docs/guide.zh-Hant.md#檢索來源)、[Agent Skill](docs/guide.zh-Hant.md#agent-skill)、[全部命令](docs/guide.zh-Hant.md#全部命令)、[排障](docs/guide.zh-Hant.md#排障)。也可以在終端執行 `paper-search tools --pretty` 查看全部工具和參數。
@@ -249,10 +286,9 @@ paper-search school status --format text   # 查看是否裝好
 接下來計劃做這幾件事：
 
 1. **進度膠囊優化**：提醒時機更准，學校登入頁能自動放行時不提前打擾；減少 Windows 上瀏覽器啟動、換頁時短暫跳到前台的情況，優化顯示效果。
-2. **並行下載**：不同出版社之間並行下載，同時處理多篇，縮短幾十上百篇的總耗時；每家出版社仍遵守下載上限。
-3. **檢索論文、搜正文片段再優化**：參考同類工具的做法，進一步提升檢索論文和搜正文片段的效果。
+2. **檢索論文、搜正文片段再優化**：參考同類工具的做法，進一步提升檢索論文和搜正文片段的效果。
 
-完整計劃見 [路線圖](docs/ROADMAP.zh.md)，原理和程式碼結構見 [架構說明](docs/ARCHITECTURE.zh.md)。還想要什麼功能，歡迎提 [Issue](https://github.com/dr-dumpling/PaperSearch/issues/new/choose) 和 PR；下載失敗或想支援某家出版社，請用對應的 Issue 模板，想自己加出版社規則見 [school/CONTRIBUTING.md](school/CONTRIBUTING.md)。
+完整計劃見 [路線圖](docs/ROADMAP.md)（英文），原理和程式碼結構見 [架構說明](docs/ARCHITECTURE.md)（英文）。還想要什麼功能，歡迎提 [Issue](https://github.com/dr-dumpling/PaperSearch/issues/new/choose) 和 PR；下載失敗或想支援某家出版社，請用對應的 Issue 模板，想自己加出版社規則見 [school/CONTRIBUTING.md](school/CONTRIBUTING.md)。
 
 ## 致謝
 

@@ -48,24 +48,24 @@ export async function autoUpdateSchool(
     release = lock();
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-      host.log(`学校订阅下载扩展没能自动更新：${(error as Error).message}。${MANUAL}`);
+      host.log(`桌面扩展没能自动更新：${(error as Error).message}。${MANUAL}`);
       return "failed";
     }
-    host.log(`学校订阅下载扩展要更新到 PaperSearch ${context.paperSearchVersion}，但另一个 PaperSearch 正在用它；这次不更新，下次用到时再更新。`);
+    host.log(`桌面扩展要更新到 PaperSearch ${context.paperSearchVersion}，但另一个 PaperSearch 正在用它；这次不更新，下次用到时再更新。`);
     return "busy";
   }
   try {
     // Another PaperSearch may have updated it just before the lock was taken.
     const installed = behind();
     if (!installed) return "not_needed";
-    host.log(`学校订阅下载扩展是 PaperSearch ${installed} 时装的，先更新到 ${context.paperSearchVersion} 再${next}` +
+    host.log(`桌面扩展是 PaperSearch ${installed} 时装的，先更新到 ${context.paperSearchVersion} 再${next}` +
       "（不想自动更新：paper-search config set PAPER_SEARCH_SCHOOL_AUTO_UPDATE false）。");
     await updateSchool(host, { force: false }, context);
     host.log(`扩展已更新，继续${next}。`);
     return "updated";
   } catch (error) {
     const log = error instanceof InstallError ? `（日志：${error.logFile}）` : "";
-    host.log(`学校订阅下载扩展没能自动更新：${(error as Error).message}${log}。${MANUAL}`);
+    host.log(`桌面扩展没能自动更新：${(error as Error).message}${log}。${MANUAL}`);
     return "failed";
   } finally {
     release();

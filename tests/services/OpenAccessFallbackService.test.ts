@@ -184,6 +184,31 @@ describe("OpenAccessFallbackService", () => {
     }
   });
 
+  it("does not look for a paper out after 2021 at Sci-Hub", async () => {
+    // User, 2026-11-30: Sci-Hub took no papers after December 2021; 55 papers of 2026 none found, 49 s each.
+    const scihubDownload = jest.fn(async () => "/tmp/scihub.pdf");
+    const run = (doi: string, metadata: Record<string, unknown> | null) => downloadWithFallback({
+      crossref: { getCapabilities: () => ({ download: false }), getPaperByDoi: async () => metadata },
+      scihub: { downloadPdf: scihubDownload },
+    } as any, { source: "crossref", paperId: doi, doi, useEntitledAccess: false });
+
+    const recent = await run("10.1000/sci-hub-2026", { title: "A 2026 paper", year: 2026 });
+    expect(scihubDownload).not.toHaveBeenCalled();
+    expect(recent.attempts).toContainEqual({
+      stage: "scihub",
+      status: "skipped",
+      message: "Sci-Hub has added no papers since 2021; this one came out in 2026.",
+    });
+    await run("10.1000/sci-hub-date", { title: "Dated", publishedDate: new Date("2023-05-01T00:00:00Z") });
+    expect(scihubDownload).not.toHaveBeenCalled();
+    // Online in 2021, in an issue of 2022: the earliest counts, Sci-Hub is tried.
+    await run("10.1000/sci-hub-2021", { title: "Out in 2021", year: 2022, publishedDate: new Date("2021-12-20T00:00:00Z") });
+    expect(scihubDownload).toHaveBeenCalledTimes(1);
+    // No year known: tried as before.
+    await run("10.1000/sci-hub-unknown", null);
+    expect(scihubDownload).toHaveBeenCalledTimes(2);
+  });
+
   it("allows callers to suppress the Sci-Hub fallback explicitly", async () => {
     const paper = articlePdf("10.1000/example");
     const scihubDownload = jest.fn(async () => paper);

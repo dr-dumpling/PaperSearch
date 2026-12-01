@@ -25,7 +25,7 @@ export async function exportFailureReport(options: {
   const input = JSON.stringify({ schemaVersion: 1, version: options.version, papers: selected.papers });
   if (Buffer.byteLength(input) > 8 * 1024 * 1024) throw new Error("记录超过 8 MiB，请用 --run 或 --doi 缩小范围。");
   const data = await runBackendExport(options.command, ["report-export", "--output", resolve(options.output)], input, "失败记录导出",
-    "学校订阅下载未返回导出结果，请更新支持 report-export 的版本。");
+    "桌面扩展未返回导出结果，请更新支持 report-export 的版本。");
   if (data.ok !== true) {
     // Only stable codes, never arbitrary exception text from an older backend.
     const code = typeof data.error === "string" ? data.error.split(";")[0] : "";
@@ -36,7 +36,7 @@ export async function exportFailureReport(options: {
   }
   if (data.schemaVersion !== 1 || data.path !== resolve(options.output) || data.reviewRequired !== true ||
       ![data.papers, data.files, data.bytes, data.incompletePapers].every((v) => Number.isInteger(v) && Number(v) >= 0)) {
-    throw new Error("学校订阅下载返回了不兼容的导出结果。");
+    throw new Error("桌面扩展返回了不兼容的导出结果。");
   }
   return data as unknown as ExportReportResult;
 }
@@ -71,7 +71,7 @@ export function runBackendExport(command: string, args: string[], input: string,
     });
     child.on("error", () => {
       clearTimeout(timer);
-      reject(new Error("无法启动学校订阅下载，请运行 paper-search school status 检查安装。"));
+      reject(new Error("无法启动桌面扩展，请运行 paper-search school status 检查安装。"));
     });
     child.stdin.on("error", () => { /* EPIPE: close reports unsupported/failed backend. */ });
     child.on("close", (code) => {

@@ -12,6 +12,7 @@ import {
   downloadTools
 } from '../capabilities/download/tools.js';
 import { proFeatures } from '../config/edition.js';
+import { ZOTERO_TOOLS } from '../capabilities/zotero/tools.js';
 import {
   GET_PAPER_BY_DOI_TOOL,
   SEARCH_PAPERS_TOOL
@@ -544,7 +545,7 @@ function createRegistrySearchTools(): CliTool[] {
   return tools;
 }
 
-const ALL_TOOLS: CliTool[] = [...BASE_TOOLS, ...createRegistrySearchTools()];
+const ALL_TOOLS: CliTool[] = [...BASE_TOOLS, ...createRegistrySearchTools(), ...ZOTERO_TOOLS];
 
 /** The tools as this edition offers them: without PaperSearch Pro's features (config/edition.ts), no Markdown. */
 export function toolList(pro: boolean = proFeatures()): CliTool[] {

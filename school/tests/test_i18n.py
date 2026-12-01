@@ -231,7 +231,9 @@ class EnglishTableTests(unittest.TestCase):
 
 # Texts of a tip that wraps (.mini-tip.wide, at most 286 px): 同时下载's last line, its English as the user settled it
 # (2026-11-29), on two lines; the browser test checks no text is cut short.
-WRAPPED = {"并行数越多，触发风控风险越高，建议合理设置"}
+WRAPPED = {"并行数越多，触发风控风险越高，建议合理设置",
+           # The Zotero page's tip names Zotero's option in Zotero's own words, as long as Zotero wrote them.
+           "允许此计算机上的其他应用程序与 Zotero 通讯"}
 
 # Characters only simplified Chinese writes: a Japanese text with one is Chinese left untranslated.
 SIMPLIFIED_ONLY = set("设载这们么个从为间开关页门题无还让该应网击查找进务错误说请轻见单时长发变选认样储读删钮译显图码复择优试权")
@@ -262,7 +264,8 @@ class OtherLanguagesTests(unittest.TestCase):
                     self.assertEqual([t for _, t in said if SIMPLIFIED_ONLY & set(t)], [])
                 else:
                     self.assertEqual([t for _, t in said if re.search(r"[\u4e00-\u9fff]", t)], [])
-                self.assertEqual([(zh, t) for zh, t in i18n.table(lang)["exact"].items() if len(t) > max(24, 2.6 * len(zh))], [])
+                self.assertEqual([(zh, t) for zh, t in i18n.table(lang)["exact"].items()
+                                  if len(t) > (80 if zh in WRAPPED else max(24, 2.6 * len(zh)))], [])
 
     def test_a_text_their_table_does_not_know_is_said_in_english(self):
         english = i18n.table("en")["exact"]
@@ -275,9 +278,9 @@ class OtherLanguagesTests(unittest.TestCase):
         self.assertEqual(i18n.translate("设置", "ja"), i18n.table("ja")["exact"]["设置"])
 
     def test_what_a_numbered_text_names_is_said_too(self):
-        # "更新学校订阅下载扩展出错" showed "Updating 学校订阅下载扩展 failed"; a school's name, in Traditional Chinese
+        # "更新学校订阅下载扩展出错" (now 桌面扩展) showed "Updating 学校订阅下载扩展 failed"; a school's name, in Traditional Chinese
         # characters (the French table's translator saw it, 2026-11-21).
-        self.assertEqual(i18n.translate("更新学校订阅下载扩展出错", "en"), f"Updating {i18n.table('en')['exact']['学校订阅下载扩展']} failed")
+        self.assertEqual(i18n.translate("更新桌面扩展出错", "en"), f"Updating {i18n.table('en')['exact']['桌面扩展']} failed")
         self.assertEqual(i18n.translate("没权限，换红木兰大学", "zh-Hant"), "沒權限，換紅木蘭大學")
         self.assertEqual(i18n.translate("没权限，换Hongmulan University", "en"), "No access, trying Hongmulan University")
 

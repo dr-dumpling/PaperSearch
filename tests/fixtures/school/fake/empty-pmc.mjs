@@ -1,5 +1,5 @@
 // The CLI fixture's synthetic DOIs have no repository copy. Never ask a live API.
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 
@@ -12,6 +12,18 @@ for (const mod of [http, https]) {
   };
 }
 
+// An open-access lane with papers left while the school's first download runs, for tests of what happens beside
+// it: with PAPER_SEARCH_TEST_PMC_HOLD_UNTIL, every paper after the first one looked up waits until that file is there
+// (the fake school backend writes it as that download begins), up to 30 s.
+let firstDoi;
+async function heldUntilDownloadBegins(doi) {
+  const marker = process.env.PAPER_SEARCH_TEST_PMC_HOLD_UNTIL;
+  if (!marker || (firstDoi ??= doi) === doi) return;
+  for (const end = Date.now() + 30_000; !existsSync(marker) && Date.now() < end;) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
 globalThis.fetch = async (input) => {
   const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
   const doi = url.searchParams.get('ids') || '';
@@ -19,9 +31,7 @@ globalThis.fetch = async (input) => {
       || url.pathname !== '/tools/idconv/api/v1/articles/' || !/^10\.1000\//i.test(doi)) {
     throw new Error(`Unexpected fetch in offline school backend CLI test: ${url.origin}${url.pathname}`);
   }
-  // A slower open-access lane, for tests of what happens beside a download.
-  const delay = Number(process.env.PAPER_SEARCH_TEST_PMC_DELAY_MS || 0);
-  if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+  await heldUntilDownloadBegins(doi.toLowerCase());
   if (process.env.PAPER_SEARCH_TEST_PMC_LOG) {
     appendFileSync(process.env.PAPER_SEARCH_TEST_PMC_LOG, `${doi.toLowerCase()}\n`);
   }

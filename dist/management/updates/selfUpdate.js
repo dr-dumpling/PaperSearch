@@ -15,6 +15,7 @@ import axios from "axios";
 import { USER_AGENT } from "../../config/constants.js";
 import { GITHUB_LOGIN_REQUIRED, githubLoginMissing, githubToken } from "../pro/install.js";
 import { compareStableRelease, queryLatestStable, RELEASE_NOTES } from "./index.js";
+import { mirrorMode, NPM_MIRROR, NPM_OFFICIAL, orderSources, userNpmRegistry } from "../mirrors.js";
 /** The package's own update source: `github:<owner>/<repo>#<branch>`, else npm. */
 export function updateSourceOf(pkg) {
     const given = String(pkg?.paperSearch?.updateFrom ?? "");
@@ -153,7 +154,23 @@ export function npmCommand(execPath = process.execPath, platform = process.platf
         : join(dirname(execPath), "..", "lib", "node_modules", "npm", "bin", "npm-cli.js");
     return existsSync(cli) ? [execPath, cli] : [platform === "win32" ? "npm.cmd" : "npm"];
 }
-/** The version ``checked`` found, installed over this one with npm (-g). */
+/**
+ * The registries npm installs from, in turn ("" is npm's own setting): the user's when they set one, else npm's
+ * registry or npmmirror, the faster first (mirrors.ts). The package's dependencies come from it too.
+ */
+async function npmRegistries(env, probe, userRegistry) {
+    if (userRegistry ?? userNpmRegistry(env))
+        return [""];
+    const order = await orderSources([
+        { name: "npm", official: true, probeUrl: `${NPM_OFFICIAL}/papersearch/latest`, value: "" },
+        { name: "npmmirror", official: false, probeUrl: `${NPM_MIRROR}/papersearch/latest`, value: NPM_MIRROR },
+    ], mirrorMode(env), probe);
+    return order.map((candidate) => candidate.value);
+}
+/**
+ * The version ``checked`` found, installed over this one with npm (-g). An install that fails for any reason but
+ * permissions is tried once more from the other registry.
+ */
 export async function installSelf(checked, options) {
     const npm = options.npm ?? npmCommand();
     const run = options.run ?? ((argv) => {
@@ -175,9 +192,16 @@ export async function installSelf(checked, options) {
             target = join(folder, `papersearch-${checked.latest}.tgz`);
             writeFileSync(target, Buffer.from(response.data));
         }
-        const done = run([...npm, "install", "-g", ...(options.prefix ? ["--prefix", options.prefix] : []), "--no-audit", "--no-fund", target]);
+        const deniedBy = (stderr) => /EACCES|EPERM|permission denied/i.test(stderr);
+        let done = { status: 1, stderr: "" };
+        for (const registry of await npmRegistries(options.env ?? process.env, options.probe, options.userRegistry)) {
+            done = run([...npm, "install", "-g", ...(options.prefix ? ["--prefix", options.prefix] : []), "--no-audit", "--no-fund",
+                ...(registry ? [`--registry=${registry}`] : []), target]);
+            if (done.status === 0 || deniedBy(done.stderr))
+                break;
+        }
         if (done.status !== 0) {
-            const denied = /EACCES|EPERM|permission denied/i.test(done.stderr);
+            const denied = deniedBy(done.stderr);
             return { ok: false, code: denied ? "npm_permission_denied" : "npm_install_failed",
                 message: denied ? "没有权限更新全局安装的 PaperSearch，请在终端运行更新命令" : "更新 PaperSearch 出错" };
         }

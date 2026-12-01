@@ -59,7 +59,7 @@ export function apiKeyHint(key: string): string {
   const url = apiKeySignupUrl(key);
   const enter = `run \`${apiKeySetupCommand(key)}\` in your own terminal`
     + (SETTINGS_WINDOW_KEYS.has(key)
-      ? `; with school subscription downloads installed, \`paper-search settings ${key}\` opens a window for it instead`
+      ? `; with the desktop extension installed, \`paper-search settings ${key}\` opens a window for it instead`
       : "");
   return url ? `Get one at ${url}, then ${enter}.` : `${enter[0].toUpperCase()}${enter.slice(1)}.`;
 }

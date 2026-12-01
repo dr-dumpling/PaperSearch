@@ -159,7 +159,7 @@ describe("setup command", () => {
     });
 
     expect(result.status).toBe(0);
-    expect(result.stderr).toContain("Install school subscription downloads?");
+    expect(result.stderr).toContain("Install the desktop extension?");
     const output = JSON.parse(result.stdout);
     expect(output.school).toEqual({ installed: false, asked: true });
     expect(output.nextSteps.join(" ")).toContain("paper-search school install");

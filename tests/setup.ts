@@ -18,6 +18,10 @@ process.env.PAPER_SEARCH_RUNLOG_DIR = mkdtempSync(join(tmpdir(), 'paper-search-r
 process.env.DEFAULT_DOWNLOAD_PATH = mkdtempSync(join(tmpdir(), 'paper-search-downloads-'));
 // CLI runs from tests never update the user's installed Skill; the sync's own tests turn it on.
 process.env.PAPER_SEARCH_SKILL_AUTO_UPDATE = 'false';
+// No test reaches the Zotero of the computer it runs on, nor starts one: an address nothing answers at and a
+// program that is not there. The tests of Zotero point at their own stand-in (tests/helpers/fakeZotero.ts).
+process.env.PAPER_SEARCH_ZOTERO_URL = 'http://127.0.0.1:9';
+process.env.PAPER_SEARCH_ZOTERO_EXECUTABLE = join(tmpdir(), 'paper-search-no-zotero');
 // Version checks have their own injected transport tests; other tests stay offline.
 process.env.PAPER_SEARCH_UPDATE_NOTIFY = 'false';
 // A development shell (maintainer/dev-env.sh) does not reach the tests: they set what they need.

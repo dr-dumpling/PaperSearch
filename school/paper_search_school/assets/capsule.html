@@ -312,6 +312,46 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .nav-sub { font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nav-sub + .nav-sub { margin-top: 1px; }
 .settings-note { font-size: 11px; color: var(--ok); margin-top: 8px; }
+/* The Zotero page: three rows of one height whatever they say (user, 2026-11-30). */
+.settings .zotero-ok { color: var(--ok); }
+.settings .zotero-old { color: var(--warn-dot); }
+.settings .zotero-rows .row { height: 47px; box-sizing: border-box; padding-top: 0; padding-bottom: 0; }
+.settings .zotero-rows ~ .err { text-align: left; margin: 6px 0 0; }
+.settings .zotero-hint { background: var(--fill); border-radius: 8px; padding: 9px 12px; margin-top: 4px; font-size: 12px; line-height: 1.7; }
+.settings .zotero-hint b { font-weight: 600; }
+.settings .zotero-hint div { text-wrap: balance; }
+/* The two steps that turn the library on: its number, or a tick once done. */
+.settings .zotero-step { display: flex; align-items: flex-start; gap: 8px; }
+.settings .zotero-step + .zotero-step { margin-top: 6px; }
+.settings .zotero-n { flex: none; width: 16px; height: 16px; margin-top: 2px; border-radius: 50%; background: var(--edge); font-size: 11px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center; }
+.settings .zotero-step.done { color: var(--dim); }
+.settings .zotero-step.done .zotero-n { background: none; color: var(--ok); }
+.settings .zotero-step.done .zotero-n svg.i { width: 14px; height: 14px; stroke-width: 2.4; }
+.nav-row svg.zotero-z { flex: none; }
+/* Lines break between words only (Japanese and Korean would split a word, leaving one character on a line). */
+.settings .zotero-rows .row > span:first-child { min-width: 0; padding-right: 12px; word-break: keep-all; overflow-wrap: break-word; }
+/* Each row its name, an arrow and one menu (user, 2026-12-01: in Japanese and French a row of two menus ran out of the
+   card); the menus as wide as the widest, the names taking what is left, on two lines when they must. */
+.settings .zotero-metrics { grid-template-columns: minmax(0, 1fr) auto auto; }
+.settings .zotero-metrics .sub-row > span:first-child { color: var(--fg); min-width: 0; word-break: keep-all; overflow-wrap: break-word; }
+.settings .zotero-need > span { word-break: keep-all; overflow-wrap: break-word; }
+.settings .zotero-need .btn { flex: none; white-space: nowrap; }
+.settings .zotero-metrics .zotero-to { color: var(--faint); }
+.settings .zotero-metrics .pick-wrap, .settings .zotero-metrics .pick { width: 100%; }
+.settings .zotero-need { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 0;
+                         font-size: 12px; color: var(--warn-dot); border-bottom: 0.5px solid var(--line); }
+.settings .pick-wrap { position: relative; display: inline-flex; }
+.settings .pick { display: inline-flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 76px; height: 24px; padding: 0 5px 0 9px;
+                  border: 0.5px solid var(--line); border-radius: 6px; background: var(--bg); font: inherit; font-size: 12px; color: var(--fg); white-space: nowrap; cursor: pointer; }
+.settings .pick svg.i { width: 13px; height: 13px; color: var(--dim); }
+.settings .pick-menu { position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 6; min-width: 120px; box-sizing: border-box; padding: 4px;
+                       background: var(--bg); border-radius: 10px; box-shadow: 0 0 0 0.5px var(--line), 0 6px 20px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.08); }
+.settings .pick-menu button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 5px 8px; white-space: nowrap;
+                              border: none; border-radius: 6px; background: none; font: inherit; font-size: 12px; color: var(--fg); text-align: left; cursor: pointer; }
+.settings .pick-menu button:hover { background: var(--hover); }
+.settings .pick-menu button[aria-checked="true"] { color: var(--accent); }
+.settings .pick-menu button svg.i { width: 14px; height: 14px; }
 .key-group { font-size: 11px; color: var(--faint); margin: 12px 0 2px; }
 /* The home page's last line (user, 2026-11-21): PaperSearch Pro, a blue link at its left; the language at its
    right, one menu of the languages each in its own name. Installed, Pro's features are rows above, marked Pro. */
@@ -673,7 +713,7 @@ function trOne(core, table = TABLES[lang]) {
   let said = Object.hasOwn(table.exact, core) ? table.exact[core] : null;
   if (said === null) {
     const found = table.patterns.find(([pattern]) => pattern.test(core));
-    // What the text names in it is said too where it is a text of the table ("更新学校订阅下载扩展出错"); a name keeps
+    // What the text names in it is said too where it is a text of the table ("更新桌面扩展出错"); a name keeps
     // its words, in Traditional Chinese its characters ("没权限，换红木兰大学").
     if (found) {
       const parts = found[0].exec(core);
@@ -823,7 +863,7 @@ let settingsDraft = {};
 let notifyCheck = null;  // the notification check under the switch: {state: testing, sent, off, unseen or failed}
 // Settings pages: "home" lists download, wait and keys. settingsOnly: this window was started
 // just to show them (`paper-search-school settings`), so it closes with them unless a download runs.
-const SETTINGS_PAGES = ["home", "about", "download", "wait", "keys", "pro", "markdown", "login"];
+const SETTINGS_PAGES = ["home", "about", "download", "wait", "keys", "zotero", "pro", "markdown", "login"];
 // PaperSearch Pro's pages (config/edition.ts): Pro itself (installing it, its version and updates), and
 // each of its features (user, 2026-11-19: the Markdown, the school's sign-in, more to come).
 const PRO_PAGES = ["pro", "markdown", "login"];
@@ -1434,6 +1474,7 @@ function settingsHome() {
       [[hourly ? "每家每小时 " + hourly.value + " 篇" : "", parallelLine()].filter(Boolean).join(" · ")]],
     ["wait", "clock", "等待和提醒", [login ? "登录页 " + login.value + " 秒" : "", "系统通知" + (notifyOn ? "开" : "关")]],
     ["keys", "key", "API key", [apiKeys && apiKeys.ok ? "已填 " + apiKeys.filled + "/" + apiKeys.total : ""]],
+    ["zotero", "zotero", "Zotero", [zoteroLine()]],
   ];
   const installed = proOn() && !!(proStatus && proStatus.ok && proStatus.installed);
   // Pro not there: one row of its own, last, to 关于 PaperSearch where it is introduced (user, 2026-11-21: 乙, its
@@ -1461,7 +1502,7 @@ function languageMenu() {
 function navRow([page, glyph, title, sub, badge, folderFirst, more]) {
   // folderFirst: its line is a folder, fitted to the line once drawn (fitPaths).
   const fitted = folderFirst && sub[0] ? ' data-path="' + esc(sub[0]) + '"' : "";
-  return '<button type="button" class="nav-row" data-act="settings_page" data-page="' + page + '">' + (glyph === "pro-app" ? appIcon(16, true) : icon(glyph))
+  return '<button type="button" class="nav-row" data-act="settings_page" data-page="' + page + '">' + (glyph === "pro-app" ? appIcon(16, true) : glyph === "zotero" ? zoteroIcon() : icon(glyph))
     + '<span class="nav-text"><span class="nav-title">' + esc(title)
     + (badge ? '<span class="pro-pill feature">' + esc(badge) + "</span>" : "") + '</span><span class="nav-sub"' + fitted + ">"
     + esc(sub.filter(Boolean).join(" · ")) + "</span>"
@@ -1718,14 +1759,14 @@ function siteGroups(sites) {
   return groups.filter(([, names]) => names.length);
 }
 
-// What Pro does now and what is coming (user, 2026-11-21: Zotero, a map of related papers as ResearchRabbit
-// draws one, and new papers pushed by subscription), on its page, installed or not.
+// What Pro does now and what is coming (user, 2026-11-21: a map of related papers as ResearchRabbit draws one, and new
+// papers pushed by subscription; Zotero, at first among them, is the public edition's since 2026-12-01), on its page,
+// installed or not.
 const PRO_NOW = [
   ["file", "Markdown 全文", "出版社原文转成 Markdown，图表、公式完整"],
   ["lock", "学校自动登录", "学校登录页自动填写账号，批量下载不用守着"],
 ];
 const PRO_COMING = [
-  ["Zotero 整合", "文献库里缺 PDF 的条目自动补下，挂回原条目"],
   ["文献关系图", "从一篇论文出发，沿引用找相关文献，画成关系图"],
   // User, 2026-11-21: what each one wants, pushed to them.
   ["文献订阅", "按关注的主题、期刊或作者，定期推送新论文"],
@@ -1780,7 +1821,7 @@ function proNeeded() {
 // 关于 PaperSearch (user, 2026-11-21, as drawn): its icon, name and version, and its update, Pro's with it; then Pro.
 // Not bought: its features, what is coming (计划中 after each name), 激活 Pro at the foot. Bought: the icon Pro's, Pro
 // beside the name (the line shifted a little to the right), its state, what is coming, 提交 issue.
-const UPDATE_STEPS = { paper_search: "PaperSearch", school: "学校订阅下载扩展", skills: "Skill", pro: "Pro" };
+const UPDATE_STEPS = { paper_search: "PaperSearch", school: "桌面扩展", skills: "Skill", pro: "Pro" };
 function versionLine() {
   const running = versionInfo.running || versionCheck.current || "";
   const at = (said) => (running ? running + " · " : "") + said;
@@ -2264,8 +2305,138 @@ function holdSettingsHeight() {
   if (over > 0) spacer.style.height = Math.max(0, short - over) + "px";
 }
 
+// --- Zotero (user, 2026-11-30) ---------------------------------------------------------------
+// What `paper-search zotero` says, asked through the backend (zotero_page.py): null until the first answer.
+let zotero = null, zoteroWatch = 0, zoteroNote = "";
+// A journal's metrics written into its items (user, 2026-12-01): off by default; each into a field the user picks, among
+// those a journal article has and seldom uses, by Zotero's own names; Zotero One's places by default. The zone of one of
+// EasyScholar's tables, JCR's first (users abroad know no other); 新锐分区 is the one Zotero One writes. A Chinese
+// window starts on 中科院升级版, the others on JCR's quartiles; the choice is saved as the switch is turned on.
+const ZOTERO_FIELDS = [["libraryCatalog", "文库编目"], ["callNumber", "索书号"], ["archive", "档案"], ["archiveLocation", "档案编号"],
+  ["rights", "版权"], ["extra", "其他"]];
+// 其他 is also a group's name on the schools' page (Other): the Extra field's name, Zotero's own in each language, is said here.
+const ZOTERO_EXTRA = { zh: "其他", "zh-Hant": "額外增列", en: "Extra", ja: "その他", ko: "추가사항", fr: "Extra" };
+const zoteroFields = () => ZOTERO_FIELDS.map(([id, name]) => [id, id === "extra" ? ZOTERO_EXTRA[lang] || name : name]);
+const ZOTERO_ZONES = [["jcr", "JCR 分区"], ["cas_upgraded", "中科院升级版"], ["cas_base", "中科院基础版"], ["xr", "新锐分区"]];
+const ZOTERO_METRICS = { on: false, fields: { impact: "libraryCatalog", zone: "callNumber", citations: "archiveLocation" } };
+let zoteroPick = "";  // the metrics' menu that is open: impact, zone, citations, or table
+const zoteroMetrics = () => {
+  const m = (zotero && zotero.metrics) || {};
+  return { ...ZOTERO_METRICS, zone: String(lang).startsWith("zh") ? "cas_upgraded" : "jcr", ...m, fields: { ...ZOTERO_METRICS.fields, ...(m.fields || {}) } };
+};
+function zoteroPickButton(which, options, value) {
+  const open = zoteroPick === which, name = (options.find(([id]) => id === value) || options[0])[1];
+  return '<span class="pick-wrap"><button type="button" class="pick" data-act="zotero_pick" data-pick="' + which + '" aria-haspopup="menu" aria-expanded="'
+    + open + '">' + esc(name) + icon(open ? "up" : "down") + "</button>"
+    + (open ? '<div class="pick-menu" role="menu">' + options.map(([id, label]) => '<button type="button" role="menuitemradio" data-act="zotero_pick_set" data-pick="'
+      + which + '" data-value="' + id + '" aria-checked="' + (id === value) + '"><span>' + esc(label) + "</span>" + (id === value ? icon("tick") : "") + "</button>").join("")
+      + "</div>" : "") + "</span>";
+}
+function zoteroMetricRows() {
+  const m = zoteroMetrics();
+  const row = '<div class="row"><span>' + esc("写入影响因子和被引次数") + '</span><button class="switch' + (m.on ? " on" : "")
+    + '" data-act="zotero_metrics" role="switch" aria-checked="' + m.on + '" aria-label="' + esc("写入影响因子和被引次数") + '"></button></div>';
+  if (!m.on) return { row, panel: "" };
+  // The name, an arrow to its field: where it is written.
+  const into = (name, which) => '<div class="sub-row"><span>' + esc(name) + '</span><span class="zotero-to" aria-hidden="true">→</span>'
+    + zoteroPickButton(which, zoteroFields(), m.fields[which]) + "</div>";
+  // The impact factor and the zone come from EasyScholar: without its key only the citations are written.
+  const need = zotero && zotero.easyscholar === false ? '<div class="zotero-need"><span>' + esc("影响因子和分区需要 EasyScholar key")
+    + '</span><button type="button" class="btn" data-act="settings_page" data-page="keys" data-service="easyscholar">' + esc("填写") + "</button></div>" : "";
+  const panel = '<div class="sub-panel zotero-metrics">' + need
+    // Which table first, then where each goes (user, 2026-12-01).
+    + '<div class="sub-row"><span>' + esc("分区版本") + "</span><span></span>" + zoteroPickButton("table", ZOTERO_ZONES, m.zone) + "</div>"
+    + into("影响因子", "impact") + into("分区", "zone") + into("被引次数", "citations") + "</div>";
+  return { row, panel };
+}
+// Zotero's own mark (the Z of its logo) as the row's icon, in the colour of the other rows' icons.
+function zoteroIcon() {
+  return '<svg class="zotero-z" width="16" height="16" viewBox="-5 3.2 26 26" aria-hidden="true">'
+    + '<path d="M15.541,8.359,4.032,23.48H15.96V26H0V23.983L11.507,8.863H.588V6.344H15.541Z" fill="currentColor"/></svg>';
+}
+// The home page's line under Zotero: what is there, and what is still to do, said outright (user, 2026-11-30:
+// 还差一步 told nobody which step). Reading and writing are one thing here: on only when both are.
+function zoteroLine() {
+  // Always a line, as the other rows have (user, 2026-12-01): while the state is asked, and why it could not be told.
+  if (!zotero) return "正在查看…";
+  if (zotero.problem && !zotero.running && !zotero.version && zotero.problem !== "zotero_not_running") {
+    return { command_missing: "找不到 paper-search 命令", timeout: "查看 Zotero 的状态超时" }[zotero.problem] || "没能查看 Zotero 的状态";
+  }
+  if (!zotero.running) return "没有打开";
+  // A Zotero before 10 is updated first, whatever else is done: before 7 it has not even the option to tick.
+  if (zoteroOld(zotero)) return "未开启 · 需把 Zotero 升级到 10";
+  if (!zotero.read) return "未开启 · 需在 Zotero 里设置";
+  if (zotero.write === "allowed") return "已连接 · " + zotero.version;
+  return zotero.write === "old" ? "未开启 · 需把 Zotero 升级到 10" : "未开启 · 还需允许写入";
+}
+// Asked again every two seconds while the Zotero page is open: the option ticked in Zotero, or its dialog answered,
+// shows by itself. Drawn again only when something changed (a tip being read stays).
+async function watchZotero() {
+  const mine = ++zoteroWatch;
+  for (;;) {
+    let answer;
+    try { answer = await api().zotero_state(); } catch (error) { answer = { problem: "failed" }; }
+    if (mine !== zoteroWatch) return;
+    const changed = JSON.stringify(answer) !== JSON.stringify(zotero);
+    zotero = answer;
+    const shown = panel === "settings" && (settingsPage === "home" || settingsPage === "zotero");
+    if (changed && shown) render(true);
+    if (!(panel === "settings" && settingsPage === "zotero")) return;
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    if (mine !== zoteroWatch) return;
+  }
+}
+// What an asking for writing came to when it was not allowed, and why nothing can be shown.
+const ZOTERO_PROBLEMS = {
+  zotero_write_denied: "在 Zotero 的弹窗里选了“拒绝”，没有允许写入",
+  zotero_write_once: "只允许了一次；请再点“允许”，并在弹窗里选“始终允许”",
+  zotero_no_answer: "Zotero 的弹窗没有等到回答",
+  zotero_write_busy: "Zotero 暂时不再弹窗，请一分钟后再试",
+  zotero_not_running: "没能打开 Zotero，请自己打开它",
+  command_missing: "找不到 paper-search 命令，没法查看 Zotero 的状态",
+  timeout: "查看 Zotero 的状态超时",
+  failed: "没能查看 Zotero 的状态",
+};
+// A Zotero that is open and before 10: it cannot be written to, and before 7 has no local interface at all.
+const zoteroOld = (z) => !!z && z.running && parseInt(z.version, 10) > 0 && parseInt(z.version, 10) < 10;
+// The same three rows whatever the state (user, 2026-11-30): Zotero and its version, the library read and written,
+// the switch for supplementary files. Reading and writing are one row: the whole of it needs both, so the user is
+// told one thing, on or not. Until it is on, everything there is to do is listed under the rows as numbered steps,
+// the ones done ticked: updating Zotero first when it is before 10 (a user of an older one would look in vain for
+// the option the next step names), then the option, then Zotero's dialog. Nothing is kept in a tip.
+const ZOTERO_UPDATE = ["把 Zotero 升级到 10 或更高版本", "在 Zotero 的“帮助 → 检查更新”里升级", false];
+const ZOTERO_TICK = ["在 Zotero 的“设置 → 高级”里勾选", "允许此计算机上的其他应用程序与 Zotero 通讯", true];
+const ZOTERO_ALLOW = ["点“允许”后，在 Zotero 弹出的窗口里选", "始终允许", true];
+function settingsZotero() {
+  const z = zotero || {};
+  const none = '<span class="dim">—</span>', dim = (text) => '<span class="dim">' + esc(text) + "</span>";
+  const ok = (text) => '<span class="zotero-ok">' + esc(text) + "</span>";
+  const amber = (text) => '<span class="zotero-old">' + text + "</span>";
+  const button = (act, text) => '<button type="button" class="btn primary" data-act="' + act + '">' + esc(text) + "</button>";
+  const old = zoteroOld(z);
+  // Its version alone says it is open.
+  const app = !zotero ? none : !z.running ? button("zotero_open", "打开")
+    : old ? amber(esc(z.version) + " · " + esc("需要升级")) : dim(z.version);
+  // A row that cannot say its state yet says what comes first, not a dash.
+  const library = !zotero ? none : !z.running ? dim("需先打开 Zotero") : old || !z.read ? amber(esc("未开启"))
+    : z.write === "allowed" ? ok("已开启") : z.asking ? dim("等待确认…") : button("zotero_allow", "允许");
+  const problem = zoteroNote || (z.problem ? ZOTERO_PROBLEMS[z.problem] || ZOTERO_PROBLEMS.failed : "");
+  const steps = [...(old ? [[ZOTERO_UPDATE, false]] : []), [ZOTERO_TICK, !!z.read], [ZOTERO_ALLOW, false]];
+  const hint = !z.running || (!old && z.write === "allowed") ? "" : '<div class="zotero-hint" role="status">'
+    + steps.map(([[first, second, bold], done], at) => '<div class="zotero-step' + (done ? " done" : "") + '"><span class="zotero-n">'
+      + (done ? icon("tick") : at + 1) + "</span><span><div>" + esc(first) + "</div><div>" + (bold ? "<b>" + esc(second) + "</b>" : esc(second))
+      + "</div></span></div>").join("") + "</div>";
+  const metrics = zoteroMetricRows();
+  return settingsHead("Zotero") + '<div class="zotero-rows">'
+    + '<div class="row"><span>Zotero</span>' + app + "</div>"
+    + '<div class="row"><span>' + esc("读写文献库") + "</span>" + library + "</div>"
+    + '<div class="row"><span>' + esc("补充材料也存进 Zotero") + '</span><button class="switch' + (z.supplements !== false ? " on" : "")
+    + '" data-act="zotero_supplements" role="switch" aria-checked="' + (z.supplements !== false) + '" aria-label="' + esc("补充材料也存进 Zotero") + '"></button></div>'
+    + metrics.row + "</div>" + metrics.panel + hint + (problem ? '<div class="err" role="status">' + esc(problem) + "</div>" : "");
+}
+
 function settingsCard() {
-  const page = { download: settingsDownload, wait: settingsWait, keys: settingsKeys,
+  const page = { download: settingsDownload, wait: settingsWait, keys: settingsKeys, zotero: settingsZotero,
     about: settingsAbout,
     ...(proOn() ? { pro_activate: settingsProActivate, markdown: settingsMarkdown, login: settingsLogin,
                     login_schools: settingsLoginSchools } : {}) }[settingsPage] || settingsHome;
@@ -2352,6 +2523,7 @@ async function openSettings(request) {
   const asked = pageNamed(request.page);
   settingsPage = SETTINGS_PAGES.includes(asked) && (!PRO_PAGES.includes(asked) || proOn()) ? asked : "home";
   refreshVersions();
+  watchZotero();
   editing = settingsPage === "keys" ? request.service || "" : "";
   editValues = editing ? await savedValues(editing) : {};
   loginShown = false;
@@ -2673,6 +2845,8 @@ async function act(action, target) {
         schoolQuery = ""; schoolFound = null; confirmForget = ""; await loadLoginValues();
         loginAdding = !loginOpen;  // no school yet: straight to finding one
       }
+      if (settingsPage === "zotero") { zoteroNote = ""; zoteroPick = ""; watchZotero(); }
+      if (settingsPage === "keys" && target.dataset.service) { editing = target.dataset.service; editValues = await savedValues(editing); }
       if (settingsPage === "login_schools") {
         supportFilter = ""; supportOpen = ""; supportRegions = new Set(); supportParts = new Set(); supportBack = 0; supportList = null; render(true);
         try { supportList = await api().school_support_list(); } catch (error) { supportList = { ok: false, error: "读取失败" }; }
@@ -2917,6 +3091,58 @@ async function act(action, target) {
       } finally { target.disabled = false; }
       return;
     }
+    case "zotero_open": {
+      // Zotero started for the user, and what it says once it answers.
+      target.disabled = true; zoteroNote = "";
+      try { zotero = await api().zotero_open(); } catch (error) { zotero = { problem: "failed" }; }
+      return render(true);
+    }
+    case "zotero_allow": {
+      // Zotero's own dialog comes up; the watch shows 等待确认… until it is answered.
+      target.disabled = true; zoteroNote = "";
+      try { await api().zotero_allow(); } catch (error) { zoteroNote = ZOTERO_PROBLEMS.failed; }
+      zotero = { ...(zotero || {}), asking: !zoteroNote, problem: "" };
+      return render(true);
+    }
+    case "zotero_metrics":
+    case "zotero_pick_set": {
+      // One field holds one of them: a field another one had is swapped with it (其他, the Extra field, takes lines of all).
+      const m = zoteroMetrics(), which = target.dataset.pick, value = target.dataset.value;
+      const wanted = { on: m.on, zone: m.zone, fields: { ...m.fields } };
+      if (action === "zotero_metrics") wanted.on = !m.on;
+      else if (which === "table") wanted.zone = value;
+      else {
+        const other = Object.keys(wanted.fields).find((name) => name !== which && wanted.fields[name] === value && value !== "extra");
+        if (other) wanted.fields[other] = m.fields[which];
+        wanted.fields[which] = value;
+      }
+      zoteroPick = ""; target.disabled = true;
+      try {
+        const result = await api().set_zotero_metrics(wanted);
+        if (!result.ok) throw new Error(result.error || "设置保存失败");
+        zotero = { ...(zotero || {}), metrics: result.metrics };
+        zoteroNote = "";
+      } catch (error) {
+        zoteroNote = error.message || "设置保存失败";
+      }
+      return render(true);
+    }
+    case "zotero_pick":
+      zoteroPick = zoteroPick === target.dataset.pick ? "" : target.dataset.pick;
+      return render(true);
+    case "zotero_supplements": {
+      target.disabled = true;
+      const wanted = !(zotero && zotero.supplements !== false);
+      try {
+        const result = await api().set_zotero_supplements(wanted);
+        if (!result.ok) throw new Error(result.error || "设置保存失败");
+        zotero = { ...(zotero || {}), supplements: result.supplements };
+        zoteroNote = "";
+      } catch (error) {
+        zoteroNote = error.message || "设置保存失败";
+      }
+      return render(true);
+    }
     case "retry": {
       target.disabled = true;
       try {
@@ -3107,6 +3333,11 @@ root.addEventListener("click", (event) => {
 // the window's drag, while which the page is not drawn again.
 document.addEventListener("pointerdown", (event) => {
   if (languageOpen && !event.target.closest(".lang-wrap")) closeLanguageMenu();
+  if (zoteroPick && !event.target.closest(".pick-wrap")) {
+    zoteroPick = "";
+    root.querySelector(".pick-menu")?.remove();
+    root.querySelector(".pick[aria-expanded=true]")?.setAttribute("aria-expanded", "false");
+  }
   if (loginMenu && !event.target.closest(".ls-menu, .ls-dots")) {
     loginMenu = "";
     root.querySelector(".ls-menu")?.remove();

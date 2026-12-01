@@ -1,4 +1,4 @@
-export declare const LOGIN_UNAVAILABLE = "\u767B\u5F55\u5B66\u6821\u8981\u7528\u5B66\u6821\u8BA2\u9605\u4E0B\u8F7D\uFF1A\u5148\u8FD0\u884C paper-search school install\u3002";
+export declare const LOGIN_UNAVAILABLE = "\u767B\u5F55\u5B66\u6821\u8981\u7528\u684C\u9762\u6269\u5C55\uFF1A\u5148\u8FD0\u884C paper-search school install\u3002";
 export declare const LOGIN_NO_SCREEN = "\u767B\u5F55\u5B66\u6821\u8981\u5728\u770B\u5F97\u89C1\u7684\u6D4F\u89C8\u5668\u91CC\u5B8C\u6210\uFF0C\u8FD9\u53F0\u7535\u8111\u6CA1\u6709\u56FE\u5F62\u754C\u9762\u3002";
 type Run = (file: string, args: string[], env: Record<string, string | undefined>) => Promise<{
     stdout: string;

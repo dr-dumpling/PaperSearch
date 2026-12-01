@@ -188,6 +188,11 @@ export interface CapturedFulltextPage {
         url: string;
         file: string;
     }[];
+    /** The images of formulas given only as images, saved after the figures (2026-11-30). */
+    formulaImages?: {
+        url: string;
+        file: string;
+    }[];
 }
 export interface DownloadWithFallbackResult {
     /** Present when all earlier routes failed and an arXiv preprint was saved. */

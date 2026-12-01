@@ -24,7 +24,7 @@ export function settingsWindowEnv(paths, env = process.env) {
         ...schoolLoginEnv(env),
         [PRO_FEATURES_ENV]: proFeatures(env) ? "1" : "0" };
 }
-export const SETTINGS_WINDOW_UNAVAILABLE = "设置窗口随学校订阅下载一起安装：运行 paper-search school install。" +
+export const SETTINGS_WINDOW_UNAVAILABLE = "设置窗口随桌面扩展一起安装：运行 paper-search school install。" +
     "不装也可以在你自己的终端运行 paper-search setup <KEY> 填写 API key。";
 function runFile(file, args, env) {
     return new Promise((resolve) => {
@@ -58,7 +58,7 @@ export async function openSettingsWindow(options) {
         reply = JSON.parse(stdout.trim().split("\n").pop() || "");
     }
     catch {
-        reply = { ok: false, error: "设置窗口没有回应；运行 paper-search school status 检查学校订阅下载" };
+        reply = { ok: false, error: "设置窗口没有回应；运行 paper-search school status 检查桌面扩展" };
     }
     return code === 0 && reply.ok === true ? reply : { ...reply, ok: false, exitCode: code || 1 };
 }

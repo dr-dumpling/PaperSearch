@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import api_keys, download_directory, i18n, progress_view, user_settings
+from . import api_keys, download_directory, i18n, progress_view, user_settings, zotero_page
 from .edition import pro_features
 from .capsule_placement import Placement, Rect
 from .capsule_window import (_MacDrag, _cocoa_call, _enable_inactive_hover, _mac_button_held, _mac_pointer,
@@ -509,6 +509,36 @@ class Api:
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": f"保存失败：{type(exc).__name__}"}
         return {"ok": True, "retry": enabled}
+
+    # --- the settings' Zotero page (zotero_page.py): what `paper-search zotero` says ----------
+    def zotero_state(self) -> dict[str, Any]:
+        return zotero_page.state()
+
+    def zotero_open(self) -> dict[str, Any]:
+        return zotero_page.open_app()
+
+    def zotero_allow(self) -> dict[str, Any]:
+        return zotero_page.allow()
+
+    def set_zotero_supplements(self, enabled: bool) -> dict[str, Any]:
+        """补充材料也存进 Zotero saves immediately, like the other switches."""
+        if not isinstance(enabled, bool):
+            return {"ok": False, "error": "开关必须为开启或关闭"}
+        try:
+            return {"ok": True, "supplements": zotero_page.set_supplements(enabled)}
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": f"保存失败：{type(exc).__name__}"}
+
+    def set_zotero_metrics(self, wanted: dict[str, Any]) -> dict[str, Any]:
+        """写入影响因子和被引次数, its zone and fields: saved at once, like the other switches."""
+        if not isinstance(wanted, dict):
+            return {"ok": False, "error": "设置保存失败"}
+        try:
+            return {"ok": True, "metrics": zotero_page.set_metrics(wanted)}
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        except OSError as exc:
+            return {"ok": False, "error": f"保存失败：{type(exc).__name__}"}
 
     # The settings' check of system notifications (user, 2026-11-10): a switch turned on,
     # or a test notification, says when the system keeps them from showing.

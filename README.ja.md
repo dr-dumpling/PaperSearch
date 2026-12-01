@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.svg" width="80" alt="PaperSearch のアイコン">
+  <img src="assets/logo/logo.svg" width="80" alt="PaperSearch のアイコン">
 </p>
 
 <h1 align="center">PaperSearch</h1>
@@ -13,7 +13,7 @@
   <a href="https://www.npmjs.com/package/papersearch"><img src="https://badgen.net/npm/v/papersearch?style=flat" alt="npm"></a>
   <a href="https://github.com/dr-dumpling/PaperSearch/actions/workflows/publish.yml"><img src="https://github.com/dr-dumpling/PaperSearch/actions/workflows/publish.yml/badge.svg" alt="公開ワークフローの状態"></a>
   <a href="https://nodejs.org/"><img src="https://badgen.net/npm/node/papersearch?style=flat" alt="必要な Node.js のバージョン"></a>
-  <a href="#1-学校購読ダウンロード"><img src="https://img.shields.io/badge/school%20login-eduGAIN%20%2B%20OpenAthens-7284CE?style=flat-square" alt="学校購読ダウンロード：eduGAIN の学術認証フェデレーションと OpenAthens"></a>
+  <a href="#1-デスクトップ拡張機能"><img src="https://img.shields.io/badge/school%20login-eduGAIN%20%2B%20OpenAthens-7284CE?style=flat-square" alt="学校購読ダウンロード：eduGAIN の学術認証フェデレーションと OpenAthens"></a>
   <a href="docs/guide.ja.md#agent-skill"><img src="https://img.shields.io/badge/Agent%20Skill-bundled-D97757?style=flat-square" alt="同梱の Agent Skill"></a>
   <a href="#クイックスタート"><img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-555555?style=flat-square" alt="macOS と Windows に対応"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-2F9E44?style=flat-square" alt="AGPL-3.0 ライセンス"></a>
@@ -21,20 +21,21 @@
 </p>
 
 <p align="center">
-  <a href="#デモ動画">デモ動画</a> · <a href="#クイックスタート">クイックスタート</a> · <a href="#1-学校購読ダウンロード">学校購読ダウンロード</a> · <a href="#2-api-キー">API キー</a> · <a href="docs/guide.ja.md">使い方</a> · <a href="docs/ARCHITECTURE.zh.md">アーキテクチャ</a> · <a href="docs/ROADMAP.zh.md">ロードマップ</a> · <a href="https://github.com/dr-dumpling/PaperSearch/issues/new/choose">問題を報告</a>
+  <a href="#デモ動画">デモ動画</a> · <a href="#クイックスタート">クイックスタート</a> · <a href="#1-デスクトップ拡張機能">デスクトップ拡張機能</a> · <a href="#2-api-キー">API キー</a> · <a href="#3-zotero">Zotero</a> · <a href="docs/guide.ja.md">使い方</a> · <a href="docs/ARCHITECTURE.md">アーキテクチャ</a> · <a href="docs/ROADMAP.md">ロードマップ</a> · <a href="https://github.com/dr-dumpling/PaperSearch/issues/new/choose">問題を報告</a>
 </p>
 
 PaperSearch は `paper-search` コマンドと同梱の Skill を提供します。インストールすると、Claude Code、Codex、DeepSeek、GLM、Kimi Code、Qwen Code、CodeBuddy など、ローカルのコマンドを実行できる AI ツールが次のことを代わりに行います：
 
 - **論文を検索**：PubMed、Crossref、OpenAlex、Semantic Scholar、arXiv など 20 以上のデータソースを一度に検索し、重複を DOI でまとめ、DOI を確認します。
 - **本文スニペットを検索**：Semantic Scholar が収録する論文本文から原文の文を探し、方法や結果の原文と出典を見つけます。
-- **雑誌の IF と四分位を調べる**：EasyScholar で JCR インパクトファクター、JCR 四分位、中国科学院（CAS）分区を調べます。
+- **雑誌の IF と四分位を調べる**：EasyScholar で JCR インパクトファクターと JCR 四分位を調べます。
 - **被引用と参考文献を調べる**：1 本の論文から、それを引用している研究と、それが引用している文献をたどります。
 - **全文と補足資料をダウンロード**：
   - OA 論文：そのままダウンロードします。
-  - 非 OA 論文：「[学校購読ダウンロード](#1-学校購読ダウンロード)」（推奨）か [API キー](#2-api-キー) を設定して使います。
+  - 非 OA 論文：「[学校購読ダウンロード](#1-デスクトップ拡張機能)」（推奨）か [API キー](#2-api-キー) を設定して使います。
+- **Zotero に保存**：ダウンロードした論文を補足資料ごと、パソコンの Zotero に保存します。保存前にライブラリを確認するので二重には保存しません。PDF のないアイテムを探して補う、タグやコレクションを整理する、参考文献を書き出すこともできます。プラグインもアカウントも不要で、すべてパソコンの中で完結します。
 
-<p align="center"><img src="assets/overview.en.png" width="840" alt="PaperSearch でできること：論文検索、本文スニペット検索、雑誌の IF と四分位、被引用と参考文献、全文と補足資料のダウンロード"></p>
+<p align="center"><img src="assets/images/01-overview.en.png" width="840" alt="PaperSearch でできること：論文検索、本文スニペット検索、雑誌の IF と四分位、被引用と参考文献、全文と補足資料のダウンロード、Zotero への保存"></p>
 
 ## デモ動画
 
@@ -66,22 +67,22 @@ Windows ではこのコマンドに Git が必要です。ない場合は先に 
 /paper-search 設定を開始してください
 ```
 
-AI はまず PaperSearch のコマンドラインプログラムをインストールするか尋ね、同意するとインストールしてから、学校購読ダウンロードと API キーの設定を案内します。
+AI はインストールするかを一度だけ尋ね、同意するとコマンドラインプログラムとデスクトップ拡張機能をまとめてインストールし、設定ウィンドウを開いてから学校を尋ねます。
 
-<p align="center"><img src="assets/install.en.webp" width="840" alt="インストールのデモ：AI に一文を送ると Skill をインストール。Skill を呼び出して「設定を開始してください」と言うと、確認してからコマンドラインプログラムをインストールし、使える機能を示して設定を案内する"></p>
+<p align="center"><img src="assets/animations/01-install.en.webp" width="840" alt="インストールのデモ：AI に一文を送ると Skill をインストール。Skill を呼び出して「設定を開始してください」と言うと、AI は一度だけ確認し、同意するとコマンドラインプログラムとデスクトップ拡張機能を 1 つのコマンドでインストールして、設定ウィンドウが開く"></p>
 
-### 2. 設定時に学校購読ダウンロードを追加
+### 2. 設定時にデスクトップ拡張機能を追加
 
-「設定を開始してください」と送ると、AI はまず[学校購読ダウンロード](#1-学校購読ダウンロード)をインストールするか尋ねます。学校のアカウントで非 OA 論文の全文と補足資料をダウンロードする機能で、Chrome が必要です（なければ一緒にインストールします）。同意した場合だけインストールし、終わると学校を尋ねて設定し、設定ウィンドウを開きます。
+その一度の確認に[デスクトップ拡張機能](#1-デスクトップ拡張機能)も含まれます。学校購読ダウンロード（学校のアカウントで非 OA 論文の全文と補足資料をダウンロード）、進捗カプセル、設定ウィンドウはこれで使えます。約 100 MB、Chrome が必要です（なければ一緒にインストールします）。同意するとコマンドラインプログラムと一緒にインストールし、設定ウィンドウを開いてから、学校を尋ねて設定します。グラフィカル画面のないコンピューター（サーバーなど）では、この拡張機能はインストールせず、尋ねもしません。
 
-<p align="center"><img src="assets/config.en.webp" width="840" alt="設定のデモ：「設定を開始してください」と言うと、AI は確認してから学校購読ダウンロードと Chrome をインストールし、学校を設定。その後、設定ウィンドウでキーを入力して「テスト」を押す。ダウンロード先、待機時間、通知もここで変更できる"></p>
+<p align="center"><img src="assets/animations/02-config.en.webp" width="840" alt="設定のデモ：AI が学校を尋ね、答えると設定する。設定ウィンドウで Crossref の連絡用メールアドレスを入力して「テスト」を押して保存し、Zotero ページでインパクトファクターと被引用数の書き込みをオンにして、分区の種類と書き込むフィールドを選ぶ"></p>
 
 ### 3. 必要に応じて API キーを入力
 
-「設定を開始してください」と送ると、AI はまず学校購読ダウンロードを使うか尋ね、選んだ方法に沿って一つずつ進めます：
+インストール後は次の二通りです：
 
-- **学校購読ダウンロードを使う場合**：API キー、ダウンロード先、待機時間、通知はすべて設定ウィンドウで入力し、キーごとに「テスト」を押して確認できます。あとで変えるときは、AI に設定を開いてもらうか、カプセルの歯車を押します。
-- **使わない場合**：AI が足りないキーと取得先を示します（[API キー](#2-api-キー)も参照）。ターミナルで `paper-search setup` を実行して入力します（入力内容は表示されません）。入力後、AI がキーごとに使えるかテストします。
+- **デスクトップ拡張機能を入れた場合**：開いた設定ウィンドウで API キーとダウンロード先を入力します（AI は EasyScholar、Semantic Scholar と 2 つの連絡用メールアドレスを先に勧めます）。キーごとに「テスト」で確認でき、待機時間と通知もここで変えられます。あとで変えるときは、AI に設定を開いてもらうか、カプセルの歯車を押します。
+- **入れていない場合**（グラフィカル画面のないコンピューター、または拡張機能を断った場合）：AI が EasyScholar、Semantic Scholar と 2 つの連絡用メールアドレスを勧めます（[API キー](#2-api-キー)も参照）。ターミナルで `paper-search setup` を実行して入力します（入力内容は表示されません）。入力後、AI がキーごとに使えるかテストし、既定のダウンロード先を尋ねます。
 
 ### 4. 使い始める
 
@@ -94,12 +95,14 @@ AI はまず PaperSearch のコマンドラインプログラムをインスト�
 | 雑誌の IF と四分位を調べる | `/paper-search` 掲載誌はどこですか？それぞれのインパクトファクターと四分位は？ |
 | 被引用と参考文献を調べる | `/paper-search` DAPA-HF 試験の発表後、どんな研究がこれを引用していますか |
 | 全文と補足資料をダウンロード | `/paper-search` これらの論文の全文と補足資料を、指定したフォルダにダウンロードしてください |
+| Zotero に保存 | `/paper-search` ダウンロードした論文を補足資料ごと Zotero の「SGLT2 心不全」コレクションに保存して |
+| Zotero で足りない PDF を補う | `/paper-search` Zotero の「SGLT2 心不全」コレクションで PDF がないものをダウンロードして補って |
 
 **結果：**
 
-<p align="center"><img src="assets/chat-results.en.webp" width="840" alt="結果：論文検索、本文スニペット検索、雑誌の IF と四分位、被引用と参考文献の結果は会話の中にそのまま表示される"></p>
+<p align="center"><img src="assets/images/02-chat-results.en.webp" width="840" alt="結果：論文検索、本文スニペット検索、雑誌の IF と四分位、被引用と参考文献の結果は会話の中にそのまま表示される"></p>
 
-<p align="center"><img src="assets/results.en.webp" width="840" alt="結果：会話にダウンロードした 6 件と、それぞれの補足資料の数が表示される。補足資料があるとダウンロード先に論文ごとのフォルダができ、補足資料は supplements/ に入る"></p>
+<p align="center"><img src="assets/images/03-results.en.webp" width="840" alt="結果：会話にダウンロードした 6 件と、それぞれの補足資料の数が表示される。補足資料があるとダウンロード先に論文ごとのフォルダができ、補足資料は supplements/ に入る"></p>
 
 - 検索結果、本文スニペット、雑誌の指標、被引用は、会話の中にそのまま表示します。
 - ダウンロードのたびに、ダウンロード先に `年月日-時分秒_PaperSearchDownload` フォルダを作ります。PDF はその中に直接置き、補足資料を取得できた論文は個別のフォルダに分けて、PDF、補足資料（supplements/）をまとめて入れます。各論文の PDF と補足資料は、その論文のダウンロード時にまとめて完了します。取得できなかった論文は理由をお知らせします。
@@ -108,7 +111,7 @@ AI はまず PaperSearch のコマンドラインプログラムをインスト�
 
 機能の比較：
 
-| | インストールだけで使える |  API キー | 学校購読ダウンロード |
+| | インストールだけで使える |  API キー | デスクトップ拡張機能 |
 |---|:---:|:---:|:---:|
 | **検索** | | | |
 | &emsp;論文検索、被引用と参考文献 | ✅ | — | — |
@@ -120,17 +123,21 @@ AI はまず PaperSearch のコマンドラインプログラムをインスト�
 | &emsp;OA 論文のダウンロード | ✅ | — | — |
 | &emsp;非 OA 論文のダウンロード | — | ✅（Elsevier、Springer） | ✅（主要出版社 30 社以上） |
 | &emsp;補足資料のダウンロード | — | — | ✅ |
+| **Zotero** | | | |
+| &emsp;Zotero への保存、ライブラリの読み取りと整理 | ✅（Zotero 10 以降） | — | — |
 
-### 1. 学校購読ダウンロード
+### 1. デスクトップ拡張機能
 
-オープンな入手先で取得できない論文は、学校の購読を利用してダウンロードできます。プログラムが学校の加盟する学術認証フェデレーション経由で出版社にログインし、学校のアカウントでダウンロードします。設定時に学校名を伝えるだけで、ログインして非 OA 論文をダウンロードできます。
+デスクトップ拡張機能は PaperSearch にブラウザーとウィンドウを加えます。学校購読ダウンロード、補足資料、確認ページの自動通過、進捗カプセル、設定ウィンドウはこれで使えます。グラフィカル画面と Google Chrome が必要です。
+
+**学校購読ダウンロード**：オープンな入手先で取得できない論文は、学校の購読を利用してダウンロードできます。プログラムが学校の加盟する学術認証フェデレーション経由で出版社にログインし、学校のアカウントでダウンロードします。設定時に学校名を伝えるだけで、ログインして非 OA 論文をダウンロードできます。
 
 1. [eduGAIN](https://edugain.org/) で相互接続されたフェデレーション経由（中国の CARSI、香港の HKAF、シンガポールの SGAF など）。
 2. 自国のフェデレーションに加盟していない学校でも、[OpenAthens](https://www.openathens.net/) の利用権があれば、それを経由してログインできます。
 
 **対応している学術認証フェデレーション**
 
-<p align="center"><img src="assets/federation-map.en.png" width="840" alt="学校購読ダウンロードを使える国と地域：自国の学術認証フェデレーション（eduGAIN）経由で、アジア、ヨーロッパ、アメリカ大陸、オセアニア、アフリカの 76 の国と地域。台湾、タイ、フィリピンなどは OpenAthens 経由"></p>
+<p align="center"><img src="assets/images/04-federation-map.en.png" width="840" alt="学校購読ダウンロードを使える国と地域：自国の学術認証フェデレーション（eduGAIN）経由で、アジア、ヨーロッパ、アメリカ大陸、オセアニア、アフリカの 76 の国と地域。台湾、タイ、フィリピンなどは OpenAthens 経由"></p>
 
 <details>
 <summary>国ごとのフェデレーションを表示（大陸・地域別）</summary>
@@ -178,23 +185,27 @@ paper-search school status --format text   # インストールできたか確�
 
 **進捗カプセル**
 
-<p align="center"><img src="assets/school-capsule.en.webp" width="840" alt="進捗カプセル：ダウンロード中は小さなカプセルになり、ポインタを重ねると論文ごとの進捗を表示。Dock に最小化してもダウンロードは続き、クリックで元に戻る"></p>
+<p align="center"><img src="assets/animations/03-school-capsule.en.webp" width="840" alt="進捗カプセル：ダウンロード中は小さなカプセルになり、ポインタを重ねると論文ごとの進捗を表示。Dock に最小化してもダウンロードは続き、クリックで元に戻る"></p>
 
 **自動で確認を通過**
 
-<p align="center"><img src="assets/school-verify.en.webp" width="840" alt="自動で確認を通過：ボット確認のページで止められても自動で通過し、操作は不要"></p>
+<p align="center"><img src="assets/animations/04-school-verify.en.webp" width="840" alt="自動で確認を通過：ボット確認のページで止められても自動で通過し、操作は不要"></p>
 
 **学校への自動ログイン**
 
-<p align="center"><img src="assets/school-signin.en.webp" width="840" alt="学校への自動ログイン：機関ログインを自動でクリックし、学校を入力して学校のログインページへ進む"></p>
+<p align="center"><img src="assets/animations/05-school-signin.en.webp" width="840" alt="学校への自動ログイン：機関ログインを自動でクリックし、学校を入力して学校のログインページへ進む"></p>
 
 **必要なときにお知らせ**
 
-<p align="center"><img src="assets/school-attention.en.webp" width="840" alt="必要なときにお知らせ：学校へのログインが必要になるとカプセルが黄色に変わる。クリックでブラウザに切り替え。この論文をスキップすることもできる"></p>
+<p align="center"><img src="assets/animations/06-school-attention.en.webp" width="840" alt="必要なときにお知らせ：学校へのログインが必要になるとカプセルが黄色に変わる。クリックでブラウザに切り替え。この論文をスキップすることもできる"></p>
 
 **終了時の一覧**
 
-<p align="center"><img src="assets/school-finish.en.webp" width="840" alt="終了時の一覧：待ちたくない論文はスキップ。終わると結果を一覧にし、取得できなかった論文には理由を明記。タイトルをクリックすると自分のブラウザで開く"></p>
+<p align="center"><img src="assets/animations/07-school-finish.en.webp" width="840" alt="終了時の一覧：待ちたくない論文はスキップ。終わると結果を一覧にし、取得できなかった論文には理由を明記。タイトルをクリックすると自分のブラウザで開く"></p>
+
+**Zotero に保存**
+
+<p align="center"><img src="assets/animations/08-zotero.en.webp" width="840" alt="Zotero に保存：同じ論文を Zotero の新しいコレクションに PDF ごと保存し、インパクトファクター、四分位・分区、被引用数をアイテムのフィールドに書き込む"></p>
 
 ### 2. API キー
 
@@ -238,6 +249,32 @@ paper-search school status --format text   # インストールできたか確�
 
 設定は `~/.config/paper-search-cli/config.json` に保存され、本人だけが読めます。ダウンロード先、プロキシ、自動更新などのその他の設定は [使い方 · その他の設定](docs/guide.ja.md#その他の設定) を参照してください。
 
+### 3. Zotero
+
+Zotero 10 で、ほかのソフトウェアが Zotero と通信して操作できる機能が追加されました。PaperSearch はこの機能に対応し、Zotero を直接操作して読み書きできます。
+
+| やりたいこと | 伝え方の例 |
+|---|---|
+| Zotero に保存 | `/paper-search` 今回ダウンロードした論文を補足資料ごと Zotero の「SGLT2 心不全」コレクションに保存して |
+| ダウンロード前にライブラリを確認 | `/paper-search` この 20 本のうち Zotero にすでにあるのはどれ？ないものだけダウンロードして |
+| 足りない PDF を補う | `/paper-search` Zotero の「SGLT2 心不全」コレクションで PDF がないものをダウンロードして補って |
+| 整理 | `/paper-search` この数本に「あとで読む」タグを付けて、「総説の資料」コレクションに入れて |
+| 書き出し | `/paper-search` 「SGLT2 心不全」コレクションを BibTeX で書き出して。この 3 本は APA 形式で参考文献にして |
+| 重複を探す | `/paper-search` Zotero で重複しているアイテムを見せて |
+
+実際の様子は、[デスクトップ拡張機能](#1-デスクトップ拡張機能)の最後のデモ「Zotero に保存」をご覧ください。
+
+- **二重に保存しない**：保存前に DOI、PMID、タイトルでライブラリを確認します。すでにあるアイテムは新しく作らず、指定のコレクションに入れるだけです（1 つのアイテムが複数のコレクションに入り、コピーは作りません）。PDF のあるアイテムに 2 つ目は付けず、ない場合は補います。
+- **保存する内容**：アイテムの情報（Crossref、PubMed から取得）、PDF、補足資料。補足資料のタイトルとファイル名には Supplementary が付きます。補足資料を保存しない場合は、設定ウィンドウの Zotero ページでオフにします。
+- **書き込む前に確認**：AI は新しく作るアイテムや補うアイテムを先に一覧にし、同意を得てから書き込みます。削除は Zotero のゴミ箱に移すだけです。
+- **重複**：一覧にするだけです。統合は Zotero で行ってください。
+- **インパクトファクターと被引用数（任意）**：設定ウィンドウの Zotero ページでオンにすると、保存時に雑誌のインパクトファクター、JCR 四分位、被引用数を選んだフィールドに書き込みます。既定の位置は Zotero One プラグインと同じです。空のフィールドだけに書き、更新したいときは AI に頼みます。インパクトファクターと四分位には EasyScholar キーが必要です。
+
+Zotero で一度ずつ、2 つの操作が必要です：
+
+1. Zotero の「設定 → 詳細」で「このコンピュータ上の他のアプリケーションが Zotero と通信できるようにする」にチェックを入れる（ライブラリの読み取り）。
+2. 初めて書き込むときに Zotero が許可を求めるダイアログを出すので、「常に許可」を選ぶ（ライブラリへの書き込み）。
+
 ## その他のドキュメント
 
 [使い方](docs/guide.ja.md)：[コマンド例](docs/guide.ja.md#コマンド例)、[仕組み](docs/guide.ja.md#仕組み)、[検索ソース](docs/guide.ja.md#検索ソース)、[Agent Skill](docs/guide.ja.md#agent-skill)、[コマンド一覧](docs/guide.ja.md#コマンド一覧)、[トラブルシューティング](docs/guide.ja.md#トラブルシューティング)。ターミナルで `paper-search tools --pretty` を実行して、すべてのツールと引数を確認することもできます。
@@ -249,10 +286,9 @@ paper-search school status --format text   # インストールできたか確�
 次に取り組む予定のこと：
 
 1. **進捗カプセルの改善**：通知のタイミングをより正確にし、学校のログインページを自動で通過できるときは先に知らせないようにします。Windows でブラウザの起動時やページ切り替え時に一瞬前面に出ることを減らし、表示も改善します。
-2. **並列ダウンロード**：異なる出版社の論文を並行してダウンロードし、複数の論文を同時に処理して、数十〜数百件の合計時間を短縮します。出版社ごとのダウンロード上限は引き続き守ります。
-3. **論文検索と本文スニペット検索のさらなる改善**：同種のツールのやり方を参考に、論文検索と本文スニペット検索の精度をさらに高めます。
+2. **論文検索と本文スニペット検索のさらなる改善**：同種のツールのやり方を参考に、論文検索と本文スニペット検索の精度をさらに高めます。
 
-計画の全体は [ロードマップ](docs/ROADMAP.zh.md)（中国語）、仕組みとコード構成は [アーキテクチャ](docs/ARCHITECTURE.zh.md)（中国語）を参照してください。ほしい機能があれば [Issue](https://github.com/dr-dumpling/PaperSearch/issues/new/choose) や PR をお寄せください。ダウンロードの失敗や出版社への対応の要望は対応する Issue テンプレートを使ってください。出版社のルールを自分で追加する方法は [school/CONTRIBUTING.md](school/CONTRIBUTING.md) にあります。
+計画の全体は [ロードマップ](docs/ROADMAP.md)（英語）、仕組みとコード構成は [アーキテクチャ](docs/ARCHITECTURE.md)（英語）を参照してください。ほしい機能があれば [Issue](https://github.com/dr-dumpling/PaperSearch/issues/new/choose) や PR をお寄せください。ダウンロードの失敗や出版社への対応の要望は対応する Issue テンプレートを使ってください。出版社のルールを自分で追加する方法は [school/CONTRIBUTING.md](school/CONTRIBUTING.md) にあります。
 
 ## 謝辞
 

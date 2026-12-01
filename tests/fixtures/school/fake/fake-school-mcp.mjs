@@ -1,4 +1,4 @@
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import * as z from "zod/v4";
@@ -16,9 +16,9 @@ const logPath = argumentValue("--log");
 const resultFile = argumentValue("--file") || "/tmp/fake-school.pdf";
 const resultSource = argumentValue("--source") || "Publisher(Campus)";
 
+/** Ends the first download's wait (batch_browser_lanes) when the open-access lane reports beside it. */
 let reportBesideDownload = () => {};
 let downloadsSeen = 0;
-const laneReported = new Promise((resolve) => { reportBesideDownload = resolve; });
 
 function log(event, detail = {}) {
   if (!logPath) return;
@@ -168,10 +168,17 @@ if (
       async (args, extra) => {
         log("call", { tool: "school_download", arguments: args });
         if (scenario === "batch_browser_lanes") {
-          // The first download lasts until the open-access lane has reported beside it (whichever paper it missed
-          // first: it checks three at once since 2026-11-29).
-          const first = !downloadsSeen++;
-          await (first ? Promise.race([laneReported, delay(8000)]) : delay(100));
+          // The first download lasts until the open-access lane reports beside it: a report that came after it
+          // began, not one sent before (the lane checks three at once since 2026-11-29). The lane's papers after its
+          // first wait until this file is there (PAPER_SEARCH_TEST_PMC_HOLD_UNTIL in empty-pmc.mjs), so it still has
+          // papers to report however long this backend took to start. After 20 s the test finds none beside it.
+          if (!downloadsSeen++) {
+            const reported = new Promise((resolve) => { reportBesideDownload = resolve; });
+            if (logPath) writeFileSync(`${logPath}.downloading`, "");
+            await Promise.race([reported, delay(20_000)]);
+          } else {
+            await delay(100);
+          }
           log("done", { tool: "school_download", identifier: args.identifier });
         }
 

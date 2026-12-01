@@ -1,14 +1,25 @@
+import { type MirrorMode } from "../mirrors.js";
 export declare const RELEASE_NOTES = "https://github.com/dr-dumpling/PaperSearch/releases";
 /** Only recommend stable releases. A newer local prerelease is never downgraded. */
 export declare function compareStableRelease(current: string, latest: string): number | undefined;
-/** Upgrade the installation being used, including temporary npx and local installs. */
-export declare function upgradeCommand(latest: string, packageRoot?: string): string;
+/**
+ * Upgrade the installation being used, including temporary npx and local installs. ``registry``: npmmirror when the
+ * version came from it (npm's own registry slower or not answering) and the user set no registry of their own.
+ */
+export declare function upgradeCommand(latest: string, packageRoot?: string, registry?: string): string;
+/** A version and the registry that gave it. */
+export interface LatestAnswer {
+    version: string;
+    registry: string;
+}
 export interface UpdateOptions {
     current: string;
     packageRoot?: string;
     dataRoot?: string;
     now?: () => number;
-    queryLatest?: (signal: AbortSignal) => Promise<string>;
+    queryLatest?: (signal: AbortSignal) => Promise<string | LatestAnswer>;
+    /** The registry the user set for npm ("" for none); read from npm's settings when not given. */
+    userRegistry?: string;
 }
 export interface UpdateResult {
     ok: boolean;
@@ -21,7 +32,13 @@ export interface UpdateResult {
     upgradeCommand?: string;
     releaseNotesUrl: string;
 }
-/** Fixed public endpoint, no credentials, bounded response and no redirects. */
+/** A fixed public endpoint (npm's registry or npmmirror), no credentials, bounded response and no redirects. */
+export declare function queryLatestFrom(registry: string, signal: AbortSignal): Promise<string>;
+/**
+ * The newest stable version. auto: npm's registry and npmmirror asked at once, the first valid answer (one of them
+ * may be slow or unreachable); official: npm's only; china: npmmirror, then npm's.
+ */
+export declare function queryLatestAnswer(signal: AbortSignal, mode?: MirrorMode): Promise<LatestAnswer>;
 export declare function queryLatestStable(signal: AbortSignal): Promise<string>;
 export declare function checkForUpdate(options: UpdateOptions): Promise<UpdateResult>;
 export declare function renderUpdateNotice(result: UpdateResult): string;

@@ -19,6 +19,7 @@ const REFERENCE_FILES = [
   "references/school-setup.md",
   "references/troubleshooting.md",
   "references/publisher-support.md",
+  "references/zotero.md",
 ];
 
 describe("paper-search bundled skill contract", () => {
@@ -39,11 +40,26 @@ describe("paper-search bundled skill contract", () => {
     expect(skill).toMatch(/\| Setup \("start setup", "请开始配置"\)[^\n]*\| `references\/setup\.md` \|/);
     expect(skill).toContain("**read `references/setup.md` first and follow its fixed flow**");
     expect(setup).toContain('When the user says "start setup" (or "请开始配置"');
-    expect(setup).toContain("run `paper-search settings` directly to open the settings window");
-    // Setup asks one thing at a time, and first whether to use school subscription downloads; the two routes differ.
+    expect(setup).toContain("run `paper-search settings` first");
+    // Setup asks one thing at a time: once before anything is installed, which is then installed in one command
+    // (user, 2026-12-01: the command and the school extension together, not two rounds); the two routes differ.
     expect(setup).toContain("Ask one question at a time");
-    expect(setup).toContain("A. School setup");
-    expect(setup).toContain("B. No school setup");
+    expect(setup).toContain("One question before anything is installed");
+    expect(setup).toContain("install everything in one command, without stopping or asking between the parts");
+    expect(setup).toContain("npm install -g papersearch@latest && paper-search school install --yes --skip-school");
+    // npm's registry or npmmirror, the faster, never asked about: said once before installing (user, 2026-12-01).
+    const registry = setup.slice(setup.indexOf("## npm registry"), setup.indexOf("## Default download folder"));
+    expect(setup).toContain('Choose npm\'s registry first, as "npm registry" below says.');
+    expect(registry).toContain("Do not ask the user about it.");
+    expect(registry).toContain("Anything but `https://registry.npmjs.org/` is the user's own choice");
+    expect(registry).toContain("https://registry.npmmirror.com/papersearch/latest");
+    expect(registry).toContain('say "npm 官方源较慢，这次改用国内镜像 npmmirror 安装。"');
+    expect(registry).toContain("add `--registry=https://registry.npmmirror.com` to that `npm install` only");
+    expect(registry).toContain("run it once more without it");
+    expect(registry).toContain("PAPER_SEARCH_MIRROR china");
+    expect(readSkillFile("references/management-layer.md")).toContain('its registry is chosen as "npm registry" in `setup.md` says');
+    expect(setup).toContain("A. With the desktop extension");
+    expect(setup).toContain("B. Without the desktop extension");
     // Agents' skill vetting rejects a Skill that asks for API keys in the chat (Codex skill-vetter, 2026-11-10).
     for (const text of [setup, readSkillFile("references/management-layer.md")]) {
       expect(text).not.toMatch(/发给你|直接发给 Agent|key 是直接发给|send (?:it|them|the keys?|your keys?) (?:directly )?to (?:you|me|the agent|the AI)|paste (?:the|your) keys?/i);
@@ -108,7 +124,8 @@ describe("paper-search bundled skill contract", () => {
     expect(first).toContain("Do not search other directories for the command, and do not read `~/.npmrc`");
     expect(first).toContain("carry on with the user's original request");
     // README's first sentence after installing the Skill is "/paper-search 请开始配置".
-    expect(readSkillFile("references/setup.md")).toContain('install it with the user\'s consent as "When only the Skill is installed"');
+    expect(first).toContain('In "start setup", the one question and the one command of `setup.md` take the place of this step and the next');
+    expect(readSkillFile("references/setup.md")).toContain("Do not run `paper-search skills update`");
   });
 
   it("names the PaperSearch version it goes with, the package's own", () => {
@@ -132,7 +149,8 @@ describe("paper-search bundled skill contract", () => {
     expect(skill).toContain("Reply in the language the user writes in. This Skill is written in English");
     expect(skill).toContain("The program's own messages and output may be in Chinese: say them in the user's language");
     expect(skill).toContain("no tables when reporting installation or setup");
-    expect(readSkillFile("references/setup.md")).toContain("Recommend only two keys");
+    expect(readSkillFile("references/setup.md")).toContain("and add nothing to it");
+    expect(readSkillFile("references/setup.md")).toContain("Mention other keys only when the user asks");
     for (const file of ["references/management-layer.md", "references/troubleshooting.md"]) {
       expect(readSkillFile(file)).toContain("do not change the execution policy");
     }
@@ -152,6 +170,19 @@ describe("paper-search bundled skill contract", () => {
     expect(skill).toContain("`journal_metrics`");
     expect(skill).toContain("`pdf_discovery`");
     expect(skill).toContain("`body_snippet_search`");
+    // Beside the five: the Zotero library on this computer, read and written through references/zotero.md.
+    expect(skill).toContain("`zotero`");
+    expect(skill).toMatch(/\| Zotero:[^\n]*\| `references\/zotero\.md` \|/);
+    expect(skill).not.toContain("Managing Zotero");
+    const zotero = readSkillFile("references/zotero.md");
+    // Listed first, written after the user agrees; nothing asked of the user but two things done once in Zotero.
+    expect(zotero).toContain('"dryRun":true');
+    expect(zotero).toContain("wait for their yes");
+    // Which collection: asked once, with one suggestion, unless the user named it (user, 2026-12-01).
+    expect(zotero).toContain("Where in Zotero: when the user named a collection, use it.");
+    expect(zotero).toMatch(/ask once, with one suggestion/);
+    expect(zotero).toContain("Never ask the user for a Zotero account, password or key");
+    expect(zotero).toContain("do not try to merge by trashing items");
     expect(skill).toContain("Sci-Hub is not a search source");
     expect(routing).toContain("## Capability map");
     expect(routing).toContain("## Metadata search");
@@ -240,9 +271,9 @@ describe("paper-search bundled skill contract", () => {
     expect(skill).toContain("## Overall flow");
     expect(skill).toContain("Open download works as soon as `paper-search` is installed");
     expect(skill).toContain("paper-search school install --yes --skip-school");
-    expect(readSkillFile("references/setup.md")).toContain("ask once whether to install it");
+    expect(readSkillFile("references/setup.md")).toContain("the user has not turned it down, and this computer has a graphical interface, ask once");
     expect(skill).not.toMatch(/不用先问|without asking|no need to ask/i);
-    expect(skill).toMatch(/\|\s*\|\s*Open download\s*\|\s*School download \(school subscription downloads\)\s*\|/);
+    expect(skill).toMatch(/\|\s*\|\s*Open download\s*\|\s*School download \(the desktop extension\)\s*\|/);
     // The agent asks once, before downloading, which kinds are wanted: with PaperSearch Pro's features
     // (package.json's paperSearch.proFeatures) the Markdown too; the public export takes its words out
     // by their marks (maintainer/release-public.py), and then none is left.

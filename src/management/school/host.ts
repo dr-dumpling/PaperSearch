@@ -8,7 +8,11 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { SCHOOL_BACKEND_UTF8_ENV } from "../../infrastructure/school/index.js";
+import { speedProbe } from "../mirrors.js";
 import type { CommandResult, InstallerHost } from "./installer.js";
+
+/** A download that receives nothing for this long has stalled: it stops, and the next source is tried. */
+const STALL_MS = 60_000;
 
 /** The real machine: processes, downloads and the user's answers on the terminal. */
 export function createNodeHost(prompt: (question: string) => Promise<string>): InstallerHost {
@@ -39,10 +43,21 @@ export function createNodeHost(prompt: (question: string) => Promise<string>): I
         child.on("close", (code) => resolve({ code: code ?? 1, stdout, stderr }));
       }),
     async download(url, file) {
-      const response = await fetch(url, { redirect: "follow" });
-      if (!response.ok || !response.body) throw new Error(`下载失败：${url}（HTTP ${response.status}）`);
-      await pipeline(Readable.fromWeb(response.body as unknown as WebReadableStream), createWriteStream(file));
+      const controller = new AbortController();
+      let timer = setTimeout(() => controller.abort(), STALL_MS);
+      const alive = () => { clearTimeout(timer); timer = setTimeout(() => controller.abort(), STALL_MS); };
+      try {
+        const response = await fetch(url, { redirect: "follow", signal: controller.signal });
+        if (!response.ok || !response.body) throw new Error(`下载失败：${url}（HTTP ${response.status}）`);
+        const body = Readable.fromWeb(response.body as unknown as WebReadableStream);
+        body.on("data", alive);
+        await pipeline(body, createWriteStream(file));
+      } catch (error) {
+        if (controller.signal.aborted) throw new Error(`下载停住了（${STALL_MS / 1000} 秒没有收到数据）：${url}`);
+        throw error;
+      } finally { clearTimeout(timer); }
     },
+    probe: speedProbe(),
     sha256: (file) =>
       new Promise<string>((resolve, reject) => {
         const hash = createHash("sha256");

@@ -16,6 +16,7 @@ import {
   handleSearchPapers,
 } from "../capabilities/metadata-search/handler.js";
 import { handleJournalMetrics } from "../capabilities/journal-metrics/handler.js";
+import { handleZoteroDuplicates, handleZoteroEdit, handleZoteroExport, handleZoteroItem, handleZoteroItems, handleZoteroSave } from "../capabilities/zotero/handler.js";
 import {
   handleDownloadBatch,
   handleDownloadPaper,
@@ -222,6 +223,12 @@ const TOOL_HANDLERS: Record<string, ToolHandler> = {
   download_batch: async (args, searchers, dependencies) =>
     handleDownloadBatch(args, searchers, dependencies.schoolBackend),
   query_journal_metrics: async (args) => handleJournalMetrics(args),
+  zotero_items: async (args) => handleZoteroItems(args),
+  zotero_item: async (args) => handleZoteroItem(args),
+  zotero_duplicates: async (args) => handleZoteroDuplicates(args),
+  zotero_export: async (args) => handleZoteroExport(args),
+  zotero_save: async (args) => handleZoteroSave(args),
+  zotero_edit: async (args) => handleZoteroEdit(args),
 
   search_google_scholar: async (args, searchers) => {
     const { query, maxResults, yearLow, yearHigh, author } = args;

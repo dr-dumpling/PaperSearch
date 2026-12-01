@@ -628,7 +628,7 @@ def _cmd_issues(args: argparse.Namespace) -> int:
 
 
 # about: PaperSearch's version and its update, Pro's with it (user, 2026-11-21); pro opens it too, by its old name.
-SETTINGS_PAGES = ("home", "about", "download", "wait", "keys", "pro", "markdown", "login")
+SETTINGS_PAGES = ("home", "about", "download", "wait", "keys", "zotero", "pro", "markdown", "login")
 # PaperSearch Pro's pages (edition.py): Pro itself, its Markdown, the school's sign-in (school_login.py).
 PRO_PAGES = ("pro", "markdown", "login")
 

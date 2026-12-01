@@ -10,7 +10,7 @@ export function renderDoctorTextReport(report) {
     ];
     if (report.school) {
         const extension = report.school;
-        lines.push(`School subscription downloads: ${extension.complete ? (extension.enabled ? "installed" : "installed, not enabled") : extension.installed ? "install not finished" : "not installed"}`, ...extension.notes.map((note) => `  ${note}`), "");
+        lines.push(`Desktop extension: ${extension.complete ? (extension.enabled ? "installed" : "installed, not enabled") : extension.installed ? "install not finished" : "not installed"}`, ...extension.notes.map((note) => `  ${note}`), "");
     }
     if (report.skills) {
         lines.push(...renderSkillLines(report.skills), "");

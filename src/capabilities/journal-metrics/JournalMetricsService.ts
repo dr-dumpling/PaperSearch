@@ -47,7 +47,8 @@ function stringValue(value: unknown): string | undefined {
   return trimmed || undefined;
 }
 
-function extractZone(value: unknown): string | undefined {
+/** "医学1区" → "1". */
+export function extractZone(value: unknown): string | undefined {
   const text = stringValue(value);
   const match = text?.match(/(\d+)区/);
   return match?.[1];
@@ -77,6 +78,7 @@ function normalizeOfficialRank(all: Record<string, unknown>): JournalMetricsRow[
     cas_top: stringValue(all.sciUpTop),
     cas_zone: extractZone(casUpgraded) || extractZone(casBase),
     cas_small_zones: extractSmallZones(casSmall),
+    xr: stringValue(all.xr),
     esi: stringValue(all.esi),
     warning: stringValue(all.sciwarn),
     pku: stringValue(all.pku),

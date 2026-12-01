@@ -18,9 +18,11 @@ keeps what it needs, in two steps that never load the article page again:
        <output dir>/<DOI>_fulltext_page/article.html
        <output dir>/<DOI>_fulltext_page/images/<name>
 
-   and the result's ``fulltext_page``: ``{"file", "url", "images": [{"url", "file"}]}``.
+   and the result's ``fulltext_page``: ``{"file", "url", "images": [{"url", "file"}],
+   "formula_images": [...]}``. The images of formulas given only as images
+   (``FORMULA_IMAGES_JS``) are fetched after the figures, listed apart.
 
-Limits as for supplementary files: 50 images, 200 MB, 3 minutes.
+Limits as for supplementary files: 50 images, 200 MB, 3 minutes; and 1000 formula images.
 """
 from __future__ import annotations
 
@@ -33,6 +35,7 @@ from urllib.parse import unquote, urlparse
 from ..identifiers import normalize_doi
 
 MAX_IMAGES = 50
+MAX_FORMULA_IMAGES = 1000  # a logic paper of OUP's had 742 (2026-11-30)
 MAX_BYTES = 200 * 1024 * 1024
 TIME_BUDGET_SEC = 180
 REQUEST_TIMEOUT_MS = 30_000
@@ -113,6 +116,75 @@ MATHJAX_SOURCES_JS = r"""async () => {
   }
   return kept;
 }"""
+
+
+# Formulas given only as images, no MathML or TeX on the page (paper-fetch-skill's issue #16,
+# 2026-11-30: Annual Reviews, RSC, OUP, the Royal Society, IOP, T&F, PLOS, ACM, Wiley's lazy
+# formulas with an empty source): their images' addresses, for PaperSearch to show each formula as
+# its image. PaperSearch's Markdown conversion reads the same attributes in the same order: Wiley's
+# fallback data-altimg, T&F's data-formula-source, then an image's large one (data-viewer-src, ACM),
+# its lazy one (data-src, data-original), its src. An image counts inside an element whose class names a
+# formula or an equation (or one with role="math"), when the formula around it has no source: MathML
+# with content, a TeX script or annotation, data-latex, TeX as text.
+FORMULA_IMAGES_JS = r"""() => {
+  const box = '[class*="formula" i], [class*="equation" i], [class*="eqn" i]';
+  const formula = '.inline-equation, .disp-formula, .display-formula, .formula-wrap, .inline-formula';
+  const placeholder = /preloader|spacer\.gif|blank\.gif|loading\.gif/i;
+  const mathml = /<(?:[\w-]+:)?m(?:i|n|o|row|frac|sup|sub|text|over|under)\b/;
+  // The scope and what is inside it (PLOS writes the MathML on the formula's own span).
+  const each = (scope, selector) => [scope, ...scope.querySelectorAll(selector)].filter((node) => node.matches(selector));
+  const hasSource = (scope) => each(scope, 'script[type^="math/" i], annotation, [data-latex]').length > 0
+    || each(scope, 'math').some((node) => node.children.length > 0)
+    || each(scope, '[data-original-mathml]').some((node) => mathml.test(node.getAttribute('data-original-mathml') || ''))
+    || each(scope, '.core-tex, .tex-math').some((node) => !node.children.length && node.textContent.trim());
+  const address = (node) => {
+    const fallback = node.getAttribute('data-altimg');
+    if (fallback) return fallback;
+    try {
+      const source = JSON.parse(node.getAttribute('data-formula-source') || 'null');
+      if (source && source.type === 'image' && typeof source.src === 'string') return source.src;
+    } catch (error) {}
+    if (node.tagName !== 'IMG') return '';
+    for (const name of ['data-viewer-src', 'data-src', 'data-original', 'src']) {
+      const value = node.getAttribute(name);
+      if (value && !value.startsWith('data:')) return value;
+    }
+    return '';
+  };
+  const found = [];
+  for (const node of document.querySelectorAll('img, [data-altimg], [data-formula-source]')) {
+    // An element whose class names a formula, or one with role="math" around the image (ACM); an image's own role
+    // (IOP's hidden TeX image) is not one.
+    const inside = node.closest(box) || (node.parentElement && node.parentElement.closest('[role="math"]'));
+    if (!inside) continue;
+    // Wiley's fallback image sits beside the formula it stands for, in one wrapper.
+    const scope = inside.closest(formula) || (node.hasAttribute('data-altimg') && node.parentElement) || inside;
+    if (hasSource(scope)) continue;
+    const value = address(node);
+    if (!value || value === '//:0' || placeholder.test(value)) continue;
+    let href = '';
+    try { href = new URL(value, location.href).href; } catch (error) { continue; }
+    if (/^https?:/.test(href) && !found.includes(href)) found.push(href);
+  }
+  return found;
+}"""
+
+
+def _formula_image_urls(page: Any) -> list[str]:
+    """The images of the page's formulas given only as images; none when the script fails on this page."""
+    from ..browser.driver import driver_lost, is_driver_error
+
+    try:
+        found = page.evaluate(FORMULA_IMAGES_JS)
+    except Exception as exc:
+        if not is_driver_error(exc) or driver_lost(exc):
+            raise
+        return []
+    addresses: list[str] = []
+    for value in found if isinstance(found, list) else []:
+        if isinstance(value, str) and urlparse(value).scheme in ("http", "https") and value not in addresses:
+            addresses.append(value)
+    return addresses[:MAX_FORMULA_IMAGES]
 
 
 def _names_doi(named: str, doi: str) -> bool:
@@ -276,7 +348,9 @@ def read_page(page: Any, doi: str, adapter: Any, *, sample: bool = False) -> tup
     for value in images if isinstance(images, list) else []:
         if isinstance(value, str) and urlparse(value).scheme in ("http", "https") and value not in addresses:
             addresses.append(value)
+    formulas = [address for address in _formula_image_urls(page) if address not in addresses]
     read = {"html": "<!DOCTYPE html>\n" + str(html), "url": url, "image_urls": addresses[:MAX_IMAGES],
+            **({"formula_image_urls": formulas} if formulas else {}),
             **({"general": True} if general and not sample else {})}
     if isinstance(prepared, (int, float, str)) and not isinstance(prepared, bool):
         read["prepared"] = str(prepared)[:300]
@@ -331,17 +405,29 @@ def _image_name(url: str, content_type: str, taken: set[str]) -> str:
 
 def save_page(read: dict[str, Any], output_dir: Path, doi: str, request: Any, *,
               clock: Callable[[], float] = time.monotonic) -> dict[str, Any]:
-    """Writes the HTML and fetches the images with ``request`` (the browser session's)."""
+    """Writes the HTML and fetches the images with ``request`` (the browser session's): the
+    figures, then the formulas given only as images, within one time and size budget."""
     folder = page_dir(output_dir, doi)
     (folder / "images").mkdir(parents=True, exist_ok=True)
     html_file = folder / "article.html"
     html_file.write_text(read["html"], encoding="utf-8")
+    taken: set[str] = set()
+    budget = {"total": 0, "deadline": clock() + TIME_BUDGET_SEC}
+    saved, failed = _fetch_images(read.get("image_urls") or [], folder, request, taken, budget, clock)
+    formulas, formulas_failed = _fetch_images(read.get("formula_image_urls") or [], folder, request, taken, budget, clock)
+    return {"file": str(html_file), "url": read["url"], "images": saved, "failed_images": failed,
+            **({"formula_images": formulas, "failed_formula_images": formulas_failed}
+               if read.get("formula_image_urls") else {})}
+
+
+def _fetch_images(urls: list[str], folder: Path, request: Any, taken: set[str], budget: dict[str, Any],
+                  clock: Callable[[], float]) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """Each image into ``folder``/images, within ``budget`` (bytes so far, deadline), which it updates."""
     saved: list[dict[str, str]] = []
     failed: list[dict[str, str]] = []
-    taken: set[str] = set()
-    total = 0
-    deadline = clock() + TIME_BUDGET_SEC
-    for url in read.get("image_urls") or []:
+    deadline = budget["deadline"]
+    total = budget["total"]
+    for url in urls:
         if clock() > deadline or total >= MAX_BYTES:
             failed.append({"url": url, "reason": "time_limit" if clock() > deadline else "too_large"})
             continue
@@ -379,9 +465,10 @@ def save_page(read: dict[str, Any], output_dir: Path, doi: str, request: Any, *,
                 target = folder / "images" / _image_name(url, content_type, taken)
                 target.write_bytes(bytes(body))
                 total += len(body)
+                budget["total"] = total
                 saved.append({"url": url, "file": str(target)})
                 continue
             failed.append({"url": url, "reason": "time_limit" if clock() > deadline else "too_large"})
         finally:
             response.dispose()
-    return {"file": str(html_file), "url": read["url"], "images": saved, "failed_images": failed}
+    return saved, failed

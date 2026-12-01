@@ -4,11 +4,13 @@ import { CitationLookupSchema } from '../capabilities/citation-expansion/schemas
 import { GetPaperByDoiSchema, SearchPapersSchema } from '../capabilities/metadata-search/schemas.js';
 import { QueryJournalMetricsSchema } from '../capabilities/journal-metrics/schemas.js';
 import { DownloadBatchSchema, DownloadPaperSchema, DownloadWithFallbackSchema } from '../capabilities/download/schemas.js';
+import { ZoteroDuplicatesSchema, ZoteroEditSchema, ZoteroExportSchema, ZoteroItemSchema, ZoteroItemsSchema, ZoteroSaveSchema } from '../capabilities/zotero/schemas.js';
 export { CitationLookupSchema };
 export { DownloadBatchSchema, DownloadPaperSchema, DownloadWithFallbackSchema };
 export { GetPaperByDoiSchema, SearchPapersSchema };
 export { QueryJournalMetricsSchema };
 export { SearchSemanticSnippetsSchema };
+export { ZoteroDuplicatesSchema, ZoteroEditSchema, ZoteroExportSchema, ZoteroItemSchema, ZoteroItemsSchema, ZoteroSaveSchema };
 export declare const SearchArxivSchema: z.ZodObject<{
     query: z.ZodString;
     maxResults: z.ZodDefault<z.ZodOptional<z.ZodNumber>>;
@@ -385,6 +387,6 @@ export declare const GetPlatformStatusSchema: z.ZodObject<{
 }, {
     validate?: boolean | undefined;
 }>;
-export type ToolName = string | 'search_papers' | 'search_arxiv' | 'search_webofscience' | 'search_pubmed' | 'search_biorxiv' | 'search_medrxiv' | 'search_semantic_scholar' | 'search_semantic_snippets' | 'get_paper_citations' | 'get_paper_references' | 'search_iacr' | 'download_paper' | 'search_google_scholar' | 'get_paper_by_doi' | 'search_scihub' | 'check_scihub_mirrors' | 'get_platform_status' | 'search_sciencedirect' | 'search_springer' | 'search_scopus' | 'search_crossref' | 'search_openalex' | 'search_unpaywall' | 'search_pmc' | 'search_europepmc' | 'search_core' | 'search_openaire' | 'download_with_fallback' | 'download_batch' | 'query_journal_metrics';
+export type ToolName = string | 'search_papers' | 'search_arxiv' | 'search_webofscience' | 'search_pubmed' | 'search_biorxiv' | 'search_medrxiv' | 'search_semantic_scholar' | 'search_semantic_snippets' | 'get_paper_citations' | 'get_paper_references' | 'search_iacr' | 'download_paper' | 'search_google_scholar' | 'get_paper_by_doi' | 'search_scihub' | 'check_scihub_mirrors' | 'get_platform_status' | 'search_sciencedirect' | 'search_springer' | 'search_scopus' | 'search_crossref' | 'search_openalex' | 'search_unpaywall' | 'search_pmc' | 'search_europepmc' | 'search_core' | 'search_openaire' | 'download_with_fallback' | 'download_batch' | 'query_journal_metrics' | 'zotero_items' | 'zotero_item' | 'zotero_duplicates' | 'zotero_export' | 'zotero_save' | 'zotero_edit';
 export declare function parseToolArgs(toolName: ToolName, args: unknown): any;
 //# sourceMappingURL=schemas.d.ts.map

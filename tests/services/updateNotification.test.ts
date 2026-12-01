@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { beginUpdateNotification, checkForUpdate, compareStableRelease, queryLatestStable, upgradeCommand } from "../../src/management/updates/index.js";
+import { beginUpdateNotification, checkForUpdate, compareStableRelease, queryLatestAnswer, queryLatestStable, upgradeCommand } from "../../src/management/updates/index.js";
+import { NPM_MIRROR, NPM_OFFICIAL } from "../../src/management/mirrors.js";
 
 const NOW = 1800000000000;
 let root: string;
@@ -182,5 +183,46 @@ describe("cached notification lifecycle", () => {
     expect(result.ok).toBe(true);
     expect(readFileSync(file, "utf8")).toBe("keep");
     expect(existsSync(join(root, "unrelated"))).toBe(false);
+  });
+});
+
+// npm's registry or npmmirror, whichever answers (user, 2026-12-01).
+describe("the version from npmmirror too", () => {
+  const meta = (tarball: string) => new Response(JSON.stringify({ name: "papersearch", version: "0.4.8",
+    dist: { tarball: `${tarball}/papersearch/-/papersearch-0.4.8.tgz` } }));
+  const asked = (fetcher: { mock: { calls: unknown[][] } }) => fetcher.mock.calls.map((call) => String(call[0]));
+
+  it("asks both at once and takes the first valid answer; official and china ask in their own way", async () => {
+    let fetcher = jest.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+      (String(url).startsWith(NPM_MIRROR) ? meta(NPM_MIRROR) : Promise.reject(new Error("timeout"))));
+    expect(await queryLatestAnswer(new AbortController().signal, "auto")).toEqual({ version: "0.4.8", registry: NPM_MIRROR });
+    expect(asked(fetcher).sort()).toEqual([`${NPM_OFFICIAL}/papersearch/latest`, `${NPM_MIRROR}/papersearch/latest`]);
+    // An answer naming another registry's tarball is no answer.
+    fetcher.mockImplementation(async (url) => (String(url).startsWith(NPM_MIRROR) ? meta(NPM_OFFICIAL) : Promise.reject(new Error("timeout"))));
+    await expect(queryLatestAnswer(new AbortController().signal, "auto")).rejects.toThrow();
+    fetcher.mockRestore();
+    fetcher = jest.spyOn(globalThis, "fetch").mockImplementation(async (url) => meta(String(url).startsWith(NPM_MIRROR) ? NPM_MIRROR : NPM_OFFICIAL));
+    expect(await queryLatestAnswer(new AbortController().signal, "official")).toEqual({ version: "0.4.8", registry: NPM_OFFICIAL });
+    expect(asked(fetcher)).toEqual([`${NPM_OFFICIAL}/papersearch/latest`]);
+    fetcher.mockClear();
+    expect(await queryLatestAnswer(new AbortController().signal, "china")).toEqual({ version: "0.4.8", registry: NPM_MIRROR });
+    expect(asked(fetcher)).toEqual([`${NPM_MIRROR}/papersearch/latest`]);
+  });
+
+  it("names npmmirror in the upgrade command when it gave the version and the user set no registry", async () => {
+    const check = (userRegistry: string) => checkForUpdate({ ...options(), packageRoot: "/opt/homebrew/lib/node_modules/papersearch",
+      userRegistry, queryLatest: async () => ({ version: "0.4.8", registry: NPM_MIRROR }) });
+    expect((await check("")).upgradeCommand).toBe(`npm install -g papersearch@0.4.8 --registry=${NPM_MIRROR}`);
+    expect(JSON.parse(readFileSync(join(root, "update-check.json"), "utf8")).registry).toBe(NPM_MIRROR);
+    // The user's own registry: npm uses it.
+    expect((await check("https://npm.corp.example")).upgradeCommand).toBe("npm install -g papersearch@0.4.8");
+    expect(upgradeCommand("0.4.8", "/cache/_npx/abc/node_modules/papersearch", NPM_MIRROR)).toBe(`npx --registry=${NPM_MIRROR} papersearch@0.4.8`);
+    expect(upgradeCommand("0.4.8", "/data/pnpm/global/5/node_modules/.pnpm/papersearch", NPM_MIRROR))
+      .toBe(`pnpm add -g papersearch@0.4.8 --registry=${NPM_MIRROR}`);
+    // A reminder from the cache keeps the registry it came from.
+    const write = jest.fn<(text: string) => void>();
+    cache({ latest: "0.4.8", latestCheckedAt: NOW, registry: NPM_MIRROR });
+    beginUpdateNotification({ ...options(), userRegistry: "", enabled: true, allowNetwork: false, write });
+    expect(write).toHaveBeenCalledWith(expect.stringContaining(`--registry=${NPM_MIRROR}`));
   });
 });

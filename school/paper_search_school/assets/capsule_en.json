@@ -678,8 +678,6 @@
   "计划中": "Planned",
   "出版社原文转成 Markdown，图表、公式完整": "Publisher texts as Markdown, figures and formulas whole",
   "学校登录页自动填写账号，批量下载不用守着": "Fills in school sign-in, so batches run unattended",
-  "Zotero 整合": "Zotero integration",
-  "文献库里缺 PDF 的条目自动补下，挂回原条目": "Fetches missing PDFs and attaches them to their items",
   "文献关系图": "Citation map",
   "从一篇论文出发，沿引用找相关文献，画成关系图": "From one paper, follows citations and maps related work",
   "激活状态": "Activation",
@@ -793,7 +791,7 @@
   "完成后窗口会自动重新打开": "The window reopens when done",
   "正在重新打开…": "Reopening…",
   "正在更新…": "Updating…",
-  "学校订阅下载扩展": "School extension",
+  "桌面扩展": "Desktop extension",
   "重新打开": "Reopen",
   "更新出错": "Update failed",
   "先检查更新": "Check for updates first",
@@ -897,7 +895,54 @@
   "并行数越多，触发风控风险越高，建议合理设置": "Higher numbers raise the risk of publisher blocks; set them with care",
   "减少": "Decrease",
   "增加": "Increase",
-  "已跳过": "Skipped"
+  "已跳过": "Skipped",
+  "没有打开": "Not open",
+  "已连接": "Connected",
+  "打开": "Open",
+  "需要升级": "Update needed",
+  "已开启": "On",
+  "未开启": "Off",
+  "等待确认…": "Waiting…",
+  "允许": "Allow",
+  "补充材料也存进 Zotero": "Save supplementary files too",
+  "正在查看…": "Checking…",
+  "写入影响因子和被引次数": "Impact factor & citations",
+  "影响因子": "Impact factor",
+  "分区": "Quartile",
+  "被引次数": "Citations",
+  "分区版本": "Ranking",
+  "JCR 分区": "JCR quartile",
+  "中科院升级版": "CAS, upgraded",
+  "中科院基础版": "CAS, basic",
+  "新锐分区": "Xinrui ranking",
+  "文库编目": "Library Catalog",
+  "索书号": "Call Number",
+  "档案": "Archive",
+  "档案编号": "Loc. in Archive",
+  "版权": "License",
+  "影响因子和分区需要 EasyScholar key": "Impact factor and quartile need an EasyScholar key",
+  "两项不能写到同一个字段": "Two cannot go into one field",
+  "没有这个分区": "No such ranking",
+  "没有这个字段": "No such field",
+  "在 Zotero 的“帮助 → 检查更新”里升级": "Update in Zotero: Help → Check for Updates",
+  "在 Zotero 的“设置 → 高级”里勾选": "In Zotero's Settings → Advanced, tick",
+  "允许此计算机上的其他应用程序与 Zotero 通讯": "Allow other applications on this computer to communicate with Zotero",
+  "点“允许”后，在 Zotero 弹出的窗口里选": "After Allow, choose in Zotero's dialog",
+  "始终允许": "Always Allow",
+  "在 Zotero 的弹窗里选了“拒绝”，没有允许写入": "Denied in Zotero's dialog: writing not allowed",
+  "只允许了一次；请再点“允许”，并在弹窗里选“始终允许”": "Allowed once only; press Allow again, then Always Allow",
+  "Zotero 的弹窗没有等到回答": "Zotero's dialog was not answered",
+  "Zotero 暂时不再弹窗，请一分钟后再试": "Zotero shows no dialog for now; retry in a minute",
+  "没能打开 Zotero，请自己打开它": "Could not open Zotero; open it yourself",
+  "找不到 paper-search 命令，没法查看 Zotero 的状态": "paper-search not found: Zotero's state is unknown",
+  "查看 Zotero 的状态超时": "Checking Zotero timed out",
+  "没能查看 Zotero 的状态": "Could not check Zotero",
+  "需先打开 Zotero": "Open Zotero first",
+  "读写文献库": "Read & write the library",
+  "未开启 · 需在 Zotero 里设置": "Off · set it up in Zotero",
+  "未开启 · 还需允许写入": "Off · writing not allowed yet",
+  "未开启 · 需把 Zotero 升级到 10": "Off · update Zotero to 10 or later",
+  "把 Zotero 升级到 10 或更高版本": "Update Zotero to version 10 or later"
  },
  "patterns": [
   [
@@ -1395,6 +1440,14 @@
   [
    "^同时 (\\d+) 篇$",
    "$1 at once"
+  ],
+  [
+   "^已连接 · (.+)$",
+   "Connected · $1"
+  ],
+  [
+   "^(.+) · 需要升级$",
+   "$1 · update needed"
   ]
  ]
 }

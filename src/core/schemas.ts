@@ -6,12 +6,14 @@ import { CitationLookupSchema } from '../capabilities/citation-expansion/schemas
 import { GetPaperByDoiSchema, SearchPapersSchema } from '../capabilities/metadata-search/schemas.js';
 import { QueryJournalMetricsSchema } from '../capabilities/journal-metrics/schemas.js';
 import { DownloadBatchSchema, DownloadPaperSchema, DownloadWithFallbackSchema } from '../capabilities/download/schemas.js';
+import { ZoteroDuplicatesSchema, ZoteroEditSchema, ZoteroExportSchema, ZoteroItemSchema, ZoteroItemsSchema, ZoteroSaveSchema } from '../capabilities/zotero/schemas.js';
 
 export { CitationLookupSchema };
 export { DownloadBatchSchema, DownloadPaperSchema, DownloadWithFallbackSchema };
 export { GetPaperByDoiSchema, SearchPapersSchema };
 export { QueryJournalMetricsSchema };
 export { SearchSemanticSnippetsSchema };
+export { ZoteroDuplicatesSchema, ZoteroEditSchema, ZoteroExportSchema, ZoteroItemSchema, ZoteroItemsSchema, ZoteroSaveSchema };
 
 const SortBySchema = z.enum(['relevance', 'date', 'citations']);
 const SortOrderSchema = z.enum(['asc', 'desc']);
@@ -241,7 +243,13 @@ export type ToolName =
   | 'search_openaire'
   | 'download_with_fallback'
   | 'download_batch'
-  | 'query_journal_metrics';
+  | 'query_journal_metrics'
+  | 'zotero_items'
+  | 'zotero_item'
+  | 'zotero_duplicates'
+  | 'zotero_export'
+  | 'zotero_save'
+  | 'zotero_edit';
 
 export function parseToolArgs(toolName: ToolName, args: unknown): any {
   if (getGenericSearchToolPlatform(String(toolName))) {
@@ -284,6 +292,18 @@ export function parseToolArgs(toolName: ToolName, args: unknown): any {
       return GetPlatformStatusSchema.parse(args ?? {});
     case 'query_journal_metrics':
       return QueryJournalMetricsSchema.parse(args ?? {});
+    case 'zotero_items':
+      return ZoteroItemsSchema.parse(args ?? {});
+    case 'zotero_item':
+      return ZoteroItemSchema.parse(args);
+    case 'zotero_duplicates':
+      return ZoteroDuplicatesSchema.parse(args ?? {});
+    case 'zotero_export':
+      return ZoteroExportSchema.parse(args ?? {});
+    case 'zotero_save':
+      return ZoteroSaveSchema.parse(args ?? {});
+    case 'zotero_edit':
+      return ZoteroEditSchema.parse(args);
     case 'search_sciencedirect':
       return SearchScienceDirectSchema.parse(args);
     case 'search_springer':

@@ -1,5 +1,5 @@
 import { NO_SCREEN, hasScreen } from "../../src/management/school/runtime.js";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { describe, expect, it } from "@jest/globals";
@@ -15,7 +15,9 @@ import {
   type InstallerHost,
   type InstallOptions,
 } from "../../src/management/school/installer.js";
-import { UV_ARCHIVES } from "../../src/management/school/runtime.js";
+import { UV_ARCHIVES, UV_WHEELS, uvArchiveUrl } from "../../src/management/school/runtime.js";
+import { PYTHON_MIRROR } from "../../src/management/mirrors.js";
+import { zipOf } from "../helpers/zip.js";
 import { autoUpdateSchool, withAutoUpdate } from "../../src/management/school/autoUpdate.js";
 import { createNodeHost } from "../../src/management/school/host.js";
 import type { SchoolBackend } from "../../src/infrastructure/school/index.js";
@@ -250,6 +252,18 @@ describe("paper-search school install", () => {
     expect(m.calls).toEqual([]);
   });
 
+  it("keeps uv from putting python3.12 into the user's bin directory or the Windows registry", async () => {
+    const m = fakeMachine();
+    const envs: Array<Record<string, string>> = [];
+    const run = m.host.run;
+    m.host.run = async (command, args, options) => {
+      if (args[0] === "python" && args[1] === "install") envs.push(options?.env ?? {});
+      return run(command, args, options);
+    };
+    await installSchool(m.host, YES, m.context);
+    expect(envs).toEqual([expect.objectContaining({ UV_PYTHON_INSTALL_BIN: "0", UV_PYTHON_INSTALL_REGISTRY: "0" })]);
+  });
+
   it("continues from the step that failed", async () => {
     let failing = true;
     const m = fakeMachine({
@@ -330,7 +344,7 @@ describe("paper-search school install", () => {
     const m = fakeMachine({ answers: ["n"] });
     expect((await installSchool(m.host, { ...YES, yes: false }, m.context)).status).toBe("cancelled");
     expect(existsSync(m.root)).toBe(false);
-    expect(m.logs[0]).toBe("将要安装 PaperSearch 学校订阅下载：");
+    expect(m.logs[0]).toBe("将要安装 PaperSearch 桌面扩展：");
   });
 
   it("offers ego lite only on macOS, and only when it is there", async () => {
@@ -507,6 +521,42 @@ describe("paper-search school install", () => {
     expect([m.root, m.context.dataDir, m.chrome].map((path) => existsSync(path))).toEqual([false, false, true]);
   });
 
+  it("removes the python3.12 that uv put into the user's bin directory for the runtime, and nothing else there", async () => {
+    const m = fakeMachine();
+    await installSchool(m.host, YES, m.context);
+    const userBin = join(m.host.home, ".local", "bin");
+    const dataBin = join(m.host.env.XDG_DATA_HOME!, "..", "bin"); // uv's choice when XDG_DATA_HOME is set
+    for (const dir of [userBin, dataBin]) mkdirSync(dir, { recursive: true });
+    const ours = join(dataBin, "python3.12");
+    symlinkSync(join(m.root, "python", "cpython-3.12-macos-aarch64-none", "bin", "python3.12"), ours);
+    // 0.6.0's runtime, gone already.
+    const carsi = join(userBin, "python3.12");
+    symlinkSync(join(m.root, "..", "carsi-runtime", "python", "cpython-3.12.11-macos-aarch64-none", "bin", "python3.12"), carsi);
+    symlinkSync("/opt/homebrew/bin/python3.13", join(userBin, "python3.13"));
+    symlinkSync(join(m.root, "python-old", "bin", "python3.11"), join(userBin, "python3.11"));
+    writeFileSync(join(userBin, "python3"), "#!/bin/sh\n");
+    const outcome = await uninstallSchool(m.host, { yes: true, removeData: false }, m.context);
+    expect(outcome.removed).toEqual([m.root, ours, carsi, expect.stringContaining("PAPER_SEARCH_SCHOOL_ENABLED")]);
+    expect(readdirSync(userBin).sort()).toEqual(["python3", "python3.11", "python3.13"]);
+    expect(readdirSync(dataBin)).toEqual([]);
+    expect(m.logs).toContain(`  删除以前装 Python 时 uv 放进命令目录的：${ours}、${carsi}`);
+  });
+
+  it("removes uv's python3.12.exe launcher on Windows when it starts the runtime's Python", async () => {
+    const m = fakeMachine({ platform: "win32" });
+    mkdirSync(m.root, { recursive: true });
+    const bin = join(m.host.home, ".local", "bin");
+    mkdirSync(bin, { recursive: true });
+    const launcher = (python: string) => Buffer.concat([Buffer.from("MZ\0launcher\0"), Buffer.from(python), Buffer.alloc(16)]);
+    const ours = join(bin, "python3.12.exe");
+    writeFileSync(ours, launcher(join(m.root, "..", "carsi-runtime", "python", "cpython-3.12-windows-x86_64-none", "python.exe")
+      .toUpperCase()));
+    writeFileSync(join(bin, "python3.13.exe"), launcher(join(m.host.home, "AppData", "Roaming", "uv", "python", "python.exe")));
+    const outcome = await uninstallSchool(m.host, { yes: true, removeData: false }, m.context);
+    expect(outcome.removed).toEqual([m.root, ours]);
+    expect(readdirSync(bin)).toEqual(["python3.13.exe"]);
+  });
+
   it("moves a Camoufox install to Chrome on update, leaving the old build for the user", async () => {
     const m = fakeMachine();
     legacyInstall(m);
@@ -605,7 +655,7 @@ describe("updating the extension after a PaperSearch upgrade", () => {
     expect(await autoUpdateSchool(m.host, m.context, l.take)).toBe("updated");
     expect(l.events).toEqual(["taken", "released"]);
     expect(m.calls[0]).toBe("uv pip install --python <root>/venv/bin/python --reinstall-package paper-search-school --exact <root>/src[ego]");
-    expect(m.logs[0]).toBe("学校订阅下载扩展是 PaperSearch 0.3.4 时装的，先更新到 0.3.5 再下载" +
+    expect(m.logs[0]).toBe("桌面扩展是 PaperSearch 0.3.4 时装的，先更新到 0.3.5 再下载" +
       "（不想自动更新：paper-search config set PAPER_SEARCH_SCHOOL_AUTO_UPDATE false）。");
     expect(m.logs.at(-1)).toBe("扩展已更新，继续下载。");
     // Up to date now: nothing more, not even the lock.
@@ -619,7 +669,7 @@ describe("updating the extension after a PaperSearch upgrade", () => {
     const l = lock();
     expect(await autoUpdateSchool(m.host, m.context, l.take, "打开设置窗口")).toBe("updated");
     expect(l.events).toEqual(["taken", "released"]);
-    expect(m.logs[0]).toBe("学校订阅下载扩展是 PaperSearch 0.3.4 时装的，先更新到 0.3.5 再打开设置窗口" +
+    expect(m.logs[0]).toBe("桌面扩展是 PaperSearch 0.3.4 时装的，先更新到 0.3.5 再打开设置窗口" +
       "（不想自动更新：paper-search config set PAPER_SEARCH_SCHOOL_AUTO_UPDATE false）。");
     expect(m.logs.at(-1)).toBe("扩展已更新，继续打开设置窗口。");
     // A batch running elsewhere holds the backend: the window opens on it, nothing waits.
@@ -651,14 +701,14 @@ describe("updating the extension after a PaperSearch upgrade", () => {
     const busy = await upgraded();
     expect(await autoUpdateSchool(busy.host, busy.context, lock(true).take)).toBe("busy");
     expect(busy.calls).toEqual([]);
-    expect(busy.logs).toEqual(["学校订阅下载扩展要更新到 PaperSearch 0.3.5，但另一个 PaperSearch 正在用它；这次不更新，下次用到时再更新。"]);
+    expect(busy.logs).toEqual(["桌面扩展要更新到 PaperSearch 0.3.5，但另一个 PaperSearch 正在用它；这次不更新，下次用到时再更新。"]);
 
     const failing = await upgraded();
     failing.host.run = async () => ({ code: 1, stdout: "", stderr: "no network" });
     const l = lock();
     expect(await autoUpdateSchool(failing.host, failing.context, l.take)).toBe("failed");
     expect(l.events).toEqual(["taken", "released"]);
-    expect(failing.logs.at(-1)).toMatch(/^学校订阅下载扩展没能自动更新：.*（日志：.*）。这次用旧版本继续；可以稍后运行 paper-search school update。$/);
+    expect(failing.logs.at(-1)).toMatch(/^桌面扩展没能自动更新：.*（日志：.*）。这次用旧版本继续；可以稍后运行 paper-search school update。$/);
   });
 
   it("runs the update once, before the first call that starts the backend", async () => {
@@ -739,6 +789,151 @@ describe("an install from before the rename (0.6.0, carsi-runtime)", () => {
     const outcome = await installSchool(m.host, { ...YES, yes: false, confirmed: true }, m.context);
     expect(outcome.status).toBe("installed");
     expect(existsSync(old)).toBe(true);
+  });
+});
+
+// The official sources or the mirrors in China, the faster for this computer (user, 2026-12-01).
+describe("where the extension downloads from", () => {
+  const WHEEL = UV_WHEELS["darwin-arm64"];
+  const TUNA_WHEEL = `https://pypi.tuna.tsinghua.edu.cn/packages/${WHEEL.path}`;
+  const ALIYUN_WHEEL = `https://mirrors.aliyun.com/pypi/packages/${WHEEL.path}`;
+  const PYTHON_URL = "https://releases.astral.sh/github/python-build-standalone/releases/download/20261026/" +
+    "cpython-3.12.16%2B20261026-aarch64-apple-darwin-install_only_stripped.tar.gz";
+  const listing = (name: string, args: string[]): CommandResult | undefined => (name === "uv" && args[0] === "python" && args[1] === "list"
+    ? { code: 0, stdout: JSON.stringify([{ implementation: "cpython", variant: "default", url: PYTHON_URL }]), stderr: "" } : undefined);
+  const mirrorFast = (url: string) => (url.startsWith("https://pypi.tuna") || url.startsWith(PYTHON_MIRROR.url) ? 5_000_000
+    : url.startsWith("https://mirrors.aliyun") ? 1_000_000 : 20_000);
+  const officialFast = (url: string) => (url.startsWith("https://pypi.tuna") || url.startsWith("https://mirrors.aliyun")
+    || url.startsWith(PYTHON_MIRROR.url) ? 20_000 : 8_000_000);
+
+  /** Downloads that write what is published (uv's wheel a zip with the program in it), commands seen with their environment. */
+  function sourcing(m: Fake, speeds: (url: string) => number | undefined, options: {
+    fail?: (url: string) => boolean; refuse?: (call: string, env: Record<string, string>) => boolean;
+  } = {}) {
+    const downloads: string[] = [];
+    const probed: string[] = [];
+    const envs: Array<{ call: string; env: Record<string, string> }> = [];
+    const files = new Map<string, string>();
+    m.host.probe = async (url) => { probed.push(url); return speeds(url); };
+    m.host.download = async (url, file) => {
+      downloads.push(url);
+      if (options.fail?.(url)) throw new Error("connection reset");
+      writeFileSync(file, url.endsWith(".whl") ? zipOf([{ name: "uv-0.13.6.data/scripts/uv", data: "uv program" }]) : "archive");
+      files.set(file, url);
+    };
+    m.host.sha256 = async (file) => (files.get(file)?.endsWith(".whl") ? WHEEL.sha256 : ARCHIVE.sha256);
+    const run = m.host.run;
+    m.host.run = async (command, args, runOptions) => {
+      const call = `${command.split(/[\\/]/).pop()} ${args.slice(0, 2).join(" ")}`;
+      const env = runOptions?.env ?? {};
+      envs.push({ call, env });
+      if (options.refuse?.(call, env)) return { code: 1, stdout: "", stderr: "HTTP 503 Service Unavailable" };
+      return run(command, args, runOptions);
+    };
+    const envOf = (call: string) => envs.filter((e) => e.call === call).map((e) => e.env);
+    return { downloads, probed, envs, files, envOf };
+  }
+
+  it("takes uv, Python and the dependencies from a mirror that is faster", async () => {
+    const m = fakeMachine({ respond: listing });
+    const s = sourcing(m, mirrorFast);
+    const outcome = await installSchool(m.host, YES, m.context);
+    expect(s.downloads).toEqual([TUNA_WHEEL]);
+    // The same uv as GitHub's, out of PyPI's wheel; the wheel is not kept.
+    expect(outcome.record?.uv).toBe(join(m.root, "bin", "uv-0.13.6", "uv"));
+    expect(readFileSync(outcome.record!.uv!, "utf8")).toBe("uv program");
+    expect(existsSync(join(m.root, "bin", WHEEL.file))).toBe(false);
+    expect(s.envOf("uv python install")[0].UV_PYTHON_INSTALL_MIRROR).toBe(PYTHON_MIRROR.url);
+    expect(s.envOf("uv pip install")[0].UV_INDEX_URL).toBe("https://pypi.tuna.tsinghua.edu.cn/simple");
+    expect(outcome.record?.sources).toEqual({ uv: "清华大学 PyPI 镜像", python: "npmmirror", packages: "清华大学 PyPI 镜像" });
+    expect(m.logs).toEqual(expect.arrayContaining(["下载 uv 0.13.6（清华大学 PyPI 镜像）", "  下载源：npmmirror（Python 3.12）",
+      "  下载源：清华大学 PyPI 镜像（依赖）"]));
+    // Each source is tested once for the whole install: uv's wheel on PyPI and each mirror, GitHub's archive, Python on both.
+    expect(new Set(s.probed).size).toBe(s.probed.length);
+    expect(s.probed).toEqual(expect.arrayContaining([uvArchiveUrl(ARCHIVE.file), `https://files.pythonhosted.org/packages/${WHEEL.path}`,
+      TUNA_WHEEL, ALIYUN_WHEEL, PYTHON_URL, `${PYTHON_MIRROR.url}/20261026/cpython-3.12.16%2B20261026-aarch64-apple-darwin-install_only_stripped.tar.gz`]));
+  });
+
+  it("keeps to the official sources when they are faster, and when told to", async () => {
+    const m = fakeMachine({ respond: listing });
+    const s = sourcing(m, officialFast);
+    const outcome = await installSchool(m.host, YES, m.context);
+    expect(s.downloads).toEqual([uvArchiveUrl(ARCHIVE.file)]);
+    expect(outcome.record?.sources).toEqual({ uv: "GitHub", python: "官方源", packages: "PyPI" });
+    for (const { env } of s.envs) expect([env.UV_INDEX_URL, env.UV_PYTHON_INSTALL_MIRROR]).toEqual([undefined, undefined]);
+    expect(m.logs.filter((line) => line.includes("下载源"))).toEqual([]);
+    const told = fakeMachine({ respond: listing });
+    told.host.env.PAPER_SEARCH_MIRROR = "official";
+    const t = sourcing(told, mirrorFast);
+    expect((await installSchool(told.host, YES, told.context)).record?.sources).toEqual({ uv: "GitHub", python: "官方源", packages: "PyPI" });
+    expect(t.probed).toEqual([]);
+    expect(told.calls.some((call) => call.startsWith("uv python list"))).toBe(false);
+  });
+
+  it("goes back to the official source when a mirror fails", async () => {
+    const m = fakeMachine();
+    m.host.env.PAPER_SEARCH_MIRROR = "china";
+    const s = sourcing(m, mirrorFast, {
+      fail: (url) => url === TUNA_WHEEL,
+      refuse: (call, env) => (call === "uv python install" && Boolean(env.UV_PYTHON_INSTALL_MIRROR))
+        || (call === "uv pip install" && Boolean(env.UV_INDEX_URL)),
+    });
+    const outcome = await installSchool(m.host, YES, m.context);
+    expect(s.probed).toEqual([]); // china: the mirrors first, no test
+    expect(s.downloads).toEqual([TUNA_WHEEL, ALIYUN_WHEEL]);
+    expect(s.envOf("uv pip install").map((env) => env.UV_INDEX_URL)).toEqual([
+      "https://pypi.tuna.tsinghua.edu.cn/simple", "https://mirrors.aliyun.com/pypi/simple", undefined]);
+    expect(outcome.record?.sources).toEqual({ uv: "阿里云 PyPI 镜像", python: "官方源", packages: "PyPI" });
+    expect(m.logs).toEqual(expect.arrayContaining([
+      "  uv 下载出错（清华大学 PyPI 镜像：connection reset），改用：阿里云 PyPI 镜像",
+      "  Python 3.12 下载出错（npmmirror），改用：官方源",
+      "  依赖下载出错（清华大学 PyPI 镜像），改用：阿里云 PyPI 镜像",
+      "  依赖下载出错（阿里云 PyPI 镜像），改用：PyPI",
+    ]));
+    // All of them failing: the last one's reason.
+    const none = fakeMachine();
+    sourcing(none, mirrorFast, { refuse: (call) => call === "uv pip install" });
+    await expect(installSchool(none.host, YES, none.context)).rejects.toMatchObject({ step: "backend",
+      message: "安装后端和依赖失败：HTTP 503 Service Unavailable" });
+  });
+
+  it("checks every uv against its SHA-256, wherever it came from", async () => {
+    const m = fakeMachine({ respond: listing });
+    const s = sourcing(m, mirrorFast);
+    m.host.sha256 = async (file) => (s.files.get(file) === TUNA_WHEEL ? "0".repeat(64) : WHEEL.sha256);
+    const outcome = await installSchool(m.host, YES, m.context);
+    expect(s.downloads).toEqual([TUNA_WHEEL, ALIYUN_WHEEL]);
+    expect(outcome.record?.sources?.uv).toBe("阿里云 PyPI 镜像");
+    expect(m.logs.some((line) => line.startsWith("  uv 下载出错（清华大学 PyPI 镜像：uv 安装包校验不符"))).toBe(true);
+  });
+
+  it("keeps what the user set for uv and for pip", async () => {
+    const m = fakeMachine({ respond: listing });
+    Object.assign(m.host.env, { UV_INDEX_URL: "https://corp.example/simple", UV_PYTHON_INSTALL_MIRROR: "https://py.corp.example" });
+    const s = sourcing(m, mirrorFast);
+    const outcome = await installSchool(m.host, YES, m.context);
+    // uv reads its own settings: nothing is set over them.
+    expect(s.envOf("uv pip install")[0].UV_INDEX_URL).toBeUndefined();
+    expect(s.envOf("uv python install")[0].UV_PYTHON_INSTALL_MIRROR).toBeUndefined();
+    expect(outcome.record?.sources).toMatchObject({ python: "你在 uv 里设置的下载源", packages: "你在 uv 里设置的源" });
+    const pip = fakeMachine({ respond: listing });
+    mkdirSync(join(pip.host.home, ".config", "pip"), { recursive: true });
+    writeFileSync(join(pip.host.home, ".config", "pip", "pip.conf"), "[global]\nindex-url = https://pip.corp.example/simple\n");
+    const p = sourcing(pip, mirrorFast);
+    const done = await installSchool(pip.host, YES, pip.context);
+    // pip's index, which uv does not read, given to uv.
+    expect(p.envOf("uv pip install")[0].UV_INDEX_URL).toBe("https://pip.corp.example/simple");
+    expect(done.record?.sources?.packages).toBe("你在 pip 里设置的源（https://pip.corp.example/simple）");
+  });
+
+  it("updates the extension from the same sources", async () => {
+    const m = fakeMachine({ respond: listing });
+    await installSchool(m.host, YES, m.context);
+    m.context.paperSearchVersion = "0.3.5";
+    const s = sourcing(m, mirrorFast);
+    const outcome = await updateSchool(m.host, { force: false }, m.context);
+    expect(s.envOf("uv pip install")[0].UV_INDEX_URL).toBe("https://pypi.tuna.tsinghua.edu.cn/simple");
+    expect(outcome.record.sources?.packages).toBe("清华大学 PyPI 镜像");
   });
 });
 

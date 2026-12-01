@@ -41,7 +41,7 @@ def installed_version() -> str:
 RUNNING = _version(os.environ.get("PAPER_SEARCH_VERSION")) or installed_version()
 
 #: The steps of 更新, in order, each with what the page calls it.
-STEPS = {"paper_search": "PaperSearch", "school": "学校订阅下载扩展", "skills": "Skill", "pro": "Pro"}
+STEPS = {"paper_search": "PaperSearch", "school": "桌面扩展", "skills": "Skill", "pro": "Pro"}
 
 
 def _quiet_env() -> dict[str, str]:

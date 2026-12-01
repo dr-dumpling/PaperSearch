@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { hasScreen } from "./runtime.js";
-export const LOGIN_UNAVAILABLE = "登录学校要用学校订阅下载：先运行 paper-search school install。";
+export const LOGIN_UNAVAILABLE = "登录学校要用桌面扩展：先运行 paper-search school install。";
 export const LOGIN_NO_SCREEN = "登录学校要在看得见的浏览器里完成，这台电脑没有图形界面。";
 /** The backend, its progress lines on this process's stderr, its reply collected. */
 const runBackend = (file, args, env) => new Promise((resolve) => {
@@ -38,7 +38,7 @@ export async function schoolLogin(options) {
         reply = JSON.parse(stdout.trim().split("\n").pop() || "");
     }
     catch {
-        reply = { success: false, error: "学校订阅下载没有回应；运行 paper-search school status 检查" };
+        reply = { success: false, error: "桌面扩展没有回应；运行 paper-search school status 检查" };
     }
     const ok = code === 0 && reply.success === true;
     return { ...reply, ok, ...(ok ? {} : { exitCode: code || 1 }) };

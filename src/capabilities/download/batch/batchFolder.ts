@@ -159,25 +159,31 @@ function csvCell(value: string | number): string {
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
+/** Every paper of the runs kept in ``folder``'s _run, as of the latest record of each (the list's rows; what is saved into Zotero). */
+export function folderPapers(folder: string): LedgerPaper[] {
+  const runs = join(folder, RUN_FOLDER);
+  // Oldest first, by when each began (two runs in one second sort by their random ends).
+  const began = (dir: string) => {
+    try {
+      return String((JSON.parse(readFileSync(join(dir, "run.json"), "utf8")) as Record<string, unknown>).startedAt ?? "");
+    } catch {
+      return "";
+    }
+  };
+  const dirs = (existsSync(runs) ? readdirSync(runs).filter((name) => /^\d{8}-\d{6}-/.test(name)) : [])
+    .map((name) => join(runs, name))
+    .map((dir) => ({ dir, at: began(dir) }))
+    .sort((a, b) => a.at.localeCompare(b.at) || a.dir.localeCompare(b.dir))
+    .map(({ dir }) => dir);
+  return [...latestPapers(dirs).values()].sort((a, b) => a.index - b.index);
+}
+
 /** _run/article_index.csv of ``folder``: every paper of its runs, as of the latest, its paths from ``folder``. */
 export function writeIndex(folder: string): void {
   try {
     adoptEarlierRuns(folder);
     const runs = join(folder, RUN_FOLDER);
-    // Oldest first, by when each began (two runs in one second sort by their random ends).
-    const began = (dir: string) => {
-      try {
-        return String((JSON.parse(readFileSync(join(dir, "run.json"), "utf8")) as Record<string, unknown>).startedAt ?? "");
-      } catch {
-        return "";
-      }
-    };
-    const dirs = (existsSync(runs) ? readdirSync(runs).filter((name) => /^\d{8}-\d{6}-/.test(name)) : [])
-      .map((name) => join(runs, name))
-      .map((dir) => ({ dir, at: began(dir) }))
-      .sort((a, b) => a.at.localeCompare(b.at) || a.dir.localeCompare(b.dir))
-      .map(({ dir }) => dir);
-    const papers = [...latestPapers(dirs).values()].sort((a, b) => a.index - b.index);
+    const papers = folderPapers(folder);
     if (!papers.length) return;
     const within = (path: string) => (path && isAbsolute(path) ? relative(folder, path) : path).replace(/\\/g, "/");
     const rows = papers.map((paper, offset) => {

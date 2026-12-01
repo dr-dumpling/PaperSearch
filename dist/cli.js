@@ -12,14 +12,17 @@ import { diagnoseError, diagnoseToolResult, diagnosticContextFromCli, getRequire
 import { buildCapabilityProfile } from "./management/capability-profile/index.js";
 import { resolveSchoolReadiness } from "./management/capability-profile/schoolReadiness.js";
 import { createSchoolBackend, } from "./infrastructure/school/index.js";
-import { CONFIG_KEYS, getConfigPath, importEnvFile, initUserConfig, listConfigEntries, loadUserConfigIntoEnv, maskValue, readUserConfig, assertConfigKey, applyLegacyEnvironment, canonicalConfigKey, getConfigValue, migrateLegacyConfigFile, setUserConfigValue, isConfigTrue, resolveDownloadPath, unsetUserConfigValue, } from "./management/config/index.js";
+import { CONFIG_KEYS, PROGRAM_KEPT_KEYS, getConfigPath, importEnvFile, initUserConfig, listConfigEntries, loadUserConfigIntoEnv, maskValue, readUserConfig, assertConfigKey, applyLegacyEnvironment, canonicalConfigKey, getConfigValue, migrateLegacyConfigFile, setUserConfigValue, isConfigTrue, resolveDownloadPath, unsetUserConfigValue, } from "./management/config/index.js";
 import { apiKeySignupUrl } from "./config/apiKeySignup.js";
+import { openZotero, zoteroClient, zoteroProblem, zoteroReady, zoteroState, zoteroStateText } from "./capabilities/zotero/app.js";
+import { ZoteroError } from "./capabilities/zotero/ZoteroClient.js";
 import { setupGlobalProxy } from "./infrastructure/http/HttpClient.js";
 import { autoSyncSkill, defaultSkillTargetIds, describeSkillTargets, diffSkillTargets, installSkillTargets, parseSkillTargets, skillLocations, statusSkillTargets, } from "./management/skills/index.js";
 import { firstInstallNextSteps, nextStepsNotice } from "./management/skills/nextSteps.js";
 import { renderDoctorTextReport, renderSkillDiffTextReport, } from "./management/reports/index.js";
 import { beginUpdateNotification, checkForUpdate, renderUpdateNotice } from "./management/updates/index.js";
 import { checkSelf, globalPrefixOf, installedCopies, installSelf, updateSourceOf } from "./management/updates/selfUpdate.js";
+import { speedProbe } from "./management/mirrors.js";
 import { exportFailureReport } from "./management/failures/exportReport.js";
 import { exportMarkdownReport, markdownPages, markdownSites, renderMarkdownSitesText } from "./management/failures/markdownReport.js";
 import { prepareProSchoolLogin } from "./capabilities/download/content/markdown/pro.js";
@@ -92,6 +95,7 @@ Usage:
   paper-search search <query> [--sources crossref,openalex,pmc] [--max-results 10]
   paper-search search <query> [--sources no-key] [--max-results 10]
   paper-search journal-metrics <journal...> [--include-raw]
+  paper-search zotero [open|allow] [--format text]
   paper-search run <tool-name> --json-args '{"query":"machine learning","maxResults":5}'
   paper-search update check [--format text]
   paper-search update install
@@ -109,7 +113,7 @@ ${pro ? `  paper-search failures --markdown [--run <id>|latest] [--export [<file
   paper-search tools
   paper-search diagnostics
   paper-search config <init|set|get|unset|list|doctor|path|import-env|keys|test>
-  paper-search settings [about|download|wait|keys|${pro ? "markdown|" : ""}<API_KEY_NAME>]
+  paper-search settings [about|download|wait|keys|zotero|${pro ? "markdown|" : ""}<API_KEY_NAME>]
 ${pro ? `  paper-search pro <status|check|install> [--from <folder|address|github:owner/repo>] [--progress]
 ` : ""}  paper-search setup [--all] [--install-skills agents,codex] [--skip-skills] [--skip-school|--install-school]
   paper-search download <paper-id> --platform pmc [--save-path ./downloads]${pro ? " [--content pdf|markdown|pdf,markdown] [--markdown]" : ""}
@@ -416,7 +420,9 @@ async function run(parsed) {
                 return { ...checked, ...(checked.ok ? {} : { exitCode: 1 }), ...(positionals[0] === "install" && checked.ok ? { installed: false } : {}) };
             }
             // Over this copy, wherever it is installed: not a second one where another node's npm would put it.
-            const done = await installSelf(checked, { source, prefix: globalPrefixOf(fileURLToPath(new URL("..", import.meta.url))) });
+            // From npm's registry or npmmirror, the faster first (mirrors.ts).
+            const done = await installSelf(checked, { source, prefix: globalPrefixOf(fileURLToPath(new URL("..", import.meta.url))),
+                probe: speedProbe() });
             return { ...done, ...(done.ok ? { installed: true } : { exitCode: 1 }) };
         }
         const result = await checkForUpdate({ current: packageVersion(), packageRoot: fileURLToPath(new URL("..", import.meta.url)) });
@@ -473,6 +479,9 @@ async function run(parsed) {
     }
     if (command === "uninstall") {
         return handleUninstallCommand(flags);
+    }
+    if (command === "zotero") {
+        return handleZoteroCommand(positionals, flags);
     }
     if (command === "pro" && proFeatures()) {
         return handleProCommand(positionals, flags);
@@ -542,6 +551,37 @@ async function run(parsed) {
         return callTool(tool, args, flags);
     }
     throw new CliError(`Unknown command: ${command}`, "UNKNOWN_COMMAND");
+}
+/**
+ * `paper-search zotero`: what can be done with the Zotero on this computer now; `open` starts it
+ * when it is not running; `allow` asks Zotero to let PaperSearch write (its own dialog, the user's
+ * "Always Allow"). The settings window's Zotero page asks these too.
+ */
+async function handleZoteroCommand(positionals, flags) {
+    const subcommand = positionals[0] || "status";
+    const client = zoteroClient();
+    const said = (state) => (flags.format === "text" ? zoteroStateText(state) : { ok: true, ...state });
+    if (subcommand === "status")
+        return said(await zoteroState(client));
+    if (subcommand === "open" || subcommand === "allow") {
+        try {
+            const { running, opened } = await openZotero(client);
+            if (!running)
+                throw new ZoteroError("zotero_not_running", "Zotero is not running and could not be started");
+            if (subcommand === "allow") {
+                await zoteroReady(client);
+                await client.allowLasting();
+            }
+            return said({ ...(await zoteroState(client)), ...(opened ? { opened } : {}) });
+        }
+        catch (error) {
+            const problem = zoteroProblem(error);
+            if (flags.format === "text")
+                throw new CliError(problem.next, problem.code);
+            return { ...problem, exitCode: 1 };
+        }
+    }
+    throw new CliError("Usage: paper-search zotero [open|allow]", "UNKNOWN_ZOTERO_COMMAND");
 }
 async function handleConfigCommand(positionals, flags) {
     const subcommand = positionals[0] || "list";
@@ -675,7 +715,7 @@ function setupPromptsFor(flags, positionals) {
         });
     }
     if (flags.all === true) {
-        return CONFIG_KEYS.map((key) => ({
+        return CONFIG_KEYS.filter((key) => !PROGRAM_KEPT_KEYS.has(key)).map((key) => ({
             key,
             label: key,
             secret: isSecretConfigKey(key),
@@ -804,7 +844,7 @@ async function offerSchoolInstall(session, flags) {
         return { installed: false, asked: false, skipped: "no_screen" };
     const answer = install
         ? "y"
-        : await session.line("Install school subscription downloads? It downloads papers through your school's subscription in your Google Chrome. [y/N]: ");
+        : await session.line("Install the desktop extension? It downloads papers through your school's subscription in your Google Chrome, and opens the progress and settings windows. [y/N]: ");
     if (!/^y(es)?$/i.test(answer.trim()))
         return { installed: false, asked: true };
     try {
@@ -1023,7 +1063,7 @@ async function handleSchoolCommand(positionals, flags) {
             }, context);
             if (flags.format === "text") {
                 return [
-                    outcome.status === "uninstalled" ? "已卸载学校订阅下载。" : outcome.status === "cancelled" ? "已取消。" : "没有安装。",
+                    outcome.status === "uninstalled" ? "已卸载桌面扩展。" : outcome.status === "cancelled" ? "已取消。" : "没有安装。",
                     ...outcome.removed.map((item) => `  已删除：${item}`),
                     ...outcome.kept.map((item) => `  保留：${item}`),
                 ].join("\n");
@@ -1388,7 +1428,7 @@ function parseConfigAssignment(positionals, flags) {
 function moveLegacySchoolData() {
     const move = moveLegacyDataDir();
     if (move.outcome === "failed") {
-        process.stderr.write(`学校订阅下载的数据目录没能改名（${move.error}），这次仍用 ${move.from}，下次再试。\n`);
+        process.stderr.write(`桌面扩展的数据目录没能改名（${move.error}），这次仍用 ${move.from}，下次再试。\n`);
     }
 }
 async function main() {

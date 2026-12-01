@@ -22,6 +22,8 @@ This file records the stable commands this Skill can rely on. Do not write comma
 - `paper-search doctor [--validate] [--format text] [--pretty]`
 - `paper-search failures [--run ID|--since YYYY-MM-DD|--runs N] [--doi DOI] [--export file.zip] [--all] [--format text] [--pretty]`
 - `paper-search update check [--format text] [--pretty]` (checks only, does not install)
+- `paper-search update install [--pretty]`: updates the copy in use to the latest version (npm's registry or npmmirror, whichever is faster); only after the user agrees
+- `paper-search zotero [open|allow] [--format text]`: whether the Zotero on this computer is open and can be read and written; `open` opens Zotero, `allow` asks Zotero for write permission (its own dialog); see `zotero.md`
 - `paper-search school install [--browser chrome|ego] [--yes] [--force] [--skip-school] [--format text]`
 - `paper-search school status [--format text] [--pretty]`
 - `paper-search school update [--force] [--format text] [--pretty]`
@@ -33,9 +35,9 @@ This file records the stable commands this Skill can rely on. Do not write comma
 - `paper-search skills status [--targets CSV] [--pretty]`
 - `paper-search skills diff [--targets CSV] [--format text] [--pretty]`
 - `paper-search skills update [--targets CSV] [--pretty]`
-- `paper-search setup [--all] [--keys CSV] [--install-skills CSV] [--skip-skills]`
+- `paper-search setup [--all] [--keys CSV] [--install-skills CSV] [--skip-skills] [--skip-school|--install-school]`
 - `paper-search config test [KEY] [--stdin] [--format text]`: tests with one small request whether a key works (valid, rejected, rate-limited, unreachable); without KEY, tests all keys entered.
-- `paper-search settings [about|download|wait|keys|<KEY>] [--format text]`: with school subscription downloads installed, opens the settings window (download folder, waits and alerts, API keys; about is the version and updates); when it is not installed or there is no graphical interface, returns an error with the terminal command.
+- `paper-search settings [about|download|wait|keys|zotero|<KEY>] [--format text]`: with the desktop extension installed, opens the settings window (download folder, waits and alerts, API keys, Zotero; about is the version and updates); when it is not installed or there is no graphical interface, returns an error with the terminal command.
 - `paper-search tools [--pretty]`
 - `paper-search diagnostics [--pretty]`
 - `paper-search requirements [--pretty]` is an alias of `diagnostics`.
@@ -50,7 +52,7 @@ This file records the stable commands this Skill can rely on. Do not write comma
 - `paper-search config delete KEY [--pretty]` and `paper-search config remove KEY [--pretty]` are aliases of `unset`.
 - `paper-search config import-env [file] [--pretty]`
 
-The school download backend's own command `paper-search-school` (`issues`, `progress`, `preview`, `entitlements`, `setup`, `config`): see `browser-download.md` and `school-setup.md`; it is usually not on PATH; call it by the full backend path that `paper-search school status --format text` shows.
+The school download backend's own command `paper-search-school` (`issues`, `progress`, `preview`, `entitlements`, `setup`, `config`, `schools`, `use`, `forget`, `login`): see `browser-download.md` and `school-setup.md`; it is usually not on PATH; call it by the full backend path that `paper-search school status --format text` shows.
 
 ## Tools for direct calls
 
@@ -92,12 +94,18 @@ The names below can be used with `paper-search run <tool-name>`:
 - `search_usenix`
 - `search_openreview`
 - `search_springerlink`
+- `zotero_items`
+- `zotero_item`
+- `zotero_duplicates`
+- `zotero_export`
+- `zotero_save`
+- `zotero_edit`
 
 ## Output formats
 
 - JSON by default, for agents and scripts.
 - `--pretty` prints the JSON formatted.
-- `--format text` is for the top-level `doctor`, `failures`, `school` and `skills diff`, used when the user clearly needs a readable report.
+- `--format text` is for the top-level `doctor`, `failures`, `school`, `zotero`, `update check`, `config test`, `uninstall`, `settings` and `skills diff`, used when the user clearly needs a readable report.
 - `--include-text` keeps the tool's raw text in the JSON, in the commands that support it.
 - Parse the JSON for decisions; use the text format only when the user needs a readable report.
 
@@ -134,15 +142,15 @@ paper-search run get_paper_references --arg doi="10.1038/nature12373" --pretty
 
 `download_paper` and `download_with_fallback` use the same download funnel; the source's own download belongs to the `primary` layer and is tried at most once.
 
-The fixed order is `primary -> direct_pdf_url -> repositories -> unpaywall -> publisher_api -> scihub -> entitled_access -> preprint`. When Sci-Hub succeeds, the school download backend is not called; when Sci-Hub fails or is skipped, it goes on to the optional school download. `publisher_api` comes before Sci-Hub and uses the user's own `ELSEVIER_API_KEY` / `SPRINGER_API_KEY`; Springer's result is JATS XML, and then the top-level result has `format: "jats-xml"`.
+The fixed order is `primary -> direct_pdf_url -> repositories -> unpaywall -> publisher_api -> scihub -> entitled_access -> preprint`. When Sci-Hub succeeds, the school download backend is not called; when Sci-Hub fails or is skipped (papers first published in 2022 or later skip it (Sci-Hub has added none since)), it goes on to the optional school download. `publisher_api` comes before Sci-Hub and uses the user's own `ELSEVIER_API_KEY` / `SPRINGER_API_KEY`; Springer's result is JATS XML, and then the top-level result has `format: "jats-xml"`.
 
-The school download backend (school subscription downloads) is the only optional authorized download backend; it is off by default, enabled only when `PAPER_SEARCH_SCHOOL_ENABLED` is exactly `true`. Both download tools have `useEntitledAccess`, default `true`; `false` turns off this layer; `true` cannot bypass the global switch.
+The school download backend (school subscription downloads) is the only optional authorized download backend; it is off by default, enabled only when `PAPER_SEARCH_SCHOOL_ENABLED` is exactly `true`. The three download tools (`download_paper`, `download_with_fallback`, `download_batch`) have `useEntitledAccess`, default `true`; `false` turns off this layer; `true` cannot bypass the global switch.
 
 ```json
 { "useEntitledAccess": false }
 ```
 
-The Sci-Hub fallback is on by default. With `download_with_fallback`, to skip this layer and go on to the optional school download:
+The Sci-Hub fallback is on by default (papers first published in 2022 or later skip it (Sci-Hub has added none since)). With `download_with_fallback` or `download_batch`, to skip this layer and go on to the optional school download:
 
 ```json
 { "useSciHub": false }
@@ -151,7 +159,7 @@ The Sci-Hub fallback is on by default. With `download_with_fallback`, to skip th
 Common usage:
 
 ```bash
-# Install and enable school subscription downloads (asks before installing):
+# Install the desktop extension and enable school subscription downloads (asks before installing):
 paper-search school install
 # Or point at a backend installed elsewhere:
 paper-search config set PAPER_SEARCH_SCHOOL_EXECUTABLE /absolute/path/to/paper-search-school
@@ -161,9 +169,9 @@ paper-search download "<DOI>" --platform crossref
 paper-search run download_with_fallback --json-args '{"source":"crossref","paperId":"<DOI>","doi":"<DOI>","title":"<paper title>","useSciHub":false,"useEntitledAccess":true}'
 ```
 
-For a set of papers (dozens or more, no upper limit), use one `download_batch`, which runs them in order; do not loop over single downloads:
+For a set of papers (dozens or more, no upper limit), use one `download_batch`; do not loop over single downloads:
 
-- `"mode"`: default `"two_phase"`: each paper tries the open channels first, and those not found go straight on to the school download (one at a time); the two run side by side, and the browser and school login appear within seconds of the start; the progress window counts the whole batch (k / N), and with school subscription downloads installed, batches of 5 or more papers show it from the start; `"per_item"` takes each paper through the whole funnel; `"entitled_only"` is school only: it skips the open channels and each paper goes straight to the school download; use it when the user wants only the school download, or to test the school route. `resume` ("go on", 接着下) without `mode` keeps the batch's original mode.
+- `"mode"`: default `"two_phase"`: each paper tries the open channels first, and those not found go straight on to the school download (one at a time by default; several at once when the user set "并行" (Parallel) in the settings, see `browser-download.md`); the two run side by side, and the browser and school login appear within seconds of the start; the progress window counts the whole batch (k / N), and with school subscription downloads installed, batches of 5 or more papers show it from the start; `"per_item"` takes each paper through the whole funnel; `"entitled_only"` is school only: it skips the open channels and each paper goes straight to the school download; use it when the user wants only the school download, or to test the school route. `resume` ("go on", 接着下) without `mode` keeps the batch's original mode.
 - Without `savePath`, files go to `DEFAULT_DOWNLOAD_PATH`; the whole batch or each paper can have its own `savePath`; pass it only when the user names another folder.
 - `"folderName"`: this batch's own folder name, named for its contents (a journal's papers: the same journal abbreviation that begins each paper's folder, plus years, such as `"Osteoarthritis Cartilage_2024-2026"`), created in the download folder (or `savePath`); each paper's folder goes straight into it, beside `_run/` (the download arguments, the progress log, each run's details, and the list of every paper's result, `article_index.csv`). "go on" (接着下) fills in the same folder. Without it, a new `<YYYYMMDD-HHmmss>_PaperSearchDownload` is created, with the same layout.
 - `"content"`: the two contents are each fetched on their own, and both can be wanted, joined with commas: `"pdf"` (the full-text PDF, default), `"supplements"` (this article's supplementary files; alone, it skips the full-text layers), such as `"pdf,supplements"`. The batch result's `content` echoes it in the same form. Supplementary files are saved in `<savePath>/<journal abbreviation_year-month_title>/supplements/` (another paper with the same name in the same download gets `_2`) (when only the full text was downloaded, it goes straight into `<savePath>`); the list and browser diagnostics are in `diagnostics/` of the run-log directory that the result's `runLog` points to (`records/` when everything was downloaded), and the result's `supplements` gives each file's status; they are fetched only through the school download backend; which publishers have rules: see `publisher-support.md`.
@@ -176,7 +184,7 @@ paper-search run download_batch --json-args '{"items":[{"doi":"<DOI-1>","title":
 
 When an outside loop must call `download_with_fallback` paper by paper, pass `"batch":{"id":"<the same id>","index":k,"total":N,"done":…,"succeeded":…,"failed":…}` to get the same progress window.
 
-Command-line arguments use kebab-case; JSON arguments use the camelCase of the tool definitions. `--platform` / `source` choose the paper's metadata source, not the backend. `useSciHub`, `doi` and `title` exist only on `download_with_fallback`, not on `download_paper` and its short form `download`. The backend path is optional configuration; it neither enables the school download backend nor changes its configuration; PaperSearch starts the configured backend (`PAPER_SEARCH_SCHOOL_EXECUTABLE`) with `run`; the user does not need to start a service before each download.
+Command-line arguments use kebab-case; JSON arguments use the camelCase of the tool definitions. `--platform` / `source` choose the paper's metadata source, not the backend. `useSciHub`, `doi` and `title` exist on `download_with_fallback` and `download_batch` (in `items[]`), not on `download_paper` and its short form `download`. The backend path is optional configuration; it neither enables the school download backend nor changes its configuration; PaperSearch starts the configured backend (`PAPER_SEARCH_SCHOOL_EXECUTABLE`) with `run`; the user does not need to start a service before each download.
 
 Supported progress notices are bound to the current request and written to stderr as fixed text; by default stdout has only the final JSON, not a line-by-line progress stream. Old backends that send no notices give no guessed stages. A saved PDF still needs its identity checked; an error with `review.path` is not a successful download. Manual sign-in, screenshot previews bound to the request, and the boundaries for supplementary files are in `browser-download.md`.
 

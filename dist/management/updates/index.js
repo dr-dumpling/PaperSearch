@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSyn
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { paperSearchDataRoot } from "../skills/autoSync.js";
+import { mirrorMode, NPM_MIRROR, NPM_OFFICIAL, userNpmRegistry } from "../mirrors.js";
 const DAY = 24 * 60 * 60 * 1000;
 const RETRY = 60 * 60 * 1000;
 // npm's answer took 1.52 s on a Mac, past the 1.5 s once allowed: every check failed and no
@@ -9,7 +10,7 @@ const RETRY = 60 * 60 * 1000;
 const BACKGROUND_TIMEOUT = 5_000;
 const MANUAL_TIMEOUT = 10_000;
 export const RELEASE_NOTES = "https://github.com/dr-dumpling/PaperSearch/releases";
-const REGISTRY = "https://registry.npmjs.org/papersearch/latest";
+const REGISTRIES = [NPM_OFFICIAL, NPM_MIRROR];
 function version(value) {
     const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.exec(value);
     if (!match)
@@ -28,18 +29,22 @@ export function compareStableRelease(current, latest) {
     }
     return installed.prerelease ? 1 : 0;
 }
-/** Upgrade the installation being used, including temporary npx and local installs. */
-export function upgradeCommand(latest, packageRoot = "") {
+/**
+ * Upgrade the installation being used, including temporary npx and local installs. ``registry``: npmmirror when the
+ * version came from it (npm's own registry slower or not answering) and the user set no registry of their own.
+ */
+export function upgradeCommand(latest, packageRoot = "", registry = "") {
     const path = packageRoot.replace(/\\/g, "/").toLowerCase();
+    const flag = registry && registry !== NPM_OFFICIAL ? ` --registry=${registry}` : "";
     if (path.includes("/_npx/"))
-        return `npx papersearch@${latest}`;
+        return `npx${flag} papersearch@${latest}`;
     if (path.includes("/pnpm/") || path.includes("/.pnpm/")) {
-        return `pnpm add${/\/global\//.test(path) ? " -g" : ""} papersearch@${latest}`;
+        return `pnpm add${/\/global\//.test(path) ? " -g" : ""} papersearch@${latest}${flag}`;
     }
     if (path.includes("/yarn/global/"))
-        return `yarn global add papersearch@${latest}`;
+        return `yarn global add papersearch@${latest}${flag}`;
     const local = path.includes("/node_modules/") && !/\/(lib|npm)\/node_modules\//.test(path);
-    return `npm install${local ? "" : " -g"} papersearch@${latest}`;
+    return `npm install${local ? "" : " -g"} papersearch@${latest}${flag}`;
 }
 function cacheFile(options) {
     return join(options.dataRoot ?? paperSearchDataRoot(), "update-check.json");
@@ -57,6 +62,8 @@ function readCache(options, now) {
             return undefined;
         if (data.notifiedAt !== undefined && (!Number.isFinite(data.notifiedAt) || data.notifiedAt <= 0 || data.notifiedAt > now + 60_000))
             return undefined;
+        if (data.registry !== undefined && !REGISTRIES.includes(data.registry))
+            delete data.registry;
         return data;
     }
     catch {
@@ -79,9 +86,9 @@ function saveCache(options, data) {
         catch { /* Already renamed or never created. */ }
     }
 }
-/** Fixed public endpoint, no credentials, bounded response and no redirects. */
-export async function queryLatestStable(signal) {
-    const response = await fetch(REGISTRY, { signal, redirect: "error", headers: { Accept: "application/json" } });
+/** A fixed public endpoint (npm's registry or npmmirror), no credentials, bounded response and no redirects. */
+export async function queryLatestFrom(registry, signal) {
+    const response = await fetch(`${registry}/papersearch/latest`, { signal, redirect: "error", headers: { Accept: "application/json" } });
     if (!response.ok || !response.body)
         throw new Error("registry_unavailable");
     const reader = response.body.getReader();
@@ -104,19 +111,50 @@ export async function queryLatestStable(signal) {
     const data = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     if (data.name !== "papersearch" || typeof data.version !== "string" || data.deprecated ||
         compareStableRelease("0.0.0", data.version) === undefined || typeof data.dist?.tarball !== "string" ||
-        !data.dist.tarball.startsWith("https://registry.npmjs.org/papersearch/-/")) {
+        !data.dist.tarball.startsWith(`${registry}/papersearch/-/`)) {
         throw new Error("invalid_registry_metadata");
     }
     return data.version;
 }
-function resultFor(options, latest, checkedAt) {
+/**
+ * The newest stable version. auto: npm's registry and npmmirror asked at once, the first valid answer (one of them
+ * may be slow or unreachable); official: npm's only; china: npmmirror, then npm's.
+ */
+export async function queryLatestAnswer(signal, mode = mirrorMode()) {
+    const ask = (registry) => queryLatestFrom(registry, signal).then((version) => ({ version, registry }));
+    if (mode === "auto") {
+        try {
+            return await Promise.any(REGISTRIES.map(ask));
+        }
+        catch (error) {
+            throw error.errors?.[0] ?? error;
+        }
+    }
+    const order = mode === "official" ? [NPM_OFFICIAL] : [NPM_MIRROR, NPM_OFFICIAL];
+    let last;
+    for (const registry of order) {
+        try {
+            return await ask(registry);
+        }
+        catch (error) {
+            last = error;
+        }
+    }
+    throw last;
+}
+export async function queryLatestStable(signal) {
+    return (await queryLatestAnswer(signal)).version;
+}
+function resultFor(options, latest, checkedAt, registry = NPM_OFFICIAL) {
     const compared = compareStableRelease(options.current, latest);
     if (compared === undefined)
         return unavailable(options);
+    // npmmirror only when it gave the version and the user's npm has no registry of its own (which npm then uses).
+    const flag = registry !== NPM_OFFICIAL && !(options.userRegistry ?? userNpmRegistry()) ? registry : "";
     return { ok: true, currentVersion: options.current, latestVersion: latest,
         updateAvailable: compared > 0, status: compared > 0 ? "update_available" : compared < 0 ? "newer_than_registry" : "up_to_date",
         source: "npm", checkedAt: new Date(checkedAt).toISOString(),
-        ...(compared > 0 ? { upgradeCommand: upgradeCommand(latest, options.packageRoot) } : {}), releaseNotesUrl: RELEASE_NOTES };
+        ...(compared > 0 ? { upgradeCommand: upgradeCommand(latest, options.packageRoot, flag) } : {}), releaseNotesUrl: RELEASE_NOTES };
 }
 function unavailable(options) {
     return { ok: false, currentVersion: options.current, latestVersion: null, updateAvailable: null,
@@ -130,13 +168,16 @@ function startCheck(options, timeoutMs) {
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const done = (async () => {
         try {
-            const latest = await (options.queryLatest ?? queryLatestStable)(controller.signal);
+            const answer = await (options.queryLatest ?? queryLatestAnswer)(controller.signal);
+            const { version: latest, registry } = typeof answer === "string" ? { version: answer, registry: NPM_OFFICIAL } : answer;
             if (stopped)
                 return unavailable(options);
             const checkedAt = now();
-            const result = resultFor(options, latest, checkedAt);
-            saveCache(options, result.ok ? { ...old, schemaVersion: 1, checkedAt, latest, latestCheckedAt: checkedAt }
-                : { ...old, schemaVersion: 1, checkedAt });
+            const result = resultFor(options, latest, checkedAt, registry);
+            const found = { ...old, schemaVersion: 1, checkedAt, latest, latestCheckedAt: checkedAt, registry };
+            if (registry === NPM_OFFICIAL)
+                delete found.registry; // npm's own, as caches before npmmirror have it
+            saveCache(options, result.ok ? found : { ...old, schemaVersion: 1, checkedAt });
             return result;
         }
         catch {
@@ -195,7 +236,7 @@ export function beginUpdateNotification(options) {
         saveCache(options, { ...(seen ?? { checkedAt: at }), schemaVersion: 1, notifiedAt: at });
     };
     if (cached?.latest && cached.latestCheckedAt) {
-        notify(resultFor(options, cached.latest, cached.latestCheckedAt));
+        notify(resultFor(options, cached.latest, cached.latestCheckedAt, cached.registry));
     }
     const successful = cached?.latestCheckedAt === cached?.checkedAt && Boolean(cached?.latest);
     if (!options.allowNetwork || (cached && now - cached.checkedAt < (successful ? DAY : RETRY)))

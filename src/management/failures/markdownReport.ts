@@ -121,7 +121,7 @@ export async function exportMarkdownReport(options: {
     reports: options.pages.slice(0, 100).map((page) => ({ report: page.report, doi: page.doi, ...(page.title ? { title: page.title } : {}) })) });
   const args = ["markdown-report-export", ...(options.output ? ["--output", resolve(options.output)] : ["--folder", resolve(options.folder)])];
   const data = await runBackendExport(options.command, args, input, "Markdown 报告导出",
-    "学校订阅下载未返回 Markdown 报告，请运行 paper-search school update 更新。");
+    "桌面扩展未返回 Markdown 报告，请运行 paper-search school update 更新。");
   if (data.ok !== true) {
     const code = typeof data.error === "string" ? data.error.split(";")[0] : "";
     const known = new Set(["no_reports", "invalid_export_request", "export_request_too_large", "export_path_must_end_in_zip",
@@ -130,7 +130,7 @@ export async function exportMarkdownReport(options: {
   }
   if (typeof data.path !== "string" || !isAbsolute(data.path) || typeof data.issueUrl !== "string"
       || !data.issueUrl.startsWith("https://github.com/dr-dumpling/PaperSearch/issues/new?")) {
-    throw new Error("学校订阅下载返回了不兼容的导出结果。");
+    throw new Error("桌面扩展返回了不兼容的导出结果。");
   }
   return data as unknown as MarkdownReportResult;
 }

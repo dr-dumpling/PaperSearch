@@ -63,7 +63,7 @@ describe("paper-search uninstall", () => {
       [at(".local", "share", "paper-search-cli"), "folder"],
     ].sort());
     const data = plan.items.find((item) => item.path === at(".local", "share", "paper-search-cli"))!;
-    expect(data.label).toBe("数据（学校订阅下载程序、学校设置和登录状态、运行记录、其他记录）");
+    expect(data.label).toBe("数据（桌面扩展、学校设置和登录状态、运行记录、其他记录）");
     expect(plan.kept[0]).toBe(`下载的论文：${at("Downloads", "papers")}`);
     expect(plan.kept.at(-1)).toContain("npm uninstall -g papersearch");
     // Listing changes nothing.

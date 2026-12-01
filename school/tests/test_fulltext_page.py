@@ -18,9 +18,10 @@ class FakePage:
     """Answers the module's scripts: the fingerprint, the page's DOI, the adapter's two rules."""
 
     def __init__(self, *, doi="10.1126/science.abc1234", shown=True, images=(), fingerprints=("1:2:0",),
-                 url="https://www.science.org/doi/10.1126/science.abc1234", pdf_only="", mathjax=("",)):
+                 url="https://www.science.org/doi/10.1126/science.abc1234", pdf_only="", mathjax=("",), formulas=()):
         self.url = url
         self.doi, self.shown, self.images, self.pdf_only = doi, shown, list(images), pdf_only
+        self.formulas = list(formulas)
         self.mathjax = list(mathjax)
         self.scripts = []
         self.fingerprints = list(fingerprints)
@@ -51,6 +52,8 @@ class FakePage:
             return self.shown
         if script == "images":
             return self.images
+        if script == fulltext_page.FORMULA_IMAGES_JS:
+            return self.formulas
         raise AssertionError(script)
 
 
@@ -66,6 +69,17 @@ class ReadPageTests(unittest.TestCase):
         self.assertEqual(read["url"], "https://www.science.org/doi/10.1126/science.abc1234")
         self.assertTrue(read["html"].startswith("<!DOCTYPE html>\n<html>"))
         self.assertEqual(read["image_urls"], ["https://www.science.org/cms/x/large/f1.jpg"])
+
+    def test_reads_the_images_of_formulas_given_only_as_images_apart_from_the_figures(self):
+        # paper-fetch-skill's issue #16 (2026-11-30): Annual Reviews, RSC, T&F, Wiley's lazy formulas.
+        page = FakePage(images=["https://www.science.org/cms/x/large/f1.jpg"],
+                        formulas=["https://www.science.org/cms/x/eq1.gif", "https://www.science.org/cms/x/large/f1.jpg",
+                                  "data:image/gif;base64,R0lG", "https://www.science.org/cms/x/eq1.gif", 7])
+        read, _ = read_page(page, "10.1126/science.abc1234", ADAPTER)
+        self.assertEqual(read["image_urls"], ["https://www.science.org/cms/x/large/f1.jpg"])
+        self.assertEqual(read["formula_image_urls"], ["https://www.science.org/cms/x/eq1.gif"])
+        # A page with none: no list.
+        self.assertNotIn("formula_image_urls", read_page(FakePage(), "10.1126/science.abc1234", ADAPTER)[0])
 
     def test_runs_the_adapters_preparation_in_the_pages_own_world_before_reading(self):
         page = FakePage()
@@ -315,6 +329,29 @@ class SavePageTests(unittest.TestCase):
             self.assertEqual([(f["url"].rsplit("/", 1)[-1], f["reason"]) for f in saved["failed_images"]],
                              [("f3.jpg", "http_403"), ("f4.jpg", "not_an_image"), ("f5.jpg", "ConnectionError")])
             self.assertTrue(all(response.disposed for response in answers.values()))
+
+    def test_fetches_the_formulas_images_after_the_figures_and_lists_them_apart(self):
+        asked = []
+        answers = {"https://x.org/cms/f1.jpg": Response(), "https://x.org/cms/eq1.gif": Response(content_type="image/gif"),
+                   "https://x.org/cms/eq2.gif": Response(status=403)}
+
+        class Request:
+            def get(self, url, *, timeout):
+                asked.append(url)
+                return answers[url]
+
+        read = {"html": "<html></html>", "url": "https://x.org/doi/10.1/x", "image_urls": ["https://x.org/cms/f1.jpg"],
+                "formula_image_urls": ["https://x.org/cms/eq1.gif", "https://x.org/cms/eq2.gif"]}
+        with tempfile.TemporaryDirectory() as out:
+            saved = save_page(read, Path(out), "10.1/x", Request())
+            self.assertEqual(asked, ["https://x.org/cms/f1.jpg", "https://x.org/cms/eq1.gif", "https://x.org/cms/eq2.gif"])
+            self.assertEqual([Path(image["file"]).name for image in saved["images"]], ["f1.jpg"])
+            self.assertEqual([Path(image["file"]).name for image in saved["formula_images"]], ["eq1.gif"])
+            self.assertEqual(saved["failed_formula_images"], [{"url": "https://x.org/cms/eq2.gif", "reason": "http_403"}])
+            self.assertEqual(saved["failed_images"], [])
+            # A page without any: the result as before.
+            plain = save_page({**read, "formula_image_urls": []}, Path(out), "10.1/y", Request())
+            self.assertNotIn("formula_images", plain)
 
     def test_an_image_whose_read_times_out_part_way_is_missing_and_the_others_are_saved(self):
         # PLOS ONE 10.1371/journal.pone.0333635 (Windows, 2026-11-23): its image host's read timed out after
@@ -1205,6 +1242,45 @@ class DoveFulltextPageBrowserTests(unittest.TestCase):
         self.assertEqual(self.evaluate(empty), (False, []))
 
 
+# Formulas given only as images, as each site writes them (2026-11-30), beside formulas with a source and a figure.
+FORMULA_PAGE = """<!DOCTYPE html><html><body><article>
+<p>Annual Reviews: <img class="inline-formula" src="/docserver/eq-001.gif"></p>
+<div class="disp-formula"><span class="label">1.</span><img src="/docserver/eq-002.gif"></div>
+<div class="formula-wrap"><div class="disp-formula"><div class="fig-graphic"><img class="lazy" src="/Themes/Silver/app/img/preloader.gif" data-src="https://cdn.example.org/rsc-t1.png?Signature=s"></div></div></div>
+<span class="inline-eqn"><img src="data:image/png;base64,iVBOR" data-src="https://cdn.example.org/iop-inl1_lr.jpg"></span>
+<span class="NLM_disp-formula-image disp-formula"><img src="//:0" class="no-mml-formula" data-formula-source='{"type":"image","src":"/cms/asset/tandf-um0001.gif"}'></span>
+<div class="display-formula"><div class="equation" role="math"><div class="inner"><img src="/cms/acm/medium/un1.jpg" data-viewer-src="/cms/acm/large/un1.jpg"></div></div></div>
+<div class="inline-equation"><span class="inline-equation__construct"><span><span class="fallback__mathEquation" data-altimg="/cms/asset/wiley-math-0001.png"></span><mjx-container data-original-mathml="&lt;math&gt;&lt;/math&gt;"><mjx-assistive-mml><math></math></mjx-assistive-mml></mjx-container></span></span></div>
+<p>Wiley typeset: <span><span class="fallback__mathEquation" data-altimg="/cms/asset/wiley-math-0002.png"></span><mjx-container data-original-mathml="&lt;math&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;/math&gt;"><mjx-assistive-mml><math><mi>x</mi></math></mjx-assistive-mml></mjx-container></span></p>
+<span class="formula"><img src="/glyph/tbnd.gif" alt="triple bond"><script type="math/tex">a=b</script></span>
+<span class="inline-eqn"><span class="tex"><span class="texImage" style="display: none;"><img src="data:image/png;base64,iVBOR" data-src="https://cdn.example.org/iop-typeset.gif" role="math"></span><mjx-container><mjx-assistive-mml><math><mi>y</mi></math></mjx-assistive-mml></mjx-container></span></span>
+<span class="equation" data-original-mathml="&lt;math&gt;&lt;mi&gt;z&lt;/mi&gt;&lt;/math&gt;"><img src="article/file?type=thumbnail&amp;id=plos.e001" class="inline-graphic"></span>
+<figure class="figure"><img src="/cms/figure1.jpg"></figure>
+</article></body></html>"""
+
+
+@unittest.skipUnless(__import__("os").environ.get("SCHOOL_LOCAL_BROWSER_TEST") == "1", "local browser fixture opt-in")
+class FormulaImagesBrowserTests(unittest.TestCase):
+    def test_each_sites_formula_image_once_none_for_a_formula_with_a_source_nor_a_figure(self):
+        from patchright.sync_api import sync_playwright
+
+        with sync_playwright() as driver:
+            browser = driver.chromium.launch(channel="chrome", headless=True)
+            try:
+                context = browser.new_context()
+                context.route("**/*", lambda route: route.fulfill(status=200, content_type="text/html", body=FORMULA_PAGE))
+                page = context.new_page()
+                page.goto("https://journals.example.org/doi/10.1/x")
+                found = page.evaluate(fulltext_page.FORMULA_IMAGES_JS)
+            finally:
+                browser.close()
+        site = "https://journals.example.org"
+        self.assertEqual(found, [site + "/docserver/eq-001.gif", site + "/docserver/eq-002.gif",
+                                 "https://cdn.example.org/rsc-t1.png?Signature=s", "https://cdn.example.org/iop-inl1_lr.jpg",
+                                 site + "/cms/asset/tandf-um0001.gif", site + "/cms/acm/large/un1.jpg",
+                                 site + "/cms/asset/wiley-math-0001.png"])
+
+
 # A J-STAGE "Full Text HTML" page as the server sends it, with invented text: the left column of
 # links, the abstract and two sections in the wrap, a figure and a table, the references, then the
 # "Figures" panel (the figures again) the page's script fills in.
@@ -1309,6 +1385,8 @@ class AtyponCurrentImagesBrowserTests(unittest.TestCase):
                 f'<div class="figure-wrap"><figure class="table"><div class="graphic-wrap"><img src="{base}/medium/t1.jpg"></div>'
                 '<table><tr><td>Age</td><td>42</td></tr></table></figure></div>'
                 f'<div class="figure-wrap"><figure class="table"><div class="graphic-wrap"><img src="{base}/medium/t2.jpg"></div></figure></div>'
+                f'<figure class="statement"><figcaption>Lemma 1</figcaption><div class="display-formula"><div class="equation" role="math">'
+                f'<div class="inner"><img src="{base}/medium/ueq1.jpg"></div></div></div></figure>'
                 '</section>')
         with sync_playwright() as driver:
             browser = driver.chromium.launch(channel="chrome", headless=True)
@@ -1320,7 +1398,8 @@ class AtyponCurrentImagesBrowserTests(unittest.TestCase):
                 images = page.evaluate(CURRENT_TEMPLATE_FULLTEXT_IMAGES_JS)
             finally:
                 browser.close()
-        # The figure, and a table given only as a picture; not the picture beside a table.
+        # The figure, and a table given only as a picture; not the picture beside a table, nor a formula's image in a
+        # theorem (ACM's figure.statement).
         self.assertEqual(images, [f"{base}/large/f1.jpg", f"{base}/large/t2.jpg"])
 
 

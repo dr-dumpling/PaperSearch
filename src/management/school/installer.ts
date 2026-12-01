@@ -2,14 +2,17 @@ import {
   appendFileSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import {
   camoufoxBuildDir,
   CHROME_DOWNLOAD_URL,
@@ -23,9 +26,23 @@ import {
   UV_ARCHIVES,
   uvArchiveUrl,
   UV_VERSION,
+  UV_WHEELS,
   type RuntimePaths,
 } from "./runtime.js";
 import { closeLegacyProgressWindow, legacyRuntimeRoot } from "./legacy.js";
+import {
+  mirrorMode,
+  orderSources,
+  PYPI_INDEXES,
+  PYTHON_MIRROR,
+  userPythonIndex,
+  userPythonMirror,
+  type Candidate,
+  type MirrorMode,
+  type Probe,
+  type PypiIndex,
+} from "../mirrors.js";
+import { extractZipEntry } from "./zip.js";
 
 /**
  * `paper-search school install / status` (ADR 0013). Every step is recorded in
@@ -63,6 +80,8 @@ export interface InstallerHost {
   env: Record<string, string | undefined>;
   run(command: string, args: string[], options?: { env?: Record<string, string>; echo?: boolean }): Promise<CommandResult>;
   download(url: string, file: string): Promise<void>;
+  /** How fast a download source answers (mirrors.ts); without it the official sources come first. */
+  probe?: Probe;
   sha256(file: string): Promise<string>;
   /** Free bytes on the volume holding ``path`` (or its nearest existing parent). */
   freeBytes(path: string): number;
@@ -97,6 +116,8 @@ export interface InstallRecord {
   uv?: string;
   python?: string;
   backend?: string;
+  /** Where uv, Python and the backend's dependencies were downloaded from (an official source or a mirror). */
+  sources?: { uv?: string; python?: string; packages?: string };
   executable?: string;
   /** The user's Google Chrome as the browser step found it. */
   chrome?: { path: string; version: string };
@@ -143,7 +164,7 @@ export async function installSchool(
     delete record.finishedAt;
   }
   if (record?.finishedAt && record.browser === options.browser && !options.force) {
-    host.log(`学校订阅下载已安装（${record.finishedAt}）。查看：paper-search school status；重装：加 --force。`);
+    host.log(`桌面扩展已安装（${record.finishedAt}）。查看：paper-search school status；重装：加 --force。`);
     return { status: "already_installed", record, paths };
   }
   if (!record || options.force) {
@@ -162,11 +183,12 @@ export async function installSchool(
   }
   mkdirSync(paths.root, { recursive: true });
   host = withLog(host, paths);
+  const net = sourcesFor(host);
   const steps: Record<InstallStep, () => Promise<void>> = {
     preflight: () => preflight(host, paths, options, context),
-    uv: async () => { record!.uv = await prepareUv(host, paths); },
-    python: () => preparePython(host, paths, record!),
-    backend: () => installBackend(host, paths, options, context, record!),
+    uv: async () => { record!.uv = await prepareUv(host, paths, net, record!); },
+    python: () => preparePython(host, paths, record!, net),
+    backend: () => installBackend(host, paths, options, context, record!, net),
     browser: () => installBrowser(host, paths, options, context, record!),
     config: () => writeConfig(host, paths, options, context, record!),
     school: () => askSchool(host, paths, options, context, record!),
@@ -196,7 +218,7 @@ export async function installSchool(
   return { status: "installed", record, paths };
 }
 
-const RENAMED = "学校订阅下载改了名字（原来叫 CARSI）：运行环境在新目录重装，学校设置、登录状态和系统通知偏好都保留。";
+const RENAMED = "桌面扩展改了名字（原来叫 CARSI）：运行环境在新目录重装，学校设置、登录状态和系统通知偏好都保留。";
 
 function legacyRuntime(host: InstallerHost): RuntimePaths {
   return runtimePaths(legacyRuntimeRoot(host.env, host.home), host.platform);
@@ -278,13 +300,13 @@ const STEP_LABELS: Record<InstallStep, string> = {
 };
 
 function describePlan(host: InstallerHost, paths: RuntimePaths, options: InstallOptions): void {
-  host.log("将要安装 PaperSearch 学校订阅下载：");
+  host.log("将要安装 PaperSearch 桌面扩展：");
   host.log(`  安装目录：${paths.root}（uv、Python ${PYTHON_VERSION}、虚拟环境、安装记录）`);
   host.log(options.browser === "chrome"
     ? "  浏览器：使用你电脑上的 Google Chrome（下载时用单独的浏览器资料，不动你日常用的 Chrome），不另下载浏览器"
     : "  浏览器：使用你的 ego lite，不另下载浏览器");
   host.log("  学校配置和登录会话：保留在原数据目录，不受安装影响");
-  host.log("  需要下载约 0.5 GB；会把 PaperSearch 配置改为启用这个后端");
+  host.log("  需要下载约 100 MB；会把 PaperSearch 配置改为启用这个后端");
 }
 
 const CHROME_MISSING = `没有找到 Google Chrome：请先从 ${CHROME_DOWNLOAD_URL} 安装 Chrome，再运行 paper-search school install`;
@@ -334,39 +356,204 @@ function uvDoesExact(versionLine: string): boolean {
   return differs === -1 || version[differs] > UV_EXACT_FROM[differs];
 }
 
-/** The computer's own uv when it is new enough, else the pinned one, downloaded and checked. */
-async function prepareUv(host: InstallerHost, paths: RuntimePaths): Promise<string> {
+/**
+ * Where this run downloads from (mirrors.ts): the mode, and each source's speed tested once, so uv's download, Python
+ * and the dependencies share one test of PyPI and its mirrors (uv's wheel on each).
+ */
+interface Sources { mode: MirrorMode; probe?: Probe; pypi(): Promise<PypiIndex[]> }
+
+function sourcesFor(host: InstallerHost): Sources {
+  const mode = mirrorMode(host.env);
+  const tested = new Map<string, Promise<number | undefined>>();
+  const probe: Probe | undefined = host.probe && ((url) => {
+    if (!tested.has(url)) tested.set(url, host.probe!(url));
+    return tested.get(url)!;
+  });
+  const wheel = UV_WHEELS[`${host.platform}-${host.arch}`];
+  let pypi: Promise<PypiIndex[]> | undefined;
+  return {
+    mode, probe,
+    pypi: () => (pypi ??= orderSources(PYPI_INDEXES.map((index) => ({ name: index.name, official: index.official,
+      probeUrl: wheel ? `${index.files}/${wheel.path}` : index.simple, value: index })), mode, probe)
+      .then((order) => order.map((candidate) => candidate.value))),
+  };
+}
+
+interface UvDownload { kind: "archive" | "wheel"; url: string; file: string; sha256: string }
+
+/**
+ * The computer's own uv when it is new enough, else the pinned one: uv's release on GitHub, or the same uv as PyPI's
+ * wheel from PyPI or a mirror, the fastest first. Each is checked against its SHA-256; one that fails gives way to the next.
+ */
+async function prepareUv(host: InstallerHost, paths: RuntimePaths, net: Sources, record?: InstallRecord): Promise<string> {
   const onPath = await host.run("uv", ["--version"]).catch(() => undefined);
   if (onPath?.code === 0 && uvDoesExact(onPath.stdout)) return "uv";
-  const archive = UV_ARCHIVES[`${host.platform}-${host.arch}`];
-  mkdirSync(paths.bin, { recursive: true });
-  const file = join(paths.bin, archive.file);
-  host.log(`下载 uv ${UV_VERSION}`);
-  await host.download(uvArchiveUrl(archive.file), file);
-  const actual = await host.sha256(file);
-  if (actual !== archive.sha256) {
-    rmSync(file, { force: true });
-    throw new Error(`uv 安装包校验不符（期望 ${archive.sha256}，实际 ${actual}），已删除`);
+  const key = `${host.platform}-${host.arch}`;
+  const archive = UV_ARCHIVES[key], wheel = UV_WHEELS[key];
+  const candidates: Candidate<UvDownload>[] = [{ name: "GitHub", official: true, probeUrl: uvArchiveUrl(archive.file),
+    value: { kind: "archive", url: uvArchiveUrl(archive.file), file: archive.file, sha256: archive.sha256 } }];
+  if (wheel) {
+    for (const index of PYPI_INDEXES) {
+      const url = `${index.files}/${wheel.path}`;
+      candidates.push({ name: index.name, official: index.official, probeUrl: url,
+        value: { kind: "wheel", url, file: wheel.file, sha256: wheel.sha256 } });
+    }
   }
-  const extract = await host.run("tar", [archive.file.endsWith(".zip") ? "-xf" : "-xzf", file, "-C", paths.bin]);
+  const order = await orderSources(candidates, net.mode, net.probe);
+  mkdirSync(paths.bin, { recursive: true });
+  const failures: string[] = [];
+  for (const [i, source] of order.entries()) {
+    const file = join(paths.bin, source.value.file);
+    try {
+      host.log(`下载 uv ${UV_VERSION}（${source.name}）`);
+      await host.download(source.value.url, file);
+      const actual = await host.sha256(file);
+      if (actual !== source.value.sha256) {
+        throw new Error(`uv 安装包校验不符（期望 ${source.value.sha256}，实际 ${actual}），已删除`);
+      }
+      const uv = source.value.kind === "archive" ? await unpackUvArchive(host, paths, file) : unpackUvWheel(host, paths, file);
+      await check(host.run(uv, ["--version"]), "uv 无法运行");
+      if (record) record.sources = { ...record.sources, uv: source.name };
+      return uv;
+    } catch (error) {
+      rmSync(file, { force: true });
+      failures.push(`${source.name}：${describe(error)}`);
+      const next = order[i + 1];
+      if (next) host.log(`  uv 下载出错（${source.name}：${describe(error)}），改用：${next.name}`);
+    }
+  }
+  throw new Error(failures.length === 1 ? failures[0].slice(failures[0].indexOf("：") + 1) : `下载 uv 没有成功：${failures.join("；")}`);
+}
+
+async function unpackUvArchive(host: InstallerHost, paths: RuntimePaths, file: string): Promise<string> {
+  const extract = await host.run("tar", [file.endsWith(".zip") ? "-xf" : "-xzf", file, "-C", paths.bin]);
   if (extract.code !== 0) throw new Error(`解压 uv 失败：${extract.stderr.trim()}`);
   rmSync(file, { force: true });
   const uv = findFile(paths.bin, host.platform === "win32" ? "uv.exe" : "uv");
   if (!uv) throw new Error("解压后没有找到 uv");
-  await check(host.run(uv, ["--version"]), "uv 无法运行");
   return uv;
+}
+
+/** The uv program out of PyPI's wheel (uv-<version>.data/scripts/), into bin/uv-<version>/. */
+function unpackUvWheel(host: InstallerHost, paths: RuntimePaths, file: string): string {
+  const name = host.platform === "win32" ? "uv.exe" : "uv";
+  const dir = join(paths.bin, `uv-${UV_VERSION}`);
+  mkdirSync(dir, { recursive: true });
+  extractZipEntry(file, `uv-${UV_VERSION}.data/scripts/${name}`, join(dir, name));
+  rmSync(file, { force: true });
+  return join(dir, name);
 }
 
 function uvEnv(paths: RuntimePaths): Record<string, string> {
   // Python and uv's download cache go into the runtime, not uv's global directories,
-  // so uninstalling leaves nothing behind; only uv's own Pythons.
-  return { UV_PYTHON_INSTALL_DIR: paths.python, UV_CACHE_DIR: paths.uvCache, UV_PYTHON_PREFERENCE: "only-managed" };
+  // so uninstalling leaves nothing behind; only uv's own Pythons. From uv 0.8 on,
+  // `uv python install` also puts python3.12 into the user's bin directory and, on
+  // Windows, registers the Python in the registry: both off (an older uv ignores these).
+  return { UV_PYTHON_INSTALL_DIR: paths.python, UV_CACHE_DIR: paths.uvCache, UV_PYTHON_PREFERENCE: "only-managed",
+    UV_PYTHON_INSTALL_BIN: "0", UV_PYTHON_INSTALL_REGISTRY: "0" };
 }
 
-async function preparePython(host: InstallerHost, paths: RuntimePaths, record: InstallRecord): Promise<void> {
+/**
+ * What uv 0.8 and later put into the user's bin directory before uvEnv turned it off: a `python3.12` that starts the
+ * runtime's Python, a symbolic link or, on Windows, a small launcher (python3.12.exe) with the path inside. Only
+ * those starting a Python under ``pythonDirs``; anything else there is the user's.
+ */
+function uvPythonLinks(host: InstallerHost, pythonDirs: string[]): string[] {
+  const { env } = host;
+  // uv's bin directory is the first set of these when it ran: each is looked in.
+  const binDirs = new Set([env.UV_PYTHON_BIN_DIR, env.XDG_BIN_HOME,
+    env.XDG_DATA_HOME ? join(env.XDG_DATA_HOME, "..", "bin") : "", join(host.home, ".local", "bin")]
+    .filter(Boolean).map((dir) => resolve(dir!)));
+  const fold = (path: string) => (host.platform === "win32" ? path.toLowerCase() : path);
+  const prefixes = pythonDirs.map((dir) => fold(dir + sep));
+  const links: string[] = [];
+  for (const dir of binDirs) {
+    if (!existsSync(dir)) continue;
+    for (const name of readdirSync(dir).filter((entry) => /^python/i.test(entry))) {
+      const file = join(dir, name);
+      const stat = lstatSync(file);
+      let ours = false;
+      if (stat.isSymbolicLink()) {
+        const target = fold(resolve(dir, readlinkSync(file)));
+        ours = prefixes.some((prefix) => target.startsWith(prefix));
+      } else if (host.platform === "win32" && stat.isFile() && /\.exe$/i.test(name) && stat.size < 1024 * 1024) {
+        // uv's launcher holds its Python's path as UTF-8.
+        const content = fold(readFileSync(file).toString("utf8"));
+        ours = prefixes.some((prefix) => content.includes(prefix));
+      }
+      if (ours) links.push(file);
+    }
+  }
+  return links;
+}
+
+/** A way for uv to download: its name for the log and the record, and what it adds to uv's environment. */
+interface Route { name: string; official: boolean; env: Record<string, string> }
+const PYTHON_OFFICIAL: Route = { name: "官方源", official: true, env: {} };
+
+/**
+ * Where uv downloads Python from: what the user set for uv, the official source, or npmmirror's copy of the
+ * same releases (uv checks each file's SHA-256 itself), the faster first.
+ */
+async function pythonRoutes(host: InstallerHost, uv: string, paths: RuntimePaths, net: Sources): Promise<Route[]> {
+  if (userPythonMirror(host.env, host.home, host.platform)) return [{ name: "你在 uv 里设置的下载源", official: true, env: {} }];
+  if (net.mode === "official") return [PYTHON_OFFICIAL];
+  const mirror: Route = { name: PYTHON_MIRROR.name, official: false, env: { UV_PYTHON_INSTALL_MIRROR: PYTHON_MIRROR.url } };
+  if (net.mode === "china") return [mirror, PYTHON_OFFICIAL];
+  if (!net.probe) return [PYTHON_OFFICIAL, mirror];
+  // The file uv would download, on both: its path after releases/download/ is the mirror's.
+  const listed = await host.run(uv, ["python", "list", PYTHON_VERSION, "--only-downloads", "--output-format", "json"],
+    { env: uvEnv(paths) }).catch(() => undefined);
+  let url = "";
+  try {
+    const downloads = JSON.parse(listed?.stdout || "[]") as Array<{ implementation?: string; variant?: string; url?: string | null }>;
+    url = downloads.find((d) => d.implementation === "cpython" && (d.variant ?? "default") === "default" && d.url)?.url ?? "";
+  } catch {
+    // an older uv without this listing: the official source first
+  }
+  const tail = url.split("/releases/download/")[1];
+  if (!tail) return [PYTHON_OFFICIAL, mirror];
+  const order = await orderSources([
+    { name: PYTHON_OFFICIAL.name, official: true, probeUrl: url, value: PYTHON_OFFICIAL },
+    { name: mirror.name, official: false, probeUrl: `${PYTHON_MIRROR.url}/${tail}`, value: mirror },
+  ], "auto", net.probe);
+  return order.map((candidate) => candidate.value);
+}
+
+/**
+ * Where uv downloads the backend's dependencies from: what the user set for uv (uv reads it itself) or for pip (given
+ * to uv, which does not read pip's settings), else PyPI or a mirror of it, the faster first.
+ */
+async function packageRoutes(host: InstallerHost, net: Sources): Promise<Route[]> {
+  const user = userPythonIndex(host.env, host.home, host.platform);
+  if (user.uv) return [{ name: "你在 uv 里设置的源", official: true, env: {} }];
+  if (user.pip) return [{ name: `你在 pip 里设置的源（${user.pip}）`, official: true, env: { UV_INDEX_URL: user.pip } },
+    { name: "PyPI", official: true, env: {} }];
+  return (await net.pypi()).map((index): Route => ({ name: index.name, official: index.official,
+    env: index.official ? {} : { UV_INDEX_URL: index.simple } }));
+}
+
+/** ``args`` with uv by each route in turn, until one succeeds; the route used is returned. */
+async function uvByRoutes(
+  host: InstallerHost, uv: string, args: string[], paths: RuntimePaths, routes: Route[], what: string, failure: string,
+): Promise<Route> {
+  const gap = /[A-Za-z0-9]$/.test(what) ? " " : "";
+  for (const [i, route] of routes.entries()) {
+    if (!route.official) host.log(`  下载源：${route.name}（${what}）`);
+    const result = await host.run(uv, args, { env: { ...uvEnv(paths), ...route.env }, echo: true });
+    if (result.code === 0) return route;
+    const next = routes[i + 1];
+    if (!next) await check(Promise.resolve(result), failure);
+    host.log(`  ${what}${gap}下载出错（${route.name}），改用：${next.name}`);
+  }
+  throw new Error(failure);
+}
+
+async function preparePython(host: InstallerHost, paths: RuntimePaths, record: InstallRecord, net: Sources): Promise<void> {
   const uv = record.uv || "uv";
-  await check(host.run(uv, ["python", "install", PYTHON_VERSION], { env: uvEnv(paths), echo: true }),
-    `下载 Python ${PYTHON_VERSION} 失败`);
+  const route = await uvByRoutes(host, uv, ["python", "install", PYTHON_VERSION], paths,
+    await pythonRoutes(host, uv, paths, net), `Python ${PYTHON_VERSION}`, `下载 Python ${PYTHON_VERSION} 失败`);
+  record.sources = { ...record.sources, python: route.name };
   rmSync(paths.venv, { recursive: true, force: true });
   await check(host.run(uv, ["venv", paths.venv, "--python", PYTHON_VERSION], { env: uvEnv(paths), echo: true }),
     "创建虚拟环境失败");
@@ -375,7 +562,7 @@ async function preparePython(host: InstallerHost, paths: RuntimePaths, record: I
 
 async function installBackend(
   host: InstallerHost, paths: RuntimePaths, options: InstallOptions, context: InstallContext, record: InstallRecord,
-  reinstall = false,
+  net: Sources, reinstall = false,
 ): Promise<void> {
   // Built from a copy: the build writes into its source, and a global npm
   // directory may not be writable.
@@ -392,8 +579,9 @@ async function installBackend(
   // update reinstalls it explicitly; its dependencies follow pyproject's pins and
   // ranges, and --exact removes those it no longer needs (PyMuPDF after pypdfium2).
   const reinstallArgs = reinstall ? ["--reinstall-package", "paper-search-school", "--exact"] : [];
-  await check(host.run(record.uv || "uv", ["pip", "install", "--python", paths.venvPython, ...reinstallArgs,
-    `${paths.src}[${extras}]`], { env: uvEnv(paths), echo: true }), "安装后端和依赖失败");
+  const route = await uvByRoutes(host, record.uv || "uv", ["pip", "install", "--python", paths.venvPython, ...reinstallArgs,
+    `${paths.src}[${extras}]`], paths, await packageRoutes(host, net), "依赖", "安装后端和依赖失败");
+  record.sources = { ...record.sources, packages: route.name };
   record.backend = (await check(host.run(paths.venvPython, ["-c",
     "import importlib.metadata as m; print(m.version('paper-search-school'))"]), "后端没有装好")).stdout.trim();
   record.executable = paths.executable;
@@ -625,20 +813,21 @@ export async function updateSchool(
     return { status: "up_to_date", record, paths };
   }
   host = withLog(host, paths);
+  const net = sourcesFor(host);
   appendLog(paths, `== update ${record.paperSearchVersion} -> ${context.paperSearchVersion} ${context.now().toISOString()}`);
   const legacy = record.browser === "camoufox";
   const settings: InstallOptions = { browser: legacy ? "chrome" : record.browser as InstallBrowser,
     yes: true, force: false, skipSchool: true };
   try {
     // The computer's uv may since have gone or be too old for --exact; a downloaded one may be gone.
-    if (record.uv === "uv" || (record.uv && !existsSync(record.uv))) record.uv = await prepareUv(host, paths);
+    if (record.uv === "uv" || (record.uv && !existsSync(record.uv))) record.uv = await prepareUv(host, paths, net, record);
     if (legacy) {
       host.log("== 改用 Google Chrome：重建 Python 环境（不再下载 Camoufox）");
-      await preparePython(host, paths, record);
+      await preparePython(host, paths, record, net);
       record.browser = "chrome";
     }
     host.log("== 更新机构下载后端和依赖");
-    await installBackend(host, paths, settings, context, record, true);
+    await installBackend(host, paths, settings, context, record, net, true);
     host.log(`== ${settings.browser === "ego" ? "检测 ego lite" : STEP_LABELS.browser}`);
     await installBrowser(host, paths, settings, context, record);
     host.log("== 自检");
@@ -664,10 +853,11 @@ export interface UninstallOptions {
 }
 
 /**
- * Remove the runtime and turn the integration off. The user's data (school,
- * logins) is kept unless the user chooses to remove it; Chrome and ego lite are
- * the user's own and never touched. A Camoufox build left by an install from
- * before Chrome is named for the user, never deleted here.
+ * Remove the runtime and turn the integration off, with the python3.12 that uv
+ * put into the user's bin directory for it before uvEnv turned that off. The
+ * user's data (school, logins) is kept unless the user chooses to remove it;
+ * Chrome and ego lite are the user's own and never touched. A Camoufox build
+ * left by an install from before Chrome is named for the user, never deleted here.
  */
 export async function uninstallSchool(
   host: InstallerHost,
@@ -690,7 +880,7 @@ async function uninstallRuntime(
   paths: RuntimePaths,
 ): Promise<{ status: "uninstalled" | "cancelled" | "not_installed"; removed: string[]; kept: string[] }> {
   if (!existsSync(paths.root)) {
-    host.log("没有安装学校订阅下载。");
+    host.log("没有安装桌面扩展。");
     return { status: "not_installed", removed: [], kept: [] };
   }
   const record = readInstallRecord(paths);
@@ -700,8 +890,12 @@ async function uninstallRuntime(
   const hasData = existsSync(context.dataDir);
   const configured = context.getConfig("PAPER_SEARCH_SCHOOL_EXECUTABLE");
   const ours = configured === paths.executable;
-  host.log("将要卸载 PaperSearch 学校订阅下载：");
+  const leftover = legacyRuntimeRoot(host.env, host.home);
+  // python3.12 that uv put into the user's bin directory for this runtime or 0.6.0's (uvEnv).
+  const links = uvPythonLinks(host, [...new Set([paths.python, runtimePaths(leftover, host.platform).python])]);
+  host.log("将要卸载 PaperSearch 桌面扩展：");
   host.log(`  删除安装目录：${paths.root}（${(directoryBytes(paths.root) / GB).toFixed(2)} GB）`);
+  if (links.length) host.log(`  删除以前装 Python 时 uv 放进命令目录的：${links.join("、")}`);
   host.log(ours
     ? "  PaperSearch 配置：关闭机构下载，清除后端路径"
     : `  PaperSearch 配置：不改（用的是另一个后端：${configured || "未配置"}）`);
@@ -719,10 +913,13 @@ async function uninstallRuntime(
   rmSync(paths.root, { recursive: true, force: true });
   removed.push(paths.root);
   // 0.6.0's runtime left beside this one (it could not be removed when this one was installed).
-  const leftover = legacyRuntimeRoot(host.env, host.home);
   if (leftover !== paths.root && existsSync(leftover)) {
     rmSync(leftover, { recursive: true, force: true });
     removed.push(leftover);
+  }
+  for (const link of links) {
+    unlinkSync(link);
+    removed.push(link);
   }
   if (ours) {
     context.unsetConfig("PAPER_SEARCH_SCHOOL_EXECUTABLE");
@@ -772,7 +969,7 @@ export async function schoolStatus(host: InstallerHost, context: InstallContext)
   const complete = Boolean(record?.finishedAt) && executableExists;
   const upToDate = record?.paperSearchVersion === context.paperSearchVersion;
   if (!record && legacyInstallOnly(host)) {
-    notes.push("学校订阅下载改了名字（原来叫 CARSI），运行环境要在新目录重装：运行 paper-search school update（学校设置和登录状态不变）；下次下载前也会自动做");
+    notes.push("桌面扩展改了名字（原来叫 CARSI），运行环境要在新目录重装：运行 paper-search school update（学校设置和登录状态不变）；下次下载前也会自动做");
   } else if (!record) notes.push("还没有安装：paper-search school install");
   else if (!record.finishedAt) {
     const done = INSTALL_STEPS.filter((step) => record.steps[step]).length;
@@ -803,7 +1000,7 @@ export async function schoolStatus(host: InstallerHost, context: InstallContext)
 export function renderStatusText(status: SchoolStatus): string {
   const r = status.record;
   const lines = [
-    `学校订阅下载：${status.complete ? "已安装" : status.installed ? "安装未完成" : "未安装"}`,
+    `桌面扩展：${status.complete ? "已安装" : status.installed ? "安装未完成" : "未安装"}`,
     `  安装目录：${status.root}（${(status.runtimeBytes / GB).toFixed(2)} GB）`,
   ];
   if (r) {

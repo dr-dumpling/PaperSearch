@@ -41,6 +41,12 @@ const EXPECTED_TOOL_NAMES = [
   "search_usenix",
   "search_openreview",
   "search_springerlink",
+  "zotero_items",
+  "zotero_item",
+  "zotero_duplicates",
+  "zotero_export",
+  "zotero_save",
+  "zotero_edit",
 ];
 
 const EXPECTED_SCHEMA_SUMMARY: Record<
@@ -342,6 +348,30 @@ const EXPECTED_SCHEMA_SUMMARY: Record<
       "sortBy",
       "sortOrder",
     ],
+  },
+  zotero_items: {
+    required: [],
+    properties: ["collection", "subcollections", "query", "fulltext", "tag", "dois", "pmids", "missingPdf", "trash", "savedSearch", "collections", "limit"],
+  },
+  zotero_item: {
+    required: ["item"],
+    properties: ["item", "fulltext", "maxChars"],
+  },
+  zotero_duplicates: {
+    required: [],
+    properties: ["collection"],
+  },
+  zotero_export: {
+    required: [],
+    properties: ["items", "collection", "format", "style", "output"],
+  },
+  zotero_save: {
+    required: [],
+    properties: ["folder", "dois", "pmids", "papers", "collection", "tags", "supplements", "existingPdf", "metrics", "dryRun"],
+  },
+  zotero_edit: {
+    required: ["action"],
+    properties: ["action", "items", "item", "fields", "add", "remove", "text", "collection", "name", "parent", "dryRun"],
   },
 };
 

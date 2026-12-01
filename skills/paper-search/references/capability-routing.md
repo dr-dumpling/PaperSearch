@@ -79,7 +79,7 @@ Needs `EASYSCHOLAR_KEY`. Without it, give the user the sign-up address from the 
 paper-search setup EASYSCHOLAR_KEY
 ```
 
-When school subscription downloads are installed and the user is at this computer, you can also run `paper-search settings EASYSCHOLAR_KEY` to open the settings window for the user to fill in.
+When the desktop extension is installed and the user is at this computer, you can also run `paper-search settings EASYSCHOLAR_KEY` to open the settings window for the user to fill in.
 
 For many journals, use one `journal-metrics` with several journal names or `--file`; do not send EasyScholar requests in parallel.
 
@@ -95,14 +95,14 @@ paper-search run download_with_fallback --json-args '{"source":"crossref","paper
 
 Without `savePath`, files go to `DEFAULT_DOWNLOAD_PATH` (see "Default download folder" in SKILL.md); pass `savePath` / `--save-path` only when the user names another folder for this download.
 
-Downloads come in two kinds: steps 1–6 are open download (available by default), step 7 is the school download (school subscription downloads, `entitled_access`, installed on a computer with the user's consent). The order of `download_with_fallback`:
+Downloads come in two kinds: steps 1–6 are open download (available by default), step 7 is the school download (school subscription downloads, `entitled_access`, from the desktop extension, installed on a computer with the user's consent). The order of `download_with_fallback`:
 
 1. The source's own download;
 2. The PDF address in the metadata;
 3. PubMed Central's official channels: DOI → PMCID (NCBI ID conversion) → the PDF in PMC Article Datasets (S3), otherwise Europe PMC's `getPdf`; CORE and OpenAIRE are search sources only;
 4. Unpaywall: all open-access locations, the published version first; copies on sites that refuse plain HTTP downloads (Wiley, ScienceDirect, Springer, MDPI, PMC, etc.) are marked `browser_only` and left to `entitled_access`; arXiv copies are left to the final `preprint` stage;
 5. `publisher_api`: the user's own `ELSEVIER_API_KEY` (PDF) or `SPRINGER_API_KEY` (JATS XML full text), over plain HTTPS; skipped without a key; `not_entitled` when the network or the key has no subscription;
-6. PaperSearch's Sci-Hub, unless `useSciHub=false`;
+6. PaperSearch's Sci-Hub, unless `useSciHub=false`; a paper that came out in 2022 or later skips it;
 7. The optional school download backend (`entitled_access`);
 8. arXiv preprint (`preprint`): tried only when no published-version route got the full text; on success you must tell the user `version: "preprint"`.
 

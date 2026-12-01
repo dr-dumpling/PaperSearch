@@ -1,4 +1,5 @@
 import { type RuntimePaths } from "./runtime.js";
+import { type Probe } from "../mirrors.js";
 /**
  * `paper-search school install / status` (ADR 0013). Every step is recorded in
  * install.json as it completes; running install again continues from the
@@ -34,6 +35,8 @@ export interface InstallerHost {
         echo?: boolean;
     }): Promise<CommandResult>;
     download(url: string, file: string): Promise<void>;
+    /** How fast a download source answers (mirrors.ts); without it the official sources come first. */
+    probe?: Probe;
     sha256(file: string): Promise<string>;
     /** Free bytes on the volume holding ``path`` (or its nearest existing parent). */
     freeBytes(path: string): number;
@@ -69,6 +72,12 @@ export interface InstallRecord {
     uv?: string;
     python?: string;
     backend?: string;
+    /** Where uv, Python and the backend's dependencies were downloaded from (an official source or a mirror). */
+    sources?: {
+        uv?: string;
+        python?: string;
+        packages?: string;
+    };
     executable?: string;
     /** The user's Google Chrome as the browser step found it. */
     chrome?: {
@@ -128,10 +137,11 @@ export interface UninstallOptions {
     removeData: boolean;
 }
 /**
- * Remove the runtime and turn the integration off. The user's data (school,
- * logins) is kept unless the user chooses to remove it; Chrome and ego lite are
- * the user's own and never touched. A Camoufox build left by an install from
- * before Chrome is named for the user, never deleted here.
+ * Remove the runtime and turn the integration off, with the python3.12 that uv
+ * put into the user's bin directory for it before uvEnv turned that off. The
+ * user's data (school, logins) is kept unless the user chooses to remove it;
+ * Chrome and ego lite are the user's own and never touched. A Camoufox build
+ * left by an install from before Chrome is named for the user, never deleted here.
  */
 export declare function uninstallSchool(host: InstallerHost, options: UninstallOptions, context: InstallContext): Promise<{
     status: "uninstalled" | "cancelled" | "not_installed";

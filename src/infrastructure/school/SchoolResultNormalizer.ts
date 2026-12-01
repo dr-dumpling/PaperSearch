@@ -147,15 +147,20 @@ function backendFulltextPage(value: unknown, outputDir?: string): SchoolFulltext
   const file = insideOutputDir(page.file, outputDir);
   const url = webAddress(page.url);
   if (!file || !/\.html?$/i.test(file) || !url) return undefined;
-  const images: SchoolFulltextPage["images"] = [];
-  for (const raw of Array.isArray(page.images) ? page.images.slice(0, 200) : []) {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-    const image = raw as Record<string, unknown>;
-    const imageFile = insideOutputDir(image.file, outputDir);
-    const imageUrl = webAddress(image.url);
-    if (imageFile && imageUrl) images.push({ url: imageUrl, file: imageFile });
-  }
-  return { file, url, images };
+  const saved = (list: unknown, most: number): SchoolFulltextPage["images"] => {
+    const images: SchoolFulltextPage["images"] = [];
+    for (const raw of Array.isArray(list) ? list.slice(0, most) : []) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+      const image = raw as Record<string, unknown>;
+      const imageFile = insideOutputDir(image.file, outputDir);
+      const imageUrl = webAddress(image.url);
+      if (imageFile && imageUrl) images.push({ url: imageUrl, file: imageFile });
+    }
+    return images;
+  };
+  // The figures, and the formulas given only as images (2026-11-30).
+  const formulaImages = saved(page.formula_images, 1000);
+  return { file, url, images: saved(page.images, 200), ...(formulaImages.length ? { formulaImages } : {}) };
 }
 
 function webAddress(value: unknown): string | undefined {

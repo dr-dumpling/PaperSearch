@@ -1,10 +1,10 @@
 ---
 name: paper-search
 description: |
-  Literature work with the local paper-search command: search papers, verify DOI/PMID, full-text snippets, journal IF and quartiles, citations and references, download full texts and supplementary files.
+  Literature work with the paper-search command: search papers, verify DOI/PMID, full-text snippets, journal IF and quartiles, citations and references, download full texts and supplements, save to Zotero.
   Also for "start setup" and Chinese requests (找文献、查期刊、下载论文、请开始配置).
 metadata:
-  version: "0.8.1"
+  version: "0.8.2"
 ---
 
 # Literature search and download (paper-search)
@@ -36,14 +36,17 @@ The user's literature request
 ├─ How Methods are written, parameters → body_snippet_search
 │    run search_semantic_snippets (needs SEMANTIC_SCHOLAR_API_KEY)
 │
+├─ Papers into Zotero, the PDFs that Zotero items lack, what is in the library → zotero
+│    run zotero_save / zotero_items / zotero_item / zotero_export / zotero_edit (the Zotero on this computer; references/zotero.md)
+│
 └─ Download full texts, supplementary files → pdf_discovery
      download / run download_with_fallback / run download_batch
      One download command tries, in order:
      │
      ├─ ① Open download (available by default)
      │    primary → direct_pdf_url → repositories → unpaywall → publisher_api
-     ├─ ② Sci-Hub fallback (on by default; useSciHub=false turns it off)
-     ├─ ③ School download (school subscription downloads, installed on a computer with the user's consent; paper-search school install)
+     ├─ ② Sci-Hub fallback (on by default; useSciHub=false turns it off; papers from 2022 on skip it)
+     ├─ ③ School download (school subscription downloads, from the desktop extension, installed on a computer with the user's consent; paper-search school install)
      │    entitled_access: the browser opens the publisher's site → the program picks the school's federation and the school
      │    → the user signs in to the school; the backend tries simple checks and asks for a manual takeover when needed → the program fetches the PDF
      │    Supplementary files come only from this step: when ①② already got the PDF and supplementary files are wanted, they are fetched here on their own
@@ -52,14 +55,14 @@ The user's literature request
      ├─ Every file a step gets is checked for identity (the DOI and title on the first page); once it passes it is saved and later steps are not tried
      └─ Nothing obtained → paper-search failures --format text, and explain to the user by failure class
 
-Management commands: doctor (health check), setup / config (configure keys), skills (sync the Skill), school (install, status, update, uninstall school subscription downloads)
+Management commands: doctor (health check), setup / config (configure keys), settings (the settings window), skills (sync the Skill), update (check, install), uninstall, school (install, status, update, uninstall the desktop extension), zotero (whether the Zotero on this computer is open and can be read and written)
 ```
 
 ## Which reference to read
 
 | Task | Reference |
 |---|---|
-| Setup ("start setup", "请开始配置"): whether to install school subscription downloads, set the school, enter API keys, set the default download folder | `references/setup.md` |
+| Setup ("start setup", "请开始配置"): whether to install the desktop extension, set the school, enter API keys, set the default download folder | `references/setup.md` |
 | Install, update, health check (doctor), smoke test (smoke), Skill sync | `references/management-layer.md` |
 | Choose the route among search, citation expansion, journal metrics, PDF retrieval and body snippet search; the open download channels; verifying a paper's identity | `references/capability-routing.md` |
 | Check commands, `paper-search run` tool names, parameters and output formats | `references/cli-contract.md` |
@@ -68,6 +71,7 @@ Management commands: doctor (health check), setup / config (configure keys), ski
 | School download: sign-in and verification, batches, the progress window, failure classes, supplementary files, confirming a download succeeded | `references/browser-download.md` |
 | School download: whether a publisher or journal can give full texts and supplementary files; what to do when there is no school login route | `references/publisher-support.md` |
 | School download: whether a school, country or region can use it (which academic identity federations are supported) | `references/federation-support.md` |
+| Zotero: save downloaded papers into the user's library, get the PDFs that its items lack, look up, export, change tags, notes and collections | `references/zotero.md` |
 
 When a reference disagrees with the actual `paper-search --help` or `paper-search tools`, the actual command wins; tell the user the Skill needs updating.
 
@@ -83,13 +87,13 @@ paper-search doctor --pretty
 
 When `command -v paper-search` finds no command, the user installed only this Skill: follow "When only the Skill is installed" in `references/management-layer.md`, and install the command only after the user agrees.
 
-When `paper-search --version` is older than the version in `metadata.version` at the top of this Skill, the command-line program needs updating: tell the user, ask whether to run `npm install -g papersearch@latest` now (in Windows PowerShell use `npm.cmd`), run it only after they agree, then carry on with the original task. Do the same when command output shows `PaperSearch update available` or "PaperSearch 有新版本……本机版本为……" (PaperSearch has a new version …; this computer has …).
+When `paper-search --version` is older than the version in `metadata.version` at the top of this Skill, the command-line program needs updating: tell the user, ask whether to update it now, and only after they agree run `paper-search update install` (it updates the copy in use, from npm's registry or npmmirror, whichever is faster); when that fails, run `npm install -g papersearch@latest` (in Windows PowerShell use `npm.cmd`; its registry chosen as "npm registry" in `references/setup.md` says), then carry on with the original task. Do the same when command output shows `PaperSearch update available` or "PaperSearch 有新版本……本机版本为……" (PaperSearch has a new version …; this computer has …).
 
-For a readable report for the user, use `paper-search doctor --format text`. Right after you install it for the user, tell them in a sentence or two what they can use now and that they can say "start setup" when they need setup; install nothing else at this point. When the user came with a literature request, carry on with it after that.
+For a readable report for the user, use `paper-search doctor --format text`. Right after you install it for the user outside "start setup", tell them in a sentence or two what they can use now and that they can say "start setup" when they need setup; install nothing else at this point. When the user came with a literature request, carry on with it after that. In "start setup", `references/setup.md` installs the command-line program and the school extension together, after one question.
 
 ### Setup ("start setup")
 
-When the user says "start setup", "请开始配置" or "配置 PaperSearch" (set up PaperSearch), or wants to enter API keys, set the download folder or install school subscription downloads, **read `references/setup.md` first and follow its fixed flow**: ask one question at a time; first ask whether to use school subscription downloads, then take the matching route.
+When the user says "start setup", "请开始配置" or "配置 PaperSearch" (set up PaperSearch), or wants to enter API keys, set the download folder or install the desktop extension, **read `references/setup.md` first and follow its fixed flow**: one question before anything is installed (the command-line program and, on a computer with a graphical interface, school subscription downloads, installed together in one command), then the school, then the keys.
 
 For updates, first tell apart updating the package itself and syncing the Skill; do not just run `skills update`; the steps are in the "Package update and capability setup" section of `references/management-layer.md`.
 
@@ -101,31 +105,33 @@ When downloading, do not pass `savePath` / `--save-path`: files go to `DEFAULT_D
 
 `paper-search update check --format text` checks for a new stable npm release. Update notices from everyday commands go to stderr and are not a failure of the literature task; you may pass on the suggestion, but do not run the upgrade without the user's permission. `paper-search config set PAPER_SEARCH_UPDATE_NOTIFY false` turns off the automatic check and notices; see `references/management-layer.md`.
 
-This Skill has five literature capabilities; `doctor`, `smoke`, `config`, `skills`, `school` and `failures` are management and diagnostic commands.
+This Skill has five literature capabilities, and `zotero`, which reads and writes the Zotero library on this computer; `doctor`, `smoke`, `config`, `skills`, `school` and `failures` are management and diagnostic commands.
 
 | User intent | Capability | Preferred entry | Key boundary |
 |---|---|---|---|
 | Search papers, find related studies, verify DOI/PMID, first screening | `metadata_search` | `paper-search search` integrated entry / `paper-search run search_*` exact tool entry | Returns and verifies paper metadata only; Sci-Hub is not a search source |
 | Citing papers or references of a known paper | `citation_expansion` | `paper-search run get_paper_citations` / `paper-search run get_paper_references` | Needs a known `paperId`, DOI or arXiv ID; not a keyword search |
-| Impact factor, JCR/SSCI/CAS zones, JCI, ESI, warning lists, journal grades | `journal_metrics` | `paper-search journal-metrics` / `paper-search run query_journal_metrics` | Looks up journals, not papers; needs `EASYSCHOLAR_KEY` |
-| Download the PDF of a confirmed paper | `pdf_discovery` | `paper-search download` / `paper-search run download_with_fallback` | Verify the paper's identity first; by default only open download is used; with school subscription downloads installed, the school's access comes last |
+| Impact factor, JCR/SSCI/CAS zones, the XR zone (新锐分区), JCI, ESI, warning lists, journal grades | `journal_metrics` | `paper-search journal-metrics` / `paper-search run query_journal_metrics` | Looks up journals, not papers; needs `EASYSCHOLAR_KEY` |
+| Download the PDF of a confirmed paper | `pdf_discovery` | `paper-search download` / `paper-search run download_with_fallback` | Verify the paper's identity first; by default only open download is used; with the desktop extension installed, the school's access comes last |
 | Batch-download a set of confirmed papers (dozens or more, no upper limit) | `pdf_discovery` | `paper-search run download_batch` | One call; do not loop over single downloads yourself; when the school's access is used, read `references/browser-download.md` |
 | Download supplementary files (appendices, Supporting Information) | `pdf_discovery` | `supplements` in the `content` of `download_with_fallback` / `download_batch` | Only the school download can fetch them; only some publishers have rules, see `references/publisher-support.md` |
 | Find Methods, parameters and phrasing in body snippets | `body_snippet_search` | `paper-search run search_semantic_snippets` | Searches the Semantic Scholar open-access snippet index; needs `SEMANTIC_SCHOLAR_API_KEY`; not full-text parsing |
+| Put downloaded papers into Zotero; get the PDFs that the items of a Zotero collection lack | `zotero` | `paper-search run zotero_save` / `paper-search run zotero_items` | The Zotero on this computer, through its own local interface: no account, no key. List first with `dryRun`, write only after the user agrees; see `references/zotero.md` |
+| What is in the user's Zotero library: search, one item's files and notes, export, duplicates; change tags, notes, collections | `zotero` | `paper-search run zotero_items` / `zotero_item` / `zotero_export` / `zotero_duplicates` / `zotero_edit` | Needs Zotero 10 or later (tell the user only that), Zotero's option ticked once and the user's "Always Allow" in Zotero's own dialog; nothing is deleted for good; `paper-search zotero --format text` says what is missing |
 
 ## Two ways to download
 
-Open download works as soon as `paper-search` is installed. The school download (school subscription downloads) is installed only after the user agrees: once you have asked as `references/setup.md` says and the user agrees, run `paper-search school install --yes --skip-school`; when this computer has no Google Chrome, install Chrome first (say so when you ask). When it finishes, the settings window opens on its API key page; ask the user to enter keys and change the download folder in the window (see `references/school-setup.md`). On a server without a graphical interface, do not install it and do not ask.
+Open download works as soon as `paper-search` is installed. The school download comes with the desktop extension, which is what `paper-search school install` installs: school subscription downloads, supplementary files, the progress capsule and the settings window. Call it the desktop extension (桌面扩展) when talking to the user; the downloading it does is school subscription downloads (学校订阅下载). It is installed only after the user agrees: once you have asked as `references/setup.md` says and the user agrees, run `paper-search school install --yes --skip-school`; when this computer has no Google Chrome, install Chrome first (say so when you ask). When it finishes, the settings window opens on its API key page; ask the user to enter keys and change the download folder in the window (see `references/school-setup.md`). On a server without a graphical interface, do not install it and do not ask.
 
 In two cases, do not install it or bring it up; install it only when the user asks:
 - The user said no: `paper-search config get PAPER_SEARCH_SCHOOL_DECLINED` is `true`. When the user says no, run `paper-search config set PAPER_SEARCH_SCHOOL_DECLINED true` to record it.
 - This computer has no graphical interface (on Linux, no `DISPLAY` or `WAYLAND_DISPLAY`): the school login must happen in a visible browser, so it cannot be installed.
 
-| | Open download | School download (school subscription downloads) |
+| | Open download | School download (the desktop extension) |
 |---|---|---|
 | Ready to use? | Works once `paper-search` is installed | Installed on a computer after the user agrees (`paper-search school install`); needs Google Chrome; not installed on servers |
 | What it gets | Open-access full texts | Full texts the user's school subscribes to; supplementary files from publishers with rules |
-| How | The program downloads directly, usually in seconds, with no sign-in: the source's own download, the PDF address in the metadata, PMC, Unpaywall, the publisher API (the user's own key); last, the Sci-Hub fallback, on by default (it is not open access; `useSciHub=false` turns it off) | Opens a browser, signs in to the school through its academic identity federation or OpenAthens, and fetches the PDF on the publisher's site; the user types the account and password; the backend tries simple checks and asks for a manual takeover when needed |
+| How | The program downloads directly, usually in seconds, with no sign-in: the source's own download, the PDF address in the metadata, PMC, Unpaywall, the publisher API (the user's own key); last, the Sci-Hub fallback, on by default (it is not open access; `useSciHub=false` turns it off; papers first published in 2022 or later skip it (Sci-Hub has added none since)) | Opens a browser, signs in to the school through its academic identity federation or OpenAthens, and fetches the PDF on the publisher's site; the user types the account and password; the backend tries simple checks and asks for a manual takeover when needed |
 | Supplementary files | Not provided | From publishers with rules; see `references/publisher-support.md` |
 | In the result | The successful step in `attempts[]` is `primary`, `direct_pdf_url`, `repositories`, `unpaywall`, `publisher_api` or `scihub` | The successful step is `entitled_access` |
 | Reference | "PDF retrieval" in `references/capability-routing.md` | `references/school-setup.md`, `references/browser-download.md`, `references/publisher-support.md`, `references/federation-support.md` |
@@ -159,7 +165,7 @@ For dozens of papers or more (no upper limit), use one `download_batch`; do not 
 
 - Do not make up PMIDs, DOIs, journals, years or authors from model memory; verify key papers as `references/capability-routing.md` says before giving them.
 - The PMID, DOI, title, first author and year of one paper should agree; when they do not, mark it as doubtful.
-- The school login, two-factor checks and complex CAPTCHAs are done by the user in the download browser; on each verification wait the backend tries clicking a recognizable Turnstile checkbox at most 2 times, and asks the user only when a person is still needed. The user types the account and password on the login page; never ask the user for their account or password.
+- The school login and two-factor checks are done by the user in the download browser. On each verification wait the backend clicks a recognizable Turnstile checkbox at most 2 times and a reCAPTCHA or hCaptcha checkbox once; with a YesCaptcha key, picture puzzles and character codes on publisher pages are solved too; it asks the user only when a person is still needed. Never ask the user for their account, password or verification code.
 - For test downloads, use `paper-search download` or `paper-search run download_batch`, keeping the default wait times and data directory.
 - When the user wants to sign in to the school first, or to try whether sign-in works, run `paper-search school login --doi <DOI of an article the school subscribes to>` (see `references/school-setup.md`): only a reply with `success: true` means sign-in succeeded. The program manages the download browser and its profile directory; do not dig through the source code for another way to sign in.
 - The download result is the command's final return and the files actually saved; each file counts as a success only after its identity is checked (the DOI and title on the first page); give the actual file paths when delivering.
@@ -168,7 +174,7 @@ For dozens of papers or more (no upper limit), use one `download_batch`; do not 
 
 ## Not part of this Skill
 
-- Managing Zotero, Obsidian or other reference libraries.
+- Managing Obsidian or other reference libraries. In Zotero, only what `references/zotero.md` covers: not merging duplicates, Word citations or syncing.
 - Writing paper text or polishing language.
 - Writing API keys, tokens or cookies into the Skill, the README or replies.
 

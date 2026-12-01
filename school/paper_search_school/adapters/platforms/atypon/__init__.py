@@ -40,11 +40,13 @@ _SSOSTART_LINKS_JS = """() => [...document.querySelectorAll('a[href*="/action/ss
 # (Taylor & Francis: hlFld-Fulltext) has neither: its rules are CLASSIC_TEMPLATE_* below.
 # A table's figure that holds the table itself gives no image: NEJM's figure.table has the
 # table and a picture of it, the Markdown writes the table, and the picture was counted as
-# a figure left out ("图片可能不全" on 6 NEJM pages, 2026-11-25).
+# a figure left out ("图片可能不全" on 6 NEJM pages, 2026-11-25). Nor does a formula's image: ACM's theorems
+# and proofs are figure.statement, their formulas given only as images inside (2026-11-30); those are the
+# formulas' (engine/fulltext_page.py FORMULA_IMAGES_JS), not figures.
 CURRENT_TEMPLATE_FULLTEXT_SHOWN_JS = """() => (document.querySelector('section#bodymatter')?.innerText.length || 0) > 500
   && !document.querySelector('.denial-block')"""
 CURRENT_TEMPLATE_FULLTEXT_IMAGES_JS = r"""() => [...document.querySelectorAll('figure img[data-open="viewer"], section#bodymatter figure img')]
-  .filter((img) => !img.closest('figure')?.querySelector('table'))
+  .filter((img) => !img.closest('figure')?.querySelector('table') && !img.closest('.display-formula, .inline-formula, [role="math"]'))
   .map((img) => img.currentSrc || img.src)
   .filter((url) => /\/assets\/images\//.test(url))
   .map((url) => url.replace(/\/assets\/images\/(?:small|medium)\//, '/assets/images/large/'))"""

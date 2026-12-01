@@ -149,11 +149,13 @@ describe("School backend serial batch through the CLI", () => {
   }, 180_000);
 
   it("batch_browser_lanes: open access reports both lanes while the school's downloads run, through their backend", () => {
+    // The open-access lane's papers after its first wait until the first download has begun (the fake backend
+    // writes this file then): the lane has papers left to report beside it, however slowly the backend starts.
     const { result, events, calls, starts } = run("batch_browser_lanes", "download_batch", {
       items: ["one", "two", "three", "four", "five"].map((id) => ({ source: "no_searcher", paperId: `10.1000/${id}` })),
       savePath: join(tempDir, "out"),
       useSciHub: false,
-    }, { PAPER_SEARCH_TEST_PMC_DELAY_MS: "600" });
+    }, { PAPER_SEARCH_TEST_PMC_HOLD_UNTIL: join(tempDir, "fake.log.downloading") });
     expect(result.status).toBe(0);
     const progress = calls.filter((call) => call.tool === "school_batch_progress").map((call) => call.arguments);
     const lanes = progress.filter((args) => !args.finished);

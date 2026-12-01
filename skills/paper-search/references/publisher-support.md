@@ -64,7 +64,7 @@ When a DOI redirects to a site outside the table, the program tries the general 
 
 ## Unsupported platforms
 
-These return `unsupported_platform` or `unsupported_publisher`, without opening the browser, or end quickly: content only on ClinicalKey or EM-Consulte (including ScienceDirect articles stating access via ClinicalKey, with no PDF); CNKI (知网), Wanfang (万方), VIP (维普); DOIs that cannot be resolved, point directly at a PDF file, or land on a Crossref multiple-resolution page. Tell the user this kind of source is not supported; do not call it no access.
+These return `unsupported_platform` or `unsupported_publisher`, without opening the browser, or end quickly: content only on ClinicalKey or EM-Consulte (including ScienceDirect articles stating access via ClinicalKey, with no PDF); CNKI (知网), Wanfang (万方), VIP (维普); DOIs that cannot be resolved, point directly at a PDF file, or land on a Crossref multiple-resolution page. They are counted under "待适配" (Pending support): tell the user PaperSearch does not cover this source yet and they can download it on the source's own site; do not call it no access.
 
 ## Common school-related results
 
@@ -72,6 +72,6 @@ These results describe "the user's school at this publisher", not a program faul
 
 - `institution_federation_unavailable`: the publisher's institution list lacks the federation of the user's school, or this school, meaning this publisher has not enabled a route for the school. AMS (journals.ametsoc.org) has only member login, with institutions accessing by the school's network address; it also ends this way. The program ends at once; suggest downloading on the campus network or school VPN.
 - `institution_not_registered`: this login entry of the school and this publisher are not connected (as the publisher's or the school's login system says); there is no access through this entry, and it goes under "没权限" (No access); the school's other entries, the campus network or VPN may still work; do not treat it as the school having no subscription to the paper.
-- `idp_no_return_to_publisher`: after school sign-in it stays on the school's own site and never returns to the publisher; usually also a school that has not been enabled.
+- `idp_no_return_to_publisher`: after school sign-in it stays on the school's own site and never returns to the publisher. It is reported as "学校登录系统出错" (School login error, under External); it often also means the publisher has not enabled the school, so suggest the campus network or school VPN as well as trying later.
 - `entitlement_missing`: the publisher recognized the school and decided this article is not in the subscription. Say only that this article has no access with the current school; do not infer anything about the whole publisher.
 - `no_entitlement`: marked with `paper-search-school entitlements set` as no access for this journal or publisher; afterwards the same journal or publisher is skipped directly; view or undo it with `paper-search-school entitlements` (`list` / `clear <key>`).

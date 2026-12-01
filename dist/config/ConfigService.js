@@ -28,6 +28,20 @@ export const CONFIG_KEYS = [
     "PAPER_SEARCH_SCHOOL_AUTO_UPDATE",
     "PAPER_SEARCH_SKILL_AUTO_UPDATE",
     "PAPER_SEARCH_UPDATE_NOTIFY",
+    // Where installs and updates download from: auto (the faster of the official sources and the mirrors in China),
+    // official, or china (src/management/mirrors.ts).
+    "PAPER_SEARCH_MIRROR",
+    // Zotero's local key for writing, given by Zotero's own dialog and saved by PaperSearch (never typed by the user).
+    "ZOTERO_LOCAL_KEY",
+    // Supplementary files saved into Zotero with the paper: on unless "false" (the settings window's switch).
+    "PAPER_SEARCH_ZOTERO_SUPPLEMENTS",
+    // The journal's impact factor and zone and the citations written into each item: on only when "true"; the zone's
+    // table (jcr, cas_upgraded, cas_base, xr); the field each goes into (the settings window's Zotero page).
+    "PAPER_SEARCH_ZOTERO_METRICS",
+    "PAPER_SEARCH_ZOTERO_ZONE",
+    "PAPER_SEARCH_ZOTERO_IMPACT_FIELD",
+    "PAPER_SEARCH_ZOTERO_ZONE_FIELD",
+    "PAPER_SEARCH_ZOTERO_CITATIONS_FIELD",
     "LOG_LEVEL",
     "DEFAULT_DOWNLOAD_PATH",
     "MAX_FILE_SIZE_MB",
@@ -40,6 +54,8 @@ export const CONFIG_KEYS = [
     "SCHOLAR_MAX_RETRIES",
     "SCHOLAR_TIMEOUT_MS",
 ];
+/** Keys PaperSearch saves by itself: the user is never asked to type them (`setup --all` leaves them out). */
+export const PROGRAM_KEPT_KEYS = new Set(["ZOTERO_LOCAL_KEY"]);
 /**
  * School subscription downloads were named for CARSI, the first federation they
  * supported, before 0.6.1. Their old keys are still read, from the config file and
