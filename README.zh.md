@@ -39,7 +39,10 @@ PaperSearch 提供 `paper-search` 命令和一份随包 Skill。装好后，Clau
 
 ## 演示视频
 
-https://github.com/user-attachments/assets/c6ba529d-0b4e-4c2a-82cb-1ef8ba53274c
+
+
+https://github.com/user-attachments/assets/a46ac20f-7138-48ba-b28e-6d6c06110bba
+
 
 ## 快速开始
 
