@@ -43,7 +43,7 @@ PaperSearch は `paper-search` コマンドと同梱の Skill を提供します
 
 
 
-https://github.com/user-attachments/assets/6c75c5de-9dd5-42e0-9dea-f44a1b4f3aac
+https://github.com/user-attachments/assets/57fcb287-843c-4730-b0c4-8091c3bedf7a
 
 
 
