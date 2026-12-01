@@ -11,13 +11,11 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/papersearch"><img src="https://badgen.net/npm/v/papersearch?style=flat" alt="npm"></a>
-  <a href="https://github.com/dr-dumpling/PaperSearch/actions/workflows/publish.yml"><img src="https://github.com/dr-dumpling/PaperSearch/actions/workflows/publish.yml/badge.svg" alt="배포 워크플로 상태"></a>
   <a href="https://nodejs.org/"><img src="https://badgen.net/npm/node/papersearch?style=flat" alt="필요한 Node.js 버전"></a>
   <a href="#1-데스크톱-확장"><img src="https://img.shields.io/badge/school%20login-eduGAIN%20%2B%20OpenAthens-7284CE?style=flat-square" alt="학교 구독 다운로드: eduGAIN의 학술 인증 연합과 OpenAthens"></a>
   <a href="docs/guide.ko.md#agent-skill"><img src="https://img.shields.io/badge/Agent%20Skill-bundled-D97757?style=flat-square" alt="함께 제공되는 Agent Skill"></a>
   <a href="#빠른-시작"><img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-555555?style=flat-square" alt="macOS와 Windows 지원"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-2F9E44?style=flat-square" alt="AGPL-3.0 라이선스"></a>
-  <a href="https://linux.do/"><img src="https://img.shields.io/badge/LINUX%20DO-community-F1A033?style=flat-square" alt="LINUX DO 커뮤니티"></a>
 </p>
 
 <p align="center">
@@ -57,6 +55,7 @@ AI 도구(Claude Code, Codex, DeepSeek, GLM, Kimi Code, Qwen Code, CodeBuddy 등
 
 ```text
 PaperSearch Skill을 설치해 주세요: npx skills add dr-dumpling/PaperSearch -g -y
+설치가 끝나면 "/paper-search 설정을 시작해 주세요"를 보내 설정을 시작하라고 알려 주세요.
 ```
 
 Windows에서는 이 명령에 Git이 필요합니다. 없으면 먼저 [Git for Windows](https://git-scm.com/download/win)를 설치하세요.

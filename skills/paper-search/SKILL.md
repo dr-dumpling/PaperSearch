@@ -4,7 +4,7 @@ description: |
   Literature work with the paper-search command: search papers, verify DOI/PMID, full-text snippets, journal IF and quartiles, citations and references, download full texts and supplements, save to Zotero.
   Also for "start setup" and Chinese requests (找文献、查期刊、下载论文、请开始配置).
 metadata:
-  version: "0.8.2"
+  version: "0.8.3"
 ---
 
 # Literature search and download (paper-search)
@@ -121,7 +121,7 @@ This Skill has five literature capabilities, and `zotero`, which reads and write
 
 ## Two ways to download
 
-Open download works as soon as `paper-search` is installed. The school download comes with the desktop extension, which is what `paper-search school install` installs: school subscription downloads, supplementary files, the progress capsule and the settings window. Call it the desktop extension (桌面扩展) when talking to the user; the downloading it does is school subscription downloads (学校订阅下载). It is installed only after the user agrees: once you have asked as `references/setup.md` says and the user agrees, run `paper-search school install --yes --skip-school`; when this computer has no Google Chrome, install Chrome first (say so when you ask). When it finishes, the settings window opens on its API key page; ask the user to enter keys and change the download folder in the window (see `references/school-setup.md`). On a server without a graphical interface, do not install it and do not ask.
+Open download works as soon as `paper-search` is installed. The school download comes with the desktop extension, which is what `paper-search school install` installs: school subscription downloads, supplementary files, the progress capsule and the settings window. Call it the desktop extension (桌面扩展) when talking to the user; the downloading it does is school subscription downloads (学校订阅下载). It is installed only after the user agrees: once you have asked as `references/setup.md` says and the user agrees, run `paper-search school install --yes --skip-school`; when this computer has no Google Chrome, install Chrome first (say so when you ask). When it finishes, the settings window opens on its first page; ask the user to enter keys and change the download folder in the window (see `references/school-setup.md`). On a server without a graphical interface, do not install it and do not ask.
 
 In two cases, do not install it or bring it up; install it only when the user asks:
 - The user said no: `paper-search config get PAPER_SEARCH_SCHOOL_DECLINED` is `true`. When the user says no, run `paper-search config set PAPER_SEARCH_SCHOOL_DECLINED true` to record it.

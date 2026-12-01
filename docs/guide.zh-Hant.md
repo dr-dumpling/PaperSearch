@@ -168,7 +168,7 @@ paper-search skills update
 
 | 設定項 | 作用 | 預設 |
 |---|---|---|
-| `DEFAULT_DOWNLOAD_PATH` | 下載的論文預設存放的資料夾 | 命令當前目錄下的 `./downloads`；也可以在進度膠囊的設定里改 |
+| `DEFAULT_DOWNLOAD_PATH` | 下載的論文預設存放的資料夾 | 系統「下載」資料夾裡的 `PaperSearch`（Mac 上是 `~/Downloads/PaperSearch`，Windows 上是 `C:\Users\<使用者名稱>\Downloads\PaperSearch`）；也可以在設定視窗的「下載」頁改 |
 | `PAPER_SEARCH_UNPAYWALL_EMAIL`、`CROSSREF_MAILTO` | Unpaywall 按 DOI 找開放獲取 PDF、Crossref 優先通道要用的聯繫電子郵件 | `paper-search setup` 留空時自動生成；也可以在設定視窗填 |
 | `HTTP_PROXY`、`HTTPS_PROXY` | 檢索和下載請求走的代理 | 不設定 |
 | `GOOGLE_SCHOLAR_PROXY_URL` | Google Scholar 的出口代理；直連反覆被攔時，用有授權的代理 | 不設定 |

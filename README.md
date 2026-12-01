@@ -11,13 +11,11 @@ One sentence and your AI searches, verifies and downloads full texts and supplem
 
 <p align="center">
   <a href="https://www.npmjs.com/package/papersearch"><img src="https://badgen.net/npm/v/papersearch?style=flat" alt="npm"></a>
-  <a href="https://github.com/dr-dumpling/PaperSearch/actions/workflows/publish.yml"><img src="https://github.com/dr-dumpling/PaperSearch/actions/workflows/publish.yml/badge.svg" alt="Publish workflow status"></a>
   <a href="https://nodejs.org/"><img src="https://badgen.net/npm/node/papersearch?style=flat" alt="Required Node.js version"></a>
   <a href="#1-desktop-extension"><img src="https://img.shields.io/badge/school%20login-eduGAIN%20%2B%20OpenAthens-7284CE?style=flat-square" alt="School subscription downloads: academic identity federations in eduGAIN, and OpenAthens"></a>
   <a href="docs/guide.en.md#agent-skill"><img src="https://img.shields.io/badge/Agent%20Skill-bundled-D97757?style=flat-square" alt="Bundled Agent Skill"></a>
   <a href="#quick-start"><img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-555555?style=flat-square" alt="Runs on macOS and Windows"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-2F9E44?style=flat-square" alt="AGPL-3.0 license"></a>
-  <a href="https://linux.do/"><img src="https://img.shields.io/badge/LINUX%20DO-community-F1A033?style=flat-square" alt="LINUX DO community"></a>
 </p>
 
 <p align="center">
@@ -62,6 +60,7 @@ Send your AI tool this sentence (Claude Code, Codex, DeepSeek, GLM, Kimi Code, Q
 
 ```text
 Please install the PaperSearch Skill: npx skills add dr-dumpling/PaperSearch -g -y
+Once it is installed, remind me to send "/paper-search Start setup" to set it up.
 ```
 
 On Windows the command needs Git; install [Git for Windows](https://git-scm.com/download/win) first if you do not have it.

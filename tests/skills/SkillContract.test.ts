@@ -149,7 +149,9 @@ describe("paper-search bundled skill contract", () => {
     expect(skill).toContain("Reply in the language the user writes in. This Skill is written in English");
     expect(skill).toContain("The program's own messages and output may be in Chinese: say them in the user's language");
     expect(skill).toContain("no tables when reporting installation or setup");
-    expect(readSkillFile("references/setup.md")).toContain("and add nothing to it");
+    expect(readSkillFile("references/setup.md")).toContain("and add nothing to it: no other choices, conditions or explanations");
+    expect(readSkillFile("references/setup.md")).toContain("do not offer installing only part of it");
+    expect(readSkillFile("references/setup.md")).toContain("never offer it as a choice");
     expect(readSkillFile("references/setup.md")).toContain("Mention other keys only when the user asks");
     for (const file of ["references/management-layer.md", "references/troubleshooting.md"]) {
       expect(readSkillFile(file)).toContain("do not change the execution policy");

@@ -15,10 +15,14 @@ def configured() -> str:
     return str(Path(str(value)).expanduser()) if value else ""
 
 
-def current() -> str:
-    from .config import load_config
+def default() -> str:
+    """No folder set: the PaperSearch folder in the Downloads folder, as the command line has it (user, 2026-12-01;
+    the window showed the backend's own output_dir while the command line used ./downloads)."""
+    return str(Path.home() / "Downloads" / "PaperSearch")
 
-    return configured() or str(load_config()["output_dir"])
+
+def current() -> str:
+    return configured() or default()
 
 
 def validate(value: str) -> str:

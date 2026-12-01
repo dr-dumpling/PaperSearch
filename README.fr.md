@@ -11,13 +11,11 @@ Une phrase suffit : l'IA cherche et vérifie la littérature, télécharge les t
 
 <p align="center">
   <a href="https://www.npmjs.com/package/papersearch"><img src="https://badgen.net/npm/v/papersearch?style=flat" alt="npm"></a>
-  <a href="https://github.com/dr-dumpling/PaperSearch/actions/workflows/publish.yml"><img src="https://github.com/dr-dumpling/PaperSearch/actions/workflows/publish.yml/badge.svg" alt="État du workflow de publication"></a>
   <a href="https://nodejs.org/"><img src="https://badgen.net/npm/node/papersearch?style=flat" alt="Version de Node.js requise"></a>
   <a href="#1-extension-de-bureau"><img src="https://img.shields.io/badge/school%20login-eduGAIN%20%2B%20OpenAthens-7284CE?style=flat-square" alt="Téléchargement via l'établissement : fédérations d'identité académiques d'eduGAIN et OpenAthens"></a>
   <a href="docs/guide.fr.md#agent-skill"><img src="https://img.shields.io/badge/Agent%20Skill-bundled-D97757?style=flat-square" alt="Agent Skill inclus dans le paquet"></a>
   <a href="#démarrage-rapide"><img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-555555?style=flat-square" alt="Fonctionne sous macOS et Windows"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-2F9E44?style=flat-square" alt="Licence AGPL-3.0"></a>
-  <a href="https://linux.do/"><img src="https://img.shields.io/badge/LINUX%20DO-community-F1A033?style=flat-square" alt="Communauté LINUX DO"></a>
 </p>
 
 <p align="center">
@@ -57,6 +55,7 @@ Envoyez cette phrase à votre outil d'IA (Claude Code, Codex, DeepSeek, GLM, Kim
 
 ```text
 Installe le Skill de PaperSearch : npx skills add dr-dumpling/PaperSearch -g -y
+Une fois installé, rappelle-moi d'envoyer « /paper-search Lance la configuration » pour le configurer.
 ```
 
 Sous Windows, cette commande demande Git ; s'il manque, installez d'abord [Git for Windows](https://git-scm.com/download/win).

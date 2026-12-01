@@ -168,7 +168,7 @@ Modifiez-les avec `paper-search config set <réglage> <valeur>`, ou lancez `pape
 
 | Réglage | Rôle | Par défaut |
 |---|---|---|
-| `DEFAULT_DOWNLOAD_PATH` | Dossier où sont enregistrés par défaut les articles téléchargés | `./downloads` dans le dossier courant de la commande ; modifiable aussi dans les réglages de la capsule de progression |
+| `DEFAULT_DOWNLOAD_PATH` | Dossier où sont enregistrés par défaut les articles téléchargés | `PaperSearch` dans le dossier Téléchargements (`~/Downloads/PaperSearch` sous macOS, `C:\Users\<nom>\Downloads\PaperSearch` sous Windows) ; modifiable aussi sur la page « Téléchargements » de la fenêtre des réglages |
 | `PAPER_SEARCH_UNPAYWALL_EMAIL`, `CROSSREF_MAILTO` | E-mail de contact pour Unpaywall (recherche par DOI de PDF en accès ouvert) et pour l'accès prioritaire de Crossref | Généré automatiquement si laissé vide dans `paper-search setup` ; peut aussi se saisir dans la fenêtre Réglages |
 | `HTTP_PROXY`, `HTTPS_PROXY` | Proxy des requêtes de recherche et de téléchargement | Non défini |
 | `GOOGLE_SCHOLAR_PROXY_URL` | Proxy de sortie pour Google Scholar ; si les accès directs sont bloqués à répétition, utilisez un proxy autorisé | Non défini |

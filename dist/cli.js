@@ -1016,10 +1016,10 @@ async function handleSchoolCommand(positionals, flags) {
             }, context);
             if (outcome.status === "installed") {
                 host.log("安装完成，机构下载已启用。第一次下载时，在弹出的浏览器里登录学校。");
-                // First setup: the settings window, at the API keys; the user closes it when done.
+                // First setup: the settings window at its first page, the list of all its pages (user, 2026-12-01: not
+                // straight to the API keys); the user closes it when done.
                 const opened = await openSettingsWindow({
                     executable: getConfigValue("PAPER_SEARCH_SCHOOL_EXECUTABLE"),
-                    target: "keys",
                     env: settingsWindowEnv(),
                 });
                 if (opened.ok)

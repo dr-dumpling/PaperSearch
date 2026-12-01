@@ -1,12 +1,12 @@
 # Setup: "start setup" (请开始配置)
 
-When the user says "start setup" (or "请开始配置", "配置 PaperSearch", "set up PaperSearch"), follow the flow below. Ask one question at a time and wait for the answer. Say each line quoted below in the user's language, in about these words (the Chinese is how it reads to a Chinese user), and add nothing to it.
+When the user says "start setup" (or "请开始配置", "配置 PaperSearch", "set up PaperSearch"), follow the flow below. Ask one question at a time and wait for the answer. Say each line quoted below in the user's language, as written (the Chinese is how it reads to a Chinese user), and add nothing to it: no other choices, conditions or explanations, and nothing left out. What a step says to do when the user answers one way or another (names no school, wants only part, says no) is for when they do; never offer it as a choice ("也可以回复……", skipping, installing only part).
 
 1. Look first, asking nothing: `command -v paper-search`, and when it is there, `paper-search doctor --format text`. Whether this computer has a graphical interface: macOS and Windows have one; Linux has one when `DISPLAY` or `WAYLAND_DISPLAY` is set. Whether Google Chrome is installed. When there is no Node.js 22 or later (`node --version`), say "先装 Node.js 22 以上（nodejs.org），装好后在新终端里接着说“请开始配置”。" and stop; do not install Node.js for the user.
 2. One question before anything is installed, asked only when something is to be installed:
    - With a graphical interface, when the desktop extension is not installed and the user did not turn it down before (`PAPER_SEARCH_SCHOOL_DECLINED` is not `true`): "接下来要安装 PaperSearch 的命令行程序和桌面扩展（约 100 MB），装好后能用学校账号下载全文、存进 Zotero，需要 Google Chrome。现在开始安装吗？" Without Chrome its end reads "……需要 Google Chrome，本机没有，会一起装。现在开始安装吗？". When the command-line program is installed already, name only the extension.
    - Otherwise, only when the command-line program is missing: "接下来要安装 PaperSearch 的命令行程序。现在开始安装吗？"
-   When the user wants the command-line program but not the extension, install that alone, run `paper-search config set PAPER_SEARCH_SCHOOL_DECLINED true`, then go to B. When they want nothing installed, stop.
+   Ask it as written and wait for a yes or a no; do not offer installing only part of it. Only when the user says on their own that they want the command-line program but not the extension, install that alone, run `paper-search config set PAPER_SEARCH_SCHOOL_DECLINED true`, then go to B. When they want nothing installed, stop.
 3. After their yes, install everything in one command, without stopping or asking between the parts:
 
 ```bash
@@ -19,7 +19,7 @@ In Windows PowerShell:
 npm.cmd install -g papersearch@latest; if ($?) { paper-search.cmd school install --yes --skip-school }
 ```
 
-Choose npm's registry first, as "npm registry" below says. Leave out the npm part when the command-line program is there, and the school part when the extension is not to be installed. Without Chrome, put its install first in the same command: `brew install --cask google-chrome && …` on macOS, `winget install -e --id Google.Chrome; if ($?) { … }` on Windows (without Homebrew or winget, ask the user to install it from https://www.google.com/chrome/ and run the rest when they are done). On an npm permission error (`EACCES`), do not add `sudo`: give the command to the user to run in their own terminal. Do not run `paper-search skills update`: this Skill is installed already. When the extension is installed, the settings window opens by itself on its API key page. Then go to A when the extension was installed, to B otherwise.
+Choose npm's registry first, as "npm registry" below says. Leave out the npm part when the command-line program is there, and the school part when the extension is not to be installed. Without Chrome, put its install first in the same command: `brew install --cask google-chrome && …` on macOS, `winget install -e --id Google.Chrome; if ($?) { … }` on Windows (without Homebrew or winget, ask the user to install it from https://www.google.com/chrome/ and run the rest when they are done). On an npm permission error (`EACCES`), do not add `sudo`: give the command to the user to run in their own terminal. Do not run `paper-search skills update`: this Skill is installed already. When the extension is installed, the settings window opens by itself on its first page, the list of its pages. Then go to A when the extension was installed, to B otherwise.
 
 A. With the desktop extension
 
@@ -67,4 +67,4 @@ When it is not set (`configured` is `false`), ask the user: "Which folder should
 paper-search config set DEFAULT_DOWNLOAD_PATH "~/Documents/Papers"
 ```
 
-After that, do not pass `savePath` / `--save-path` when downloading: files go into a new `<YYYYMMDD-HHmmss>_PaperSearchDownload` folder created in this folder each time; pass it only when the user names another place for this download. When it is not set, files go to `./downloads` under the command's current directory, a place that changes and that users find hard to locate. Users can also change this folder in the settings of the progress capsule.
+After that, do not pass `savePath` / `--save-path` when downloading: files go into a new `<YYYYMMDD-HHmmss>_PaperSearchDownload` folder created in this folder each time; pass it only when the user names another place for this download. When it is not set, files go to the PaperSearch folder in the user's Downloads folder (`~/Downloads/PaperSearch`; on Windows `C:\Users\<name>\Downloads\PaperSearch`). Users can also change this folder on the Downloads page of the settings window.

@@ -163,8 +163,10 @@ export function resolveDownloadPath(explicit) {
         && applied.value === process.env.DEFAULT_DOWNLOAD_PATH;
     const value = (inherited ? config.DEFAULT_DOWNLOAD_PATH
         : process.env.DEFAULT_DOWNLOAD_PATH ?? config.DEFAULT_DOWNLOAD_PATH)?.trim();
+    // None set: the PaperSearch folder in the Downloads folder (user, 2026-12-01), from each system's home folder;
+    // the settings window shows the same (school/paper_search_school/download_directory.py). It was ./downloads.
     if (!value)
-        return "./downloads";
+        return join(homedir(), "Downloads", "PaperSearch");
     return value === "~" ? homedir() : value.startsWith("~/") || value.startsWith("~\\")
         ? join(homedir(), value.slice(2)) : value;
 }

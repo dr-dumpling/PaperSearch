@@ -11,13 +11,11 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/papersearch"><img src="https://badgen.net/npm/v/papersearch?style=flat" alt="npm"></a>
-  <a href="https://github.com/dr-dumpling/PaperSearch/actions/workflows/publish.yml"><img src="https://github.com/dr-dumpling/PaperSearch/actions/workflows/publish.yml/badge.svg" alt="公開ワークフローの状態"></a>
   <a href="https://nodejs.org/"><img src="https://badgen.net/npm/node/papersearch?style=flat" alt="必要な Node.js のバージョン"></a>
   <a href="#1-デスクトップ拡張機能"><img src="https://img.shields.io/badge/school%20login-eduGAIN%20%2B%20OpenAthens-7284CE?style=flat-square" alt="学校購読ダウンロード：eduGAIN の学術認証フェデレーションと OpenAthens"></a>
   <a href="docs/guide.ja.md#agent-skill"><img src="https://img.shields.io/badge/Agent%20Skill-bundled-D97757?style=flat-square" alt="同梱の Agent Skill"></a>
   <a href="#クイックスタート"><img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-555555?style=flat-square" alt="macOS と Windows に対応"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-2F9E44?style=flat-square" alt="AGPL-3.0 ライセンス"></a>
-  <a href="https://linux.do/"><img src="https://img.shields.io/badge/LINUX%20DO-community-F1A033?style=flat-square" alt="LINUX DO コミュニティ"></a>
 </p>
 
 <p align="center">
@@ -57,6 +55,7 @@ https://github.com/user-attachments/assets/57fcb287-843c-4730-b0c4-8091c3bedf7a
 
 ```text
 PaperSearch の Skill をインストールしてください：npx skills add dr-dumpling/PaperSearch -g -y
+インストールが終わったら、「/paper-search 設定を開始してください」と送って設定を始めるよう教えてください。
 ```
 
 Windows ではこのコマンドに Git が必要です。ない場合は先に [Git for Windows](https://git-scm.com/download/win) をインストールしてください。

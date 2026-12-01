@@ -24,6 +24,14 @@ class DownloadDirectoryTests(unittest.TestCase):
             config.write_text(json.dumps({directory.KEY: str(Path(tmp) / "changed-by-cli")}))
             self.assertEqual(directory.configured(), str(Path(tmp) / "changed-by-cli"))
 
+    def test_no_folder_set_is_the_papersearch_folder_in_downloads(self):
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(directory.KEY, None)
+            config = Path(tmp) / "config.json"
+            os.environ["PAPER_SEARCH_CONFIG_FILE"] = str(config)
+            config.write_text("{}")
+            self.assertEqual(directory.current(), str(Path.home() / "Downloads" / "PaperSearch"))
+
     def test_invalid_folder_is_rejected_before_settings_are_saved(self):
         with TemporaryDirectory() as tmp:
             file = Path(tmp) / "file.pdf"

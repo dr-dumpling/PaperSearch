@@ -168,7 +168,7 @@ paper-search skills update
 
 | 設定項目 | 役割 | 既定値 |
 |---|---|---|
-| `DEFAULT_DOWNLOAD_PATH` | ダウンロードした論文の既定の保存先フォルダ | コマンドを実行したディレクトリの `./downloads`。進捗カプセルの設定でも変更できる |
+| `DEFAULT_DOWNLOAD_PATH` | ダウンロードした論文の既定の保存先フォルダ | 「ダウンロード」フォルダの `PaperSearch`（macOS は `~/Downloads/PaperSearch`、Windows は `C:\Users\<ユーザー名>\Downloads\PaperSearch`）。設定ウィンドウの「ダウンロード」ページでも変更できる |
 | `PAPER_SEARCH_UNPAYWALL_EMAIL`、`CROSSREF_MAILTO` | Unpaywall で DOI からオープンアクセスの PDF を探すとき、Crossref の優先枠を使うときの連絡用メールアドレス | `paper-search setup` で空欄にすると自動生成。設定ウィンドウでも入力できる |
 | `HTTP_PROXY`、`HTTPS_PROXY` | 検索とダウンロードのリクエストに使うプロキシ | 未設定 |
 | `GOOGLE_SCHOLAR_PROXY_URL` | Google Scholar 用の出口プロキシ。直接接続が繰り返しブロックされるときに、利用が許可されたプロキシを使う | 未設定 |

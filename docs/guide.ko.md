@@ -168,7 +168,7 @@ paper-search skills update
 
 | 설정 항목 | 역할 | 기본값 |
 |---|---|---|
-| `DEFAULT_DOWNLOAD_PATH` | 받은 논문을 기본으로 저장하는 폴더 | 명령을 실행한 현재 디렉터리의 `./downloads`. 진행 캡슐의 설정에서도 바꿀 수 있음 |
+| `DEFAULT_DOWNLOAD_PATH` | 받은 논문을 기본으로 저장하는 폴더 | 다운로드 폴더의 `PaperSearch`(macOS는 `~/Downloads/PaperSearch`, Windows는 `C:\Users\<사용자 이름>\Downloads\PaperSearch`). 설정 창의 ‘다운로드’ 페이지에서도 바꿀 수 있음 |
 | `PAPER_SEARCH_UNPAYWALL_EMAIL`, `CROSSREF_MAILTO` | Unpaywall에서 DOI로 오픈 액세스 PDF를 찾을 때, Crossref 우선 채널을 쓸 때 필요한 연락처 이메일 | `paper-search setup`에서 비워 두면 자동 생성. 설정 창에서도 입력 가능 |
 | `HTTP_PROXY`, `HTTPS_PROXY` | 검색과 다운로드 요청에 쓰는 프록시 | 설정 안 함 |
 | `GOOGLE_SCHOLAR_PROXY_URL` | Google Scholar용 출구 프록시. 직접 연결이 계속 막힐 때 사용 권한이 있는 프록시를 씀 | 설정 안 함 |

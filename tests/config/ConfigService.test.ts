@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
-import { tmpdir } from "os";
+import { homedir, tmpdir } from "os";
 import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
 import {
   CONFIG_KEYS,
@@ -22,7 +22,7 @@ describe("ConfigService", () => {
     const old = process.env.DEFAULT_DOWNLOAD_PATH;
     try {
       delete process.env.DEFAULT_DOWNLOAD_PATH;
-      expect(resolveDownloadPath()).toBe("./downloads");
+      expect(resolveDownloadPath()).toBe(join(homedir(), "Downloads", "PaperSearch"));
       setUserConfigValue("DEFAULT_DOWNLOAD_PATH", "/first");
       loadUserConfigIntoEnv();
       expect(resolveDownloadPath()).toBe("/first");
