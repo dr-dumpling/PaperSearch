@@ -1482,10 +1482,15 @@ class CapsulePageTests(unittest.TestCase):
                             'papers': [{'index': i, 'title': f'Paper {i}', 'where': 'Nature', 'doi': ''} for i in range(1, 61)]}]}}
                     page.evaluate("async many => { pywebview.api.paper_lists = async () => many; listOpen = null; await tick(); }", many)
                     page.wait_for_function("!root.classList.contains('animating') && document.querySelectorAll('.paper-list li').length === 60")
-                    scroll = page.evaluate("""() => { const s = root.querySelector('.papers-scroll');
+                    scroll = page.evaluate("""() => { const s = root.querySelector('.papers-scroll'), page = root.querySelector(':scope > .surface');
                         return {most: parseFloat(s.style.maxHeight), height: s.clientHeight, inner: s.scrollHeight,
-                                half: Math.max(240, Math.round(screen.availHeight / 2) - 64), lists: root.querySelectorAll('.paper-list').length}; }""")
-                    self.assertEqual(scroll['most'], scroll['half'])
+                                half: Math.max(240, Math.round(screen.availHeight / 2) - 64), lists: root.querySelectorAll('.paper-list').length,
+                                window: root.getBoundingClientRect().height, cap: Math.round(screen.availHeight / 2),
+                                page: page.scrollHeight - page.clientHeight}; }""")
+                    # The window at most half the screen too (user, 2026-12-01): the list gives up the room, the page does not scroll.
+                    self.assertLessEqual(scroll['most'], scroll['half'])
+                    self.assertLessEqual(scroll['window'], scroll['cap'])
+                    self.assertLessEqual(scroll['page'], 1)
                     self.assertLessEqual(scroll['height'], scroll['half'])
                     self.assertGreater(scroll['inner'], scroll['height'])
                     page.evaluate("pywebview.api.paper_lists = async () => window.firstLists")
@@ -1637,11 +1642,16 @@ class CapsulePageTests(unittest.TestCase):
                 page.locator('[data-act=settings]').click()
                 page.locator('[data-page=keys]').click()
                 page.wait_for_function("settingsPage === 'keys' && !root.classList.contains('animating')")
-                box = page.evaluate("""() => { const s = root.querySelector('.keys-scroll');
+                box = page.evaluate("""() => { const s = root.querySelector('.keys-scroll'), page = root.querySelector(':scope > .surface');
                     return {most: parseFloat(s.style.maxHeight), height: s.clientHeight, inner: s.scrollHeight,
                             half: Math.max(240, Math.round(screen.availHeight / 2) - 64),
-                            title: root.querySelector('.head .title').getBoundingClientRect().top}; }""")
-                self.assertEqual(box['most'], box['half'])
+                            title: root.querySelector('.head .title').getBoundingClientRect().top,
+                            window: root.getBoundingClientRect().height, cap: Math.round(screen.availHeight / 2),
+                            page: page.scrollHeight - page.clientHeight}; }""")
+                # The window at most half the screen too (user, 2026-12-01): the list gives up the room, the page does not scroll.
+                self.assertLessEqual(box['most'], box['half'])
+                self.assertLessEqual(box['window'], box['cap'])
+                self.assertLessEqual(box['page'], 1)
                 self.assertLessEqual(box['height'], box['half'])
                 self.assertGreater(box['inner'], box['height'])
                 self.assertEqual(page.locator('.keys-scroll [data-act=edit_key]').count(), services)
@@ -1828,7 +1838,8 @@ class CapsulePageTests(unittest.TestCase):
                     # Pro installed: its pill after the version, as on its features' rows (user, 2026-11-22).
                     self.assertEqual(page.locator('.version-link .pro-pill').inner_text(), 'Pro')
                     # A newer one: the foot's whole line in red.
-                    page.evaluate("() => { check = {state: 'done', current: '0.7.2', latest: '0.7.3', update: true, notes: 'https://x', pro_update: true, pro_latest: '0.3.4'}; }")
+                    page.evaluate("() => { check = {state: 'done', current: '0.7.2', latest: '0.7.3', update: true, notes: 'https://x', pro_update: true, pro_latest: '0.3.4',"
+                                  " changes: [{version: '0.7.3', zh: '本版新增一项。', 'zh-Hant': '本版新增一項。', en: 'This release adds one thing.'}]}; }")
                     page.wait_for_selector('.version-link.new')
                     self.assertEqual(page.locator('.version-link').inner_text(), 'New version 0.7.3: update' if english else '有新版本 0.7.3，点此更新')
                     self.assertEqual(page.locator('.version-link .pro-pill').count(), 0)  # the red line alone
@@ -1851,11 +1862,14 @@ class CapsulePageTests(unittest.TestCase):
                     self.assertEqual(page.locator('.about-version').inner_text(), '0.7.2 · New version 0.7.3' if english else '0.7.2 · 有新版本 0.7.3')
                     self.assertIn('new', page.locator('.about-version').get_attribute('class'))
                     self.assertEqual(page.locator('[data-act=update_all]').inner_text(), 'Update to 0.7.3' if english else '更新到 0.7.3')
-                    # What is new: 有新版本 X in the line is its link, ↗ after it, nothing under the button (user, 2026-11-22: 乙).
-                    self.assertEqual(page.locator('.about-version [data-act=release_notes]').inner_text(),
-                                     'New version 0.7.3' if english else '有新版本 0.7.3')
-                    self.assertEqual(page.locator('.about-version [data-act=release_notes] svg.i').count(), 1)
-                    self.assertEqual(page.locator('.about-action [data-act=release_notes]').count(), 0)
+                    # What is new under the button, each version's sentence, 完整说明 the one link to the Releases; the line
+                    # says the version alone (user, 2026-12-01: not two links to the same page).
+                    self.assertEqual(page.locator('.about-version [data-act=release_notes]').count(), 0)
+                    self.assertEqual(page.locator('.about-changes-head').inner_text(), "What's new" if english else '更新内容')
+                    self.assertEqual(page.locator('.about-change').all_inner_texts(),
+                                     ['0.7.3\nThis release adds one thing.' if english else '0.7.3\n本版新增一项。'])
+                    self.assertEqual(page.locator('[data-act=release_notes]').inner_text(), 'Full notes' if english else '完整说明')
+                    self.assertEqual(page.locator('.about-changes [data-act=release_notes] svg.i').count(), 1)
                     page.locator('[data-act=release_notes]').click()
                     page.wait_for_function('notes === 1')
                     # 更新: its steps as they go, the window opening again once PaperSearch itself is updated.
@@ -1893,6 +1907,57 @@ class CapsulePageTests(unittest.TestCase):
                     page.locator('.reopen-line').click()
                     page.wait_for_function("reopened.length === 2")
                     self.assertEqual(page.evaluate('reopened[1]'), 'home')
+                finally:
+                    browser.close()
+
+    def test_what_each_version_changed_and_the_window_at_most_half_the_screen(self):
+        """更新内容 (user, 2026-12-01): each version after this one, its sentence in the window's language (Traditional
+        Chinese its own, Japanese, Korean and French the English one), as given; the window at most half the screen
+        tall, the page scrolling in it ("最长都限制为半个屏幕")."""
+        from patchright.sync_api import sync_playwright
+        changes = [{'version': '0.8.5', 'zh': '本版新增批量并行下载：学校只登录一次。', 'zh-Hant': '本版新增批次平行下載：學校只登入一次。',
+                    'en': 'This release adds parallel batch downloads.'},
+                   {'version': '0.8.4', 'zh': '本版调整默认下载文件夹。', 'zh-Hant': '本版調整預設下載資料夾。',
+                    'en': 'This release adjusts the default download folder.'}]
+        expected = {'zh': [c['zh'] for c in changes], 'zh-Hant': [c['zh-Hant'] for c in changes],
+                    'ja': [c['en'] for c in changes], 'en': [c['en'] for c in changes]}
+        for lang, sentences in expected.items():
+            with self.subTest(lang=lang), sync_playwright() as p:
+                browser, page = self.drag_page(p, 'darwin', english=True)
+                try:
+                    page.evaluate("""([language, changes]) => {
+                        window.check = {state: 'done', current: '0.8.3', latest: '0.8.5', update: true,
+                                        notes: 'https://github.com/dr-dumpling/PaperSearch/releases', changes};
+                        Object.assign(pywebview.api, {
+                          settings: async () => ({notify: true, download_dir: '/papers', language, fields: []}),
+                          api_keys: async () => ({ok: true, filled: 0, total: 0, groups: []}),
+                          pro_status: async () => ({ok: true, installed: false, version: ''}), pro_install_state: async () => ({state: 'idle'}),
+                          versions: async () => ({running: '0.8.3', installed: '0.8.3'}), check_versions: async () => check,
+                          versions_state: async () => check, update_state: async () => ({state: 'idle'})});
+                        lang = language; testState = {...testState, mode: 'idle', lang: language}; }""", [lang, changes])
+                    page.evaluate("async () => { await tick(); await act('settings'); await checkVersions(); }")
+                    page.locator('.version-link').click()
+                    page.wait_for_selector('.about-changes')
+                    page.wait_for_function("!root.classList.contains('animating')")
+                    rows = page.evaluate("[...document.querySelectorAll('.about-change')].map((r) => [r.querySelector('b').textContent,"
+                                         " r.querySelector('span').textContent])")
+                    self.assertEqual(rows, [['0.8.5', sentences[0]], ['0.8.4', sentences[1]]])
+                    # Taller than half the screen: the window stops there and the page scrolls in it.
+                    size = page.evaluate("""() => { const s = root.querySelector(':scope > .surface');
+                        return {window: root.getBoundingClientRect().height, most: windowMaxHeight(), half: Math.round(screen.availHeight / 2),
+                                inner: s.scrollHeight, shown: s.clientHeight}; }""")
+                    self.assertEqual(size['most'], size['half'])
+                    self.assertLessEqual(size['window'], size['most'])
+                    self.assertGreater(size['inner'], size['shown'])
+                    page.evaluate("() => { const s = root.querySelector(':scope > .surface'); s.scrollTop = s.scrollHeight; }")
+                    self.assertGreater(page.evaluate("root.querySelector(':scope > .surface').scrollTop"), 0)
+                    # Up to date: this version's own sentence.
+                    page.evaluate("() => { versionCheck = {...check, current: '0.8.5', update: false, changes: check.changes.slice(0, 1)};"
+                                  " versionInfo = {running: '0.8.5', installed: '0.8.5'}; render(true); }")
+                    self.assertEqual(page.locator('.about-change b').all_inner_texts(), ['0.8.5'])
+                    # No sentences (a check without them, or it failed): no 更新内容 at all.
+                    page.evaluate("() => { versionCheck = {...versionCheck, changes: []}; render(true); }")
+                    self.assertEqual(page.locator('.about-changes').count(), 0)
                 finally:
                     browser.close()
 

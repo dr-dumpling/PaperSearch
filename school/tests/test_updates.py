@@ -42,7 +42,7 @@ class VersionCheckTests(unittest.TestCase):
         self.assertEqual(check.start(), {"state": "running"})
         self.assertEqual(until(check.state, "done"), {"state": "done", "current": "0.7.2-preview.4", "latest": "0.7.2-preview.5",
                                                       "update": True, "notes": "https://github.com/o/r/blob/main/CHANGELOG.md",
-                                                      "pro_update": True, "pro_latest": "0.3.4"})
+                                                      "changes": [], "pro_update": True, "pro_latest": "0.3.4"})
         self.assertEqual(asked, [["update", "check", "--format", "json"], ["pro", "check"]])
         # An hour's answer kept, unless asked again.
         self.assertEqual(check.start()["state"], "done")
@@ -50,6 +50,19 @@ class VersionCheckTests(unittest.TestCase):
         check.start(again=True)
         until(check.state, "done")
         self.assertEqual(len(asked), 4)
+
+    def test_what_each_version_changed_comes_with_the_check(self):
+        # 更新内容 (user, 2026-12-01): the check's one sentence a version, as given; what is malformed is left out.
+        changes = [{"version": "0.8.5", "zh": "本版新增一项。", "zh-Hant": "本版新增一項。", "en": "This release adds one thing."},
+                   {"version": "0.8.4", "zh": "本版修复一处。", "en": "This release fixes one thing."},
+                   {"version": "latest", "zh": "本版。", "en": "This release."}, {"version": "0.8.3", "zh": "本版没有英文。"}, "0.8.2"]
+        npm = json.dumps({"ok": True, "currentVersion": "0.8.3", "latestVersion": "0.8.5", "updateAvailable": True,
+                          "releaseNotesUrl": "https://github.com/dr-dumpling/PaperSearch/releases", "changes": changes})
+        check = updates.VersionCheck(command_of=lambda: ["ps"], run=lambda argv, t: (0, npm), pro_installed=lambda: False)
+        check.start()
+        done = until(check.state, "done")
+        self.assertEqual(done["notes"], "https://github.com/dr-dumpling/PaperSearch/releases")
+        self.assertEqual(done["changes"], [changes[0], {**changes[1], "zh-Hant": "本版修复一处。"}])
 
     def test_npms_answer_and_no_pro_and_a_failure(self):
         npm = '{"ok":true,"currentVersion":"0.7.2","latestVersion":"0.7.2","updateAvailable":false,"releaseNotesUrl":"https://x"}'

@@ -148,6 +148,7 @@ Sans `--targets`, seuls les emplacements où le Skill est déjà installé sont 
 | `paper-search failures` | Récapituler les raisons des échecs de téléchargement |
 | `paper-search update check` | Vérifier s'il existe une nouvelle version |
 | `paper-search update install` | Mettre à jour vers la nouvelle version (ou cliquer sur « Mettre à jour vers … » dans la page « À propos » de la fenêtre Réglages, qui met à jour tous les composants en une fois) |
+| `paper-search update notes` | Ce que chaque version a changé, en une phrase (`--since 0.8.2` pour les versions suivantes ; `0.8.3 --full` pour les notes complètes de cette version) ; les mêmes que « Nouveautés » dans la page « À propos » de la fenêtre Réglages après une vérification |
 | `paper-search school` | Installer, vérifier, mettre à jour ou désinstaller l'extension de bureau (téléchargement via l'établissement, annexes, capsule de progression et fenêtre Réglages) |
 | `paper-search zotero` | Indique si le Zotero de l'ordinateur peut être lu et écrit ; `open` lance Zotero, `allow` demande l'autorisation d'écrire. La bibliothèque se lit et s'écrit avec `paper-search run` et `zotero_items`, `zotero_item`, `zotero_duplicates`, `zotero_export`, `zotero_save`, `zotero_edit` |
 | `paper-search setup` / `config` | Configurer les clés, le Skill et l'extension |

@@ -14,7 +14,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import axios from "axios";
 import { USER_AGENT } from "../../config/constants.js";
 import { GITHUB_LOGIN_REQUIRED, githubLoginMissing, githubToken } from "../pro/install.js";
-import { compareStableRelease, queryLatestStable, RELEASE_NOTES } from "./index.js";
+import { compareStableRelease, queryLatestAnswer, RELEASE_NOTES } from "./index.js";
+import { changesFor, mergeSummaries, summariesOf } from "./releaseNotes.js";
 import { mirrorMode, NPM_MIRROR, NPM_OFFICIAL, orderSources, userNpmRegistry } from "../mirrors.js";
 /** The package's own update source: `github:<owner>/<repo>#<branch>`, else npm. */
 export function updateSourceOf(pkg) {
@@ -60,22 +61,23 @@ function noLogin(ghStatus) {
 function githubHeaders(token, accept) {
     return { "User-Agent": USER_AGENT, "X-GitHub-Api-Version": "2022-11-28", Accept: accept, Authorization: `Bearer ${token}` };
 }
-/** The newest version where this install updates from, beside the one running. */
-export async function checkSelf(options) {
-    const { current, source } = options;
+/**
+ * The newest version where this install updates from, with the one-sentence notes its package.json carries
+ * (npm's or npmmirror's answer, or the private repository's package.json).
+ */
+export async function latestRelease(options) {
+    const { source } = options;
     const timeout = options.timeoutMs ?? 15_000;
     if (source.kind === "npm") {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), timeout);
         try {
-            const latest = await (options.queryNpm ?? queryLatestStable)(controller.signal);
-            const compared = compareStableRelease(current, latest);
-            if (compared === undefined)
-                return { ok: false, source: "npm", current, code: "update_check_failed", message: "检查更新出错" };
-            return { ok: true, source: "npm", current, latest, update: compared > 0, releaseNotesUrl: RELEASE_NOTES };
+            const answer = await (options.queryNpm ?? queryLatestAnswer)(controller.signal);
+            return typeof answer === "string" ? { ok: true, latest: answer, summaries: [] }
+                : { ok: true, latest: answer.version, summaries: answer.summaries ?? [] };
         }
         catch {
-            return { ok: false, source: "npm", current, code: "update_check_failed", message: "检查更新出错，请稍后再试" };
+            return { ok: false, code: "update_check_failed", message: "检查更新出错，请稍后再试" };
         }
         finally {
             clearTimeout(timer);
@@ -83,22 +85,30 @@ export async function checkSelf(options) {
     }
     const token = options.githubToken ?? githubToken(options.env ?? process.env);
     if (!token)
-        return { ok: false, source: "github", current, ...noLogin(options.ghStatus) };
+        return { ok: false, ...noLogin(options.ghStatus) };
     try {
         const response = await (options.get ?? axios.get)(`https://api.github.com/repos/${source.owner}/${source.repo}/contents/package.json?ref=${encodeURIComponent(source.branch ?? "main")}`, { timeout, headers: githubHeaders(token, "application/vnd.github.raw"), responseType: "text", transformResponse: (data) => data });
-        const latest = String(JSON.parse(String(response.data)).version ?? "");
-        const compared = compareVersions(latest, current);
-        if (compared === undefined)
-            return { ok: false, source: "github", current, code: "update_check_failed", message: "检查更新出错" };
-        return { ok: true, source: "github", current, latest, update: compared > 0,
-            releaseNotesUrl: `https://github.com/${source.owner}/${source.repo}/blob/${source.branch ?? "main"}/CHANGELOG.md` };
+        const pkg = JSON.parse(String(response.data));
+        return { ok: true, latest: String(pkg.version ?? ""), summaries: summariesOf(pkg) };
     }
     catch (error) {
         const status = axios.isAxiosError(error) ? error.response?.status ?? 0 : 0;
         return status === 401 || status === 403 || status === 404
-            ? { ok: false, source: "github", current, code: "github_login_required", message: GITHUB_LOGIN_REQUIRED }
-            : { ok: false, source: "github", current, code: "update_check_failed", message: "检查更新出错，请稍后再试" };
+            ? { ok: false, code: "github_login_required", message: GITHUB_LOGIN_REQUIRED }
+            : { ok: false, code: "update_check_failed", message: "检查更新出错，请稍后再试" };
     }
+}
+/** The newest version where this install updates from, beside the one running, and what changed up to it. */
+export async function checkSelf(options) {
+    const { current, source } = options;
+    const found = await latestRelease(options);
+    if (!found.ok)
+        return { ok: false, source: source.kind, current, code: found.code, message: found.message };
+    const compared = source.kind === "npm" ? compareStableRelease(current, found.latest) : compareVersions(found.latest, current);
+    if (compared === undefined)
+        return { ok: false, source: source.kind, current, code: "update_check_failed", message: "检查更新出错" };
+    return { ok: true, source: source.kind, current, latest: found.latest, update: compared > 0, releaseNotesUrl: RELEASE_NOTES,
+        changes: changesFor(mergeSummaries(found.summaries, options.summaries ?? []), current, found.latest) };
 }
 /**
  * The npm prefix a global install of PaperSearch sits in: `<prefix>/lib/node_modules/papersearch` with

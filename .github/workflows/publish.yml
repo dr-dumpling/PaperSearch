@@ -41,6 +41,15 @@ jobs:
 
       - run: npm ci
 
+      # Every release carries its one-sentence notes (package.json's paperSearch.releaseSummaries), the first sentences
+      # of the tag's notes word for word: the update check reads them through npm. Nothing is published without them.
+      - name: package.json has this version's one-sentence notes, the tag's own
+        run: |
+          # checkout keeps only the commit; fetch the annotated tag itself.
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git tag --list --format='%(contents)' "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+          node --import tsx scripts/check-release-summary.ts "$RUNNER_TEMP/notes.md"
+
       - name: Publish to npm (prepublishOnly runs the tests and the build)
         run: |
           if npm view "$PACKAGE@$VERSION" version > /dev/null 2>&1; then

@@ -1047,7 +1047,7 @@ class Api:
         return {"ok": True}
 
     def open_release_notes(self) -> dict[str, Any]:
-        """这次更新了什么: the release notes where the check found the new version."""
+        """完整说明 under 更新内容: the Releases on GitHub (the check's releaseNotesUrl, every install's the same)."""
         import webbrowser
 
         url = str(self._version_check().state().get("notes") or "")

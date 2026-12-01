@@ -148,6 +148,7 @@ paper-search skills update
 | `paper-search failures` | 汇总下载失败的原因 |
 | `paper-search update check` | 检查是否有新版本 |
 | `paper-search update install` | 更新到新版本（也可以在设置窗口“关于”页点“更新到”，一次更新全部组件） |
+| `paper-search update notes` | 每个版本改了什么，一版一句（`--since 0.8.2` 列出某版之后的；`0.8.3 --full` 看那一版的完整说明）；设置窗口“关于”页检查更新后的“更新内容”也是这些 |
 | `paper-search school` | 桌面扩展（学校订阅下载、补充材料、进度胶囊和设置窗口）的安装、状态、更新、卸载 |
 | `paper-search zotero` | 本机 Zotero 能不能读写；`open` 替你打开 Zotero，`allow` 请求写入授权。读写文献库用 `paper-search run` 调 `zotero_items`、`zotero_item`、`zotero_duplicates`、`zotero_export`、`zotero_save`、`zotero_edit` |
 | `paper-search setup` / `config` | 配置 key、Skill 和扩展 |

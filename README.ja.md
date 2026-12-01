@@ -80,7 +80,13 @@ AI はインストールするかを一度だけ尋ね、同意するとコマ�
 
 インストール後は次の二通りです：
 
-- **デスクトップ拡張機能を入れた場合**：開いた設定ウィンドウで API キーとダウンロード先を入力します（AI は EasyScholar、Semantic Scholar と 2 つの連絡用メールアドレスを先に勧めます）。キーごとに「テスト」で確認でき、待機時間と通知もここで変えられます。あとで変えるときは、AI に設定を開いてもらうか、カプセルの歯車を押します。
+- **デスクトップ拡張機能を入れた場合**：開いた設定ウィンドウの最初のページに 4 つのページが並びます。API key 以外は変えなくても使えます：
+  - **API key**：AI は「推奨設定」の 5 項目すべての入力を勧めます。YesCaptcha（認証コードを自動で解きます。入れないと認証コードで止まるサイトがあります）、EasyScholar（インパクトファクターと四分位）、Semantic Scholar（本文スニペット検索）、Unpaywall のメールアドレス（無料の全文を探す）、Crossref のメールアドレス（DOI の確認）。キーごとに「テスト」で確認できます。
+  - **ダウンロード**：ダウンロード先（既定は「ダウンロード」フォルダ内の PaperSearch）、並列か順次か。
+  - **待機と通知**：学校のログインを待つ時間、システム通知。
+  - **Zotero**：Zotero に保存するときはここでオンにします。
+
+  あとで変えるときは、AI に設定を開いてもらうか、カプセルの歯車を押します。
 - **入れていない場合**（グラフィカル画面のないコンピューター、または拡張機能を断った場合）：AI が EasyScholar、Semantic Scholar と 2 つの連絡用メールアドレスを勧めます（[API キー](#2-api-キー)も参照）。ターミナルで `paper-search setup` を実行して入力します（入力内容は表示されません）。入力後、AI がキーごとに使えるかテストし、既定のダウンロード先を尋ねます。
 
 ### 4. 使い始める
@@ -216,11 +222,11 @@ paper-search school status --format text   # インストールできたか確�
 
 | 機能 | 入力するキー | 取得先 |
 |---|---|---|
+| 学校購読ダウンロード中の画像認証を自動で解く | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)（[取得ガイド](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)） |
 | インパクトファクターと四分位 | `EASYSCHOLAR_KEY` | [EasyScholar](https://www.easyscholar.cc/)（[取得ガイド](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN)） |
 | 本文スニペット検索 | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api)（[取得ガイド](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)） |
 | ダウンロード時に無料の全文を探す | `PAPER_SEARCH_UNPAYWALL_EMAIL` | 取得不要（[Unpaywall の説明](https://unpaywall.org/products/api)） |
 | 論文検索と DOI の実在確認 | `CROSSREF_MAILTO` | 取得不要（[Crossref の説明](https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/)） |
-| 学校購読ダウンロード中の画像認証を自動で解く | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)（[取得ガイド](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)） |
 
 
 #### 購読全文のダウンロード（任意）

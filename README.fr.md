@@ -80,7 +80,13 @@ Cette unique question inclut l'[extension de bureau](#1-extension-de-bureau) : l
 
 Une fois l'installation faite, deux cas :
 
-- **Avec l'extension de bureau** : saisissez les clés API et le dossier de téléchargement dans la fenêtre Réglages qui s'est ouverte (l'IA conseille d'abord EasyScholar, Semantic Scholar et les deux adresses e-mail de contact) ; chaque clé a son bouton « Tester », et le temps d'attente et les alertes se règlent là aussi. Pour les modifier ensuite, demandez à l'IA d'ouvrir les réglages, ou cliquez sur la roue dentée de la capsule.
+- **Avec l'extension de bureau** : la fenêtre Réglages qui s'ouvre liste quatre pages ; à part API key, elles fonctionnent telles quelles :
+  - **API key** : l'IA conseille de remplir les 5 de « Recommandé » : YesCaptcha (résout les codes de vérification ; sans lui, certains sites restent bloqués dessus), EasyScholar (facteur d'impact et rang), Semantic Scholar (extraits de texte), l'e-mail Unpaywall (textes intégraux gratuits) et l'e-mail Crossref (vérification des DOI). Chaque clé a son bouton « Tester ».
+  - **Téléchargements** : le dossier de téléchargement (PaperSearch dans votre dossier Téléchargements par défaut), téléchargement en parallèle ou en série.
+  - **Attente et alertes** : le temps d'attente de la connexion à l'établissement, les notifications du système.
+  - **Zotero** : activez ici l'enregistrement dans Zotero.
+
+  Pour les modifier ensuite, demandez à l'IA d'ouvrir les réglages, ou cliquez sur la roue dentée de la capsule.
 - **Sans** (ordinateur sans interface graphique, ou extension refusée) : l'IA conseille EasyScholar, Semantic Scholar et les deux adresses e-mail de contact (voir aussi [Clés API](#2-clés-api)) ; vous les saisissez en lançant `paper-search setup` dans un terminal, la saisie restant masquée ; ensuite, l'IA vérifie une à une qu'elles fonctionnent et demande le dossier de téléchargement par défaut.
 
 ### 4. Utilisation
@@ -216,11 +222,11 @@ Elles se répartissent en quatre groupes selon leur usage : demandez les clés d
 
 | Fonction | Clé à saisir | Où l'obtenir |
 |---|---|---|
+| Résoudre les vérifications en images pendant le téléchargement via l'établissement | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/) ([guide](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)) |
 | Facteur d'impact et rang | `EASYSCHOLAR_KEY` | [EasyScholar](https://www.easyscholar.cc/) ([guide](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN)) |
 | Rechercher des extraits de texte | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api) ([guide](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)) |
 | Trouver le texte gratuit lors du téléchargement | `PAPER_SEARCH_UNPAYWALL_EMAIL` | Sans inscription ([à propos d'Unpaywall](https://unpaywall.org/products/api)) |
 | Chercher des articles, vérifier que les DOI existent | `CROSSREF_MAILTO` | Sans inscription ([à propos de Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/)) |
-| Résoudre les vérifications en images pendant le téléchargement via l'établissement | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/) ([guide](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)) |
 
 
 #### Accès abonnés (facultatif)

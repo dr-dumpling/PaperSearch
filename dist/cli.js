@@ -21,7 +21,8 @@ import { autoSyncSkill, defaultSkillTargetIds, describeSkillTargets, diffSkillTa
 import { firstInstallNextSteps, nextStepsNotice } from "./management/skills/nextSteps.js";
 import { renderDoctorTextReport, renderSkillDiffTextReport, } from "./management/reports/index.js";
 import { beginUpdateNotification, checkForUpdate, renderUpdateNotice } from "./management/updates/index.js";
-import { checkSelf, globalPrefixOf, installedCopies, installSelf, updateSourceOf } from "./management/updates/selfUpdate.js";
+import { checkSelf, globalPrefixOf, installedCopies, installSelf, latestRelease, updateSourceOf } from "./management/updates/selfUpdate.js";
+import { fetchReleaseNotes, mergeSummaries, releaseOf, releaseUrl, RELEASES, summariesAfter, summariesOf, summaryLine } from "./management/updates/releaseNotes.js";
 import { speedProbe } from "./management/mirrors.js";
 import { exportFailureReport } from "./management/failures/exportReport.js";
 import { exportMarkdownReport, markdownPages, markdownSites, renderMarkdownSitesText } from "./management/failures/markdownReport.js";
@@ -84,6 +85,56 @@ function packageJson() {
 function packageVersion() {
     return packageJson().version || "0.0.0";
 }
+const NOTES_USAGE = "Usage: paper-search update notes [<version> [--full]] [--since <version>] [--lang zh|zh-Hant|en]";
+/**
+ * paper-search update notes (user, 2026-12-01): what each version changed, one sentence each (releaseNotes.ts), as the
+ * settings window lists them: the versions after the installed one up to the newest, or the installed one's when it is
+ * the newest; --since, those after a version; a version, its own; with --full, its whole Release (GitHub's). The
+ * sentences come with the newest version's package.json (npm's, npmmirror's, or the private repository's); without an
+ * answer, the installed package's own.
+ */
+async function updateNotes(version, flags, source) {
+    const language = (flags.lang === undefined ? "zh" : String(flags.lang));
+    // "--full 0.8.2" reads the version as the flag's value.
+    const asked = typeof flags.full === "string" ? flags.full : version;
+    const since = flags.since === undefined ? undefined : String(flags.since);
+    if (!["zh", "zh-Hant", "en"].includes(language) || (asked !== undefined && !releaseOf(asked))
+        || (since !== undefined && !releaseOf(since)) || (flags.full && since !== undefined)) {
+        throw new CliError(NOTES_USAGE);
+    }
+    const text = flags.format === "text";
+    const current = packageVersion();
+    if (flags.full) {
+        const notes = await fetchReleaseNotes(asked ?? current);
+        if (!notes.ok) {
+            if (text)
+                throw new CliError(notes.message, "RELEASE_NOTES_UNAVAILABLE");
+            return { ...notes, exitCode: 1 };
+        }
+        return text ? (language === "en" ? notes.en || notes.zh : notes.zh || notes.en) : notes;
+    }
+    const local = summariesOf(packageJson());
+    const found = await latestRelease({ current, source, summaries: local, timeoutMs: 10_000 });
+    const latest = found.ok && releaseOf(found.latest) ? found.latest : null;
+    const all = mergeSummaries(found.ok ? found.summaries : [], local);
+    const newer = latest !== null && releaseOf(latest) !== releaseOf(current) && summariesAfter(all, current, latest).length > 0;
+    const changes = asked !== undefined ? all.filter((s) => s.version === releaseOf(asked))
+        : since !== undefined ? summariesAfter(all, since, latest ?? "")
+            : newer ? summariesAfter(all, current, latest ?? "") : all.filter((s) => s.version === releaseOf(current));
+    if (!changes.length) {
+        const url = asked !== undefined ? releaseUrl(asked) : RELEASES;
+        const message = asked !== undefined ? `没有 ${releaseOf(asked)} 的一句话说明（只保留最近 10 版），完整说明见 ${url}`
+            : `没有可列出的一句话说明，完整说明见 ${url}`;
+        if (text)
+            throw new CliError(message, "RELEASE_SUMMARY_MISSING");
+        return { ok: false, code: "release_summary_missing", message, url, current, latest, exitCode: 1 };
+    }
+    if (text) {
+        return [...changes.map((s) => summaryLine(s, language)), (language === "en" ? "Full notes: " : "完整说明：") + RELEASES].join("\n");
+    }
+    return { ok: true, current, latest, ...(found.ok ? {} : { checked: false, message: found.message }), changes,
+        releaseNotesUrl: RELEASES };
+}
 /** This package's own Skill, whatever the working directory. */
 const PACKAGE_SKILL_ROOT = fileURLToPath(new URL("../skills/paper-search", import.meta.url));
 /** The usage; without PaperSearch Pro's features (config/edition.ts), no Markdown and no \`pro\`. */
@@ -99,6 +150,7 @@ Usage:
   paper-search run <tool-name> --json-args '{"query":"machine learning","maxResults":5}'
   paper-search update check [--format text]
   paper-search update install
+  paper-search update notes [<version> [--full]] [--since <version>] [--lang zh|zh-Hant|en] [--format text]
   paper-search status [--validate]
   paper-search doctor [--validate]
   paper-search failures [--run <id>|latest] [--since 2026-11-01] [--runs 5] [--doi <DOI>] [--export <file.zip>] [--all]
@@ -408,14 +460,16 @@ async function run(parsed) {
         return packageVersion();
     }
     if (command === "update") {
-        if (positionals.length !== 1 || !["check", "install"].includes(positionals[0])) {
-            throw new CliError("Usage: paper-search update check | paper-search update install");
+        if (!["check", "install", "notes"].includes(positionals[0]) || positionals.length > (positionals[0] === "notes" ? 2 : 1)) {
+            throw new CliError("Usage: paper-search update check | paper-search update install | paper-search update notes [<version> [--full]] [--since <version>]");
         }
         // Where this install updates itself from (package.json's paperSearch.updateFrom): the private install from its
         // repository on GitHub, any other from npm (selfUpdate.ts; the settings window's 更新, user 2026-11-21).
         const source = updateSourceOf(packageJson());
+        if (positionals[0] === "notes")
+            return updateNotes(positionals[1], flags, source);
         if (positionals[0] === "install" || source.kind === "github") {
-            const checked = await checkSelf({ current: packageVersion(), source });
+            const checked = await checkSelf({ current: packageVersion(), source, summaries: summariesOf(packageJson()) });
             if (positionals[0] === "check" || !checked.ok || !checked.update) {
                 return { ...checked, ...(checked.ok ? {} : { exitCode: 1 }), ...(positionals[0] === "install" && checked.ok ? { installed: false } : {}) };
             }
@@ -425,7 +479,8 @@ async function run(parsed) {
                 probe: speedProbe() });
             return { ...done, ...(done.ok ? { installed: true } : { exitCode: 1 }) };
         }
-        const result = await checkForUpdate({ current: packageVersion(), packageRoot: fileURLToPath(new URL("..", import.meta.url)) });
+        const result = await checkForUpdate({ current: packageVersion(), packageRoot: fileURLToPath(new URL("..", import.meta.url)),
+            summaries: summariesOf(packageJson()) });
         if (flags.format === "text") {
             if (!result.ok)
                 throw new CliError("Unable to check the npm version. Please try again later.", "UPDATE_CHECK_UNAVAILABLE");

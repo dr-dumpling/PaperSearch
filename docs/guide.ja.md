@@ -148,6 +148,7 @@ paper-search skills update
 | `paper-search failures` | ダウンロード失敗の理由をまとめる |
 | `paper-search update check` | 新しいバージョンがあるか確認 |
 | `paper-search update install` | 新しいバージョンに更新（設定ウィンドウの「PaperSearch について」ページで「… に更新」を押しても、すべてのコンポーネントを一度に更新できる） |
+| `paper-search update notes` | 各バージョンの変更点を 1 文ずつ表示（`--since 0.8.2` でそのバージョン以降、`0.8.3 --full` でそのバージョンの詳しい説明）。設定ウィンドウの「PaperSearch について」ページで更新を確認したときの「更新内容」と同じもの |
 | `paper-search school` | デスクトップ拡張機能（学校購読ダウンロード、補足資料、進捗カプセル、設定ウィンドウ）のインストール、状態確認、更新、アンインストール |
 | `paper-search zotero` | パソコンの Zotero を読み書きできるか。`open` で Zotero を起動、`allow` で書き込みの許可を求める。ライブラリの読み書きは `paper-search run` で `zotero_items`、`zotero_item`、`zotero_duplicates`、`zotero_export`、`zotero_save`、`zotero_edit` を呼ぶ |
 | `paper-search setup` / `config` | キー、Skill、拡張機能を設定 |

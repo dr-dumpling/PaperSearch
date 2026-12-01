@@ -1,4 +1,6 @@
 import axios from "axios";
+import { type LatestAnswer } from "./index.js";
+import { type ReleaseSummary } from "./releaseNotes.js";
 import { type Probe } from "../mirrors.js";
 export interface UpdateSource {
     kind: "npm" | "github";
@@ -18,6 +20,7 @@ export type SelfCheck = {
     latest: string;
     update: boolean;
     releaseNotesUrl: string;
+    changes?: ReleaseSummary[];
 } | {
     ok: false;
     source: "npm" | "github";
@@ -25,19 +28,35 @@ export type SelfCheck = {
     code: string;
     message: string;
 };
-/** The newest version where this install updates from, beside the one running. */
-export declare function checkSelf(options: {
+export interface CheckOptions {
     current: string;
     source: UpdateSource;
     env?: Record<string, string | undefined>;
     timeoutMs?: number;
-    queryNpm?: (signal: AbortSignal) => Promise<string>;
+    queryNpm?: (signal: AbortSignal) => Promise<string | LatestAnswer>;
+    /** The installed package's own one-sentence notes (releaseNotes.ts), for versions the answer does not have. */
+    summaries?: ReleaseSummary[];
     get?: typeof axios.get;
     /** The GitHub login ("" for none); else this computer's. */
     githubToken?: string;
     /** gh's account list, when there is no login to read (githubLoginMissing). */
     ghStatus?: () => string;
-}): Promise<SelfCheck>;
+}
+/**
+ * The newest version where this install updates from, with the one-sentence notes its package.json carries
+ * (npm's or npmmirror's answer, or the private repository's package.json).
+ */
+export declare function latestRelease(options: CheckOptions): Promise<{
+    ok: true;
+    latest: string;
+    summaries: ReleaseSummary[];
+} | {
+    ok: false;
+    code: string;
+    message: string;
+}>;
+/** The newest version where this install updates from, beside the one running, and what changed up to it. */
+export declare function checkSelf(options: CheckOptions): Promise<SelfCheck>;
 /**
  * The npm prefix a global install of PaperSearch sits in: `<prefix>/lib/node_modules/papersearch` with
  * `<prefix>/bin/paper-search`, or on Windows `<prefix>\node_modules\papersearch` with `<prefix>\paper-search.cmd`;

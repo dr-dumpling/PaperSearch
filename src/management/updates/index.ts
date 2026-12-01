@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { paperSearchDataRoot } from "../skills/autoSync.js";
 import { mirrorMode, NPM_MIRROR, NPM_OFFICIAL, userNpmRegistry, type MirrorMode } from "../mirrors.js";
+import { changesFor, mergeSummaries, RELEASES, summariesOf, type ReleaseSummary } from "./releaseNotes.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 const RETRY = 60 * 60 * 1000;
@@ -10,7 +11,8 @@ const RETRY = 60 * 60 * 1000;
 // reminder came for days (2026-11-16). A check alongside a command waits 5 s, one asked for 10 s.
 const BACKGROUND_TIMEOUT = 5_000;
 const MANUAL_TIMEOUT = 10_000;
-export const RELEASE_NOTES = "https://github.com/dr-dumpling/PaperSearch/releases";
+// Every install's 完整说明, the private one's too (user, 2026-12-01: the Releases, not the CHANGELOG).
+export const RELEASE_NOTES = RELEASES;
 const REGISTRIES = [NPM_OFFICIAL, NPM_MIRROR];
 
 interface Version { parts: number[]; prerelease: boolean }
@@ -50,8 +52,8 @@ export function upgradeCommand(latest: string, packageRoot = "", registry = ""):
 /** notifiedAt: when a reminder was last printed (none for 24 h after one, user 2026-11-16). */
 /** registry: the one ``latest`` came from (npm's own unless npmmirror answered first). */
 interface Cache { schemaVersion: 1; checkedAt: number; latest?: string; latestCheckedAt?: number; registry?: string; notifiedAt?: number }
-/** A version and the registry that gave it. */
-export interface LatestAnswer { version: string; registry: string }
+/** A version and the registry that gave it, with the versions' one-sentence notes its package.json has (releaseNotes.ts). */
+export interface LatestAnswer { version: string; registry: string; summaries?: ReleaseSummary[] }
 export interface UpdateOptions {
   current: string;
   packageRoot?: string;
@@ -60,6 +62,8 @@ export interface UpdateOptions {
   queryLatest?: (signal: AbortSignal) => Promise<string | LatestAnswer>;
   /** The registry the user set for npm ("" for none); read from npm's settings when not given. */
   userRegistry?: string;
+  /** The installed package's own one-sentence notes, for the versions the registry's answer does not have. */
+  summaries?: ReleaseSummary[];
 }
 export interface UpdateResult {
   ok: boolean;
@@ -71,6 +75,8 @@ export interface UpdateResult {
   checkedAt: string | null;
   upgradeCommand?: string;
   releaseNotesUrl: string;
+  /** What changed: each version after the installed one up to the newest (at most five), or the installed one. */
+  changes?: ReleaseSummary[];
 }
 
 function cacheFile(options: UpdateOptions): string {
@@ -102,6 +108,11 @@ function saveCache(options: UpdateOptions, data: Cache): void {
 
 /** A fixed public endpoint (npm's registry or npmmirror), no credentials, bounded response and no redirects. */
 export async function queryLatestFrom(registry: string, signal: AbortSignal): Promise<string> {
+  return (await queryManifestFrom(registry, signal)).version;
+}
+
+/** The newest version's package.json as the registry has it: its version, and the one-sentence notes it carries. */
+async function queryManifestFrom(registry: string, signal: AbortSignal): Promise<{ version: string; summaries: ReleaseSummary[] }> {
   const response = await fetch(`${registry}/papersearch/latest`, { signal, redirect: "error", headers: { Accept: "application/json" } });
   if (!response.ok || !response.body) throw new Error("registry_unavailable");
   const reader = response.body.getReader();
@@ -122,7 +133,7 @@ export async function queryLatestFrom(registry: string, signal: AbortSignal): Pr
       !data.dist.tarball.startsWith(`${registry}/papersearch/-/`)) {
     throw new Error("invalid_registry_metadata");
   }
-  return data.version;
+  return { version: data.version, summaries: summariesOf(data) };
 }
 
 /**
@@ -130,7 +141,8 @@ export async function queryLatestFrom(registry: string, signal: AbortSignal): Pr
  * may be slow or unreachable); official: npm's only; china: npmmirror, then npm's.
  */
 export async function queryLatestAnswer(signal: AbortSignal, mode: MirrorMode = mirrorMode()): Promise<LatestAnswer> {
-  const ask = (registry: string) => queryLatestFrom(registry, signal).then((version) => ({ version, registry }));
+  const ask = (registry: string) => queryManifestFrom(registry, signal)
+    .then(({ version, summaries }): LatestAnswer => ({ version, registry, ...(summaries.length ? { summaries } : {}) }));
   if (mode === "auto") {
     try { return await Promise.any(REGISTRIES.map(ask)); }
     catch (error) { throw (error as AggregateError).errors?.[0] ?? error; }
@@ -147,7 +159,8 @@ export async function queryLatestStable(signal: AbortSignal): Promise<string> {
   return (await queryLatestAnswer(signal)).version;
 }
 
-function resultFor(options: UpdateOptions, latest: string, checkedAt: number, registry = NPM_OFFICIAL): UpdateResult {
+function resultFor(options: UpdateOptions, latest: string, checkedAt: number, registry = NPM_OFFICIAL,
+  summaries: ReleaseSummary[] = []): UpdateResult {
   const compared = compareStableRelease(options.current, latest);
   if (compared === undefined) return unavailable(options);
   // npmmirror only when it gave the version and the user's npm has no registry of its own (which npm then uses).
@@ -155,7 +168,8 @@ function resultFor(options: UpdateOptions, latest: string, checkedAt: number, re
   return { ok: true, currentVersion: options.current, latestVersion: latest,
     updateAvailable: compared > 0, status: compared > 0 ? "update_available" : compared < 0 ? "newer_than_registry" : "up_to_date",
     source: "npm", checkedAt: new Date(checkedAt).toISOString(),
-    ...(compared > 0 ? { upgradeCommand: upgradeCommand(latest, options.packageRoot, flag) } : {}), releaseNotesUrl: RELEASE_NOTES };
+    ...(compared > 0 ? { upgradeCommand: upgradeCommand(latest, options.packageRoot, flag) } : {}), releaseNotesUrl: RELEASE_NOTES,
+    changes: changesFor(mergeSummaries(summaries, options.summaries ?? []), options.current, latest) };
 }
 function unavailable(options: UpdateOptions): UpdateResult {
   return { ok: false, currentVersion: options.current, latestVersion: null, updateAvailable: null,
@@ -171,10 +185,11 @@ function startCheck(options: UpdateOptions, timeoutMs: number) {
   const done = (async (): Promise<UpdateResult> => {
     try {
       const answer = await (options.queryLatest ?? queryLatestAnswer)(controller.signal);
-      const { version: latest, registry } = typeof answer === "string" ? { version: answer, registry: NPM_OFFICIAL } : answer;
+      const { version: latest, registry, summaries } = typeof answer === "string"
+        ? { version: answer, registry: NPM_OFFICIAL, summaries: undefined } : answer;
       if (stopped) return unavailable(options);
       const checkedAt = now();
-      const result = resultFor(options, latest, checkedAt, registry);
+      const result = resultFor(options, latest, checkedAt, registry, summaries);
       const found: Cache = { ...old, schemaVersion: 1, checkedAt, latest, latestCheckedAt: checkedAt, registry };
       if (registry === NPM_OFFICIAL) delete found.registry; // npm's own, as caches before npmmirror have it
       saveCache(options, result.ok ? found : { ...old, schemaVersion: 1, checkedAt });

@@ -75,7 +75,13 @@ AI 问的那一次就包括[桌面扩展](#1-桌面扩展)：学校订阅下载�
 
 装好后分两种情况：
 
-- **装了桌面扩展**：在弹出的设置窗口里填 API key 和下载文件夹（AI 建议先填 EasyScholar、Semantic Scholar 和两个联系邮箱），每个 key 都能点“测试”，等待时间和提醒也在这里改。之后想改，让 AI 打开设置，或点胶囊上的齿轮。
+- **装了桌面扩展**：弹出的设置窗口首页有四页，除了 API key，其他几页不改也能用：
+  - **API key**：AI 建议把“推荐配置”里的 5 项都填上：YesCaptcha（自动识别验证码，不填的话有的网站会卡在验证码上）、EasyScholar（查影响因子和分区）、Semantic Scholar（搜正文片段）、Unpaywall 邮箱（找免费全文）、Crossref 邮箱（核对 DOI）。每个 key 都能点“测试”。
+  - **下载**：下载文件夹（默认是“下载”里的 PaperSearch）、并行还是串行下载。
+  - **等待和提醒**：等你登录学校的时间、系统通知。
+  - **Zotero**：要存进 Zotero 时在这里打开。
+
+  之后想改，让 AI 打开设置，或点胶囊上的齿轮。
 - **没装**（没有图形界面的电脑，或你不要这个扩展）：AI 建议填 EasyScholar、Semantic Scholar 和两个联系邮箱（也见 [API key](#2-api-key)），你在终端运行 `paper-search setup` 填入，输入时不显示；填完 AI 逐个测试能不能用，再问默认下载文件夹。
 
 ### 4. 开始使用
@@ -211,11 +217,11 @@ paper-search school status --format text   # 查看是否装好
 
 | 功能                             | 要填的 key                       | 去哪里申请                                                                                                                          |
 | -------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 学校订阅下载时自动识别图片验证码 | `YESCAPTCHA_KEY`               | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)（[申请教程](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)）                               |
 | 查影响因子和分区                 | `EASYSCHOLAR_KEY`              | [EasyScholar](https://www.easyscholar.cc/)（[申请教程](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN)）                                   |
 | 搜正文片段                       | `SEMANTIC_SCHOLAR_API_KEY`     | [Semantic Scholar](https://www.semanticscholar.org/product/api)（[申请教程](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)）              |
 | 下载时找免费全文                 | `PAPER_SEARCH_UNPAYWALL_EMAIL` | 不用申请（[Unpaywall 说明](https://unpaywall.org/products/api)）                                                                     |
 | 检索论文、核对 DOI 是否真实      | `CROSSREF_MAILTO`              | 不用申请（[Crossref 说明](https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/)） |
-| 学校订阅下载时自动识别图片验证码 | `YESCAPTCHA_KEY`               | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)（[申请教程](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)）                               |
 
 
 #### 下载订阅全文（非必须）

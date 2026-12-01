@@ -24,7 +24,17 @@ Choose npm's registry first, as "npm registry" below says. Leave out the npm par
 A. With the desktop extension
 
 1. Ask: "你在哪所学校？以后下载订阅论文时用它登录。" and set it with `paper-search-school setup --institution "<school>"`, calling the backend by the full path `paper-search school status --format text` shows (see "School" in `school-setup.md`). When the user names none, leave it: they choose on the school-selection page at the first download.
-2. Say: "设置窗口已打开，请填 API key 和下载文件夹，填完关掉告诉我。建议先填 EasyScholar、Semantic Scholar 和两个联系邮箱。" When the window did not open, or the extension was installed long ago, run `paper-search settings` first. Do not ask for keys or the folder in the chat.
+2. Say, each page on its own line:
+
+   > 设置窗口已打开，首页有四页设置：
+   > - API key：建议把“推荐配置”里的 5 项都填上：YesCaptcha（自动识别验证码，不填的话有的网站会卡在验证码上）、EasyScholar（查影响因子和分区）、Semantic Scholar（搜正文片段）、Unpaywall 邮箱（找免费全文）、Crossref 邮箱（核对 DOI）。
+   > - 下载：下载文件夹（默认是“下载”里的 PaperSearch）、并行还是串行下载。
+   > - 等待和提醒：等你登录学校的时间、系统通知。
+   > - Zotero：要存进 Zotero 时在这里打开。
+   >
+   > 除了 API key，其他几页不改也能用。填完关掉窗口告诉我。
+
+   In another language, name the pages and the group as the settings window shows them in it (in English: API key, Recommended, Downloads, Waits & alerts, Zotero). When the window did not open, or the extension was installed long ago, run `paper-search settings` first. Do not ask for keys or the folder in the chat.
 3. When the user says they are done, run `paper-search doctor --format text` and say "配置好了，可以开始找文献、下载论文了。", adding only what is still missing, if anything.
 
 B. Without the desktop extension

@@ -148,6 +148,7 @@ paper-search skills update
 | `paper-search failures` | 다운로드 실패 원인 요약 |
 | `paper-search update check` | 새 버전이 있는지 확인 |
 | `paper-search update install` | 새 버전으로 업데이트(설정 창의 ‘PaperSearch 정보’ 페이지에서 업데이트 버튼을 눌러 모든 구성 요소를 한 번에 업데이트할 수도 있음) |
+| `paper-search update notes` | 버전마다 바뀐 점을 한 문장씩 표시(`--since 0.8.2`는 그 버전 이후, `0.8.3 --full`은 그 버전의 전체 설명). 설정 창 ‘PaperSearch 정보’ 페이지에서 업데이트를 확인한 뒤 보이는 ‘업데이트 내용’과 같음 |
 | `paper-search school` | 데스크톱 확장(학교 구독 다운로드, 보충 자료, 진행 캡슐, 설정 창) 설치, 상태, 업데이트, 제거 |
 | `paper-search zotero` | 내 컴퓨터의 Zotero를 읽고 쓸 수 있는지 확인. `open`은 Zotero 실행, `allow`는 쓰기 권한 요청. 라이브러리 읽기·쓰기는 `paper-search run`으로 `zotero_items`, `zotero_item`, `zotero_duplicates`, `zotero_export`, `zotero_save`, `zotero_edit` 호출 |
 | `paper-search setup` / `config` | 키, Skill, 확장 설정 |

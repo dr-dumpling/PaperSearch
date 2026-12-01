@@ -942,7 +942,9 @@
   "未开启 · 需在 Zotero 里设置": "Off · set it up in Zotero",
   "未开启 · 还需允许写入": "Off · writing not allowed yet",
   "未开启 · 需把 Zotero 升级到 10": "Off · update Zotero to 10 or later",
-  "把 Zotero 升级到 10 或更高版本": "Update Zotero to version 10 or later"
+  "把 Zotero 升级到 10 或更高版本": "Update Zotero to version 10 or later",
+  "更新内容": "What's new",
+  "完整说明": "Full notes"
  },
  "patterns": [
   [

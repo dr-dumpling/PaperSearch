@@ -1,4 +1,5 @@
 import { type MirrorMode } from "../mirrors.js";
+import { type ReleaseSummary } from "./releaseNotes.js";
 export declare const RELEASE_NOTES = "https://github.com/dr-dumpling/PaperSearch/releases";
 /** Only recommend stable releases. A newer local prerelease is never downgraded. */
 export declare function compareStableRelease(current: string, latest: string): number | undefined;
@@ -7,10 +8,11 @@ export declare function compareStableRelease(current: string, latest: string): n
  * version came from it (npm's own registry slower or not answering) and the user set no registry of their own.
  */
 export declare function upgradeCommand(latest: string, packageRoot?: string, registry?: string): string;
-/** A version and the registry that gave it. */
+/** A version and the registry that gave it, with the versions' one-sentence notes its package.json has (releaseNotes.ts). */
 export interface LatestAnswer {
     version: string;
     registry: string;
+    summaries?: ReleaseSummary[];
 }
 export interface UpdateOptions {
     current: string;
@@ -20,6 +22,8 @@ export interface UpdateOptions {
     queryLatest?: (signal: AbortSignal) => Promise<string | LatestAnswer>;
     /** The registry the user set for npm ("" for none); read from npm's settings when not given. */
     userRegistry?: string;
+    /** The installed package's own one-sentence notes, for the versions the registry's answer does not have. */
+    summaries?: ReleaseSummary[];
 }
 export interface UpdateResult {
     ok: boolean;
@@ -31,6 +35,8 @@ export interface UpdateResult {
     checkedAt: string | null;
     upgradeCommand?: string;
     releaseNotesUrl: string;
+    /** What changed: each version after the installed one up to the newest (at most five), or the installed one. */
+    changes?: ReleaseSummary[];
 }
 /** A fixed public endpoint (npm's registry or npmmirror), no credentials, bounded response and no redirects. */
 export declare function queryLatestFrom(registry: string, signal: AbortSignal): Promise<string>;

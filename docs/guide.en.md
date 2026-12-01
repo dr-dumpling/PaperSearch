@@ -148,6 +148,7 @@ Without `--targets`, these check and update only the places where the Skill is a
 | `paper-search failures` | Why downloads failed, summarized |
 | `paper-search update check` | Check for a new version |
 | `paper-search update install` | Update to the new version (or press "Update to" on the settings window's About page, which updates every part at once) |
+| `paper-search update notes` | What each version changed, one sentence each (`--since 0.8.2` for those after a version; `0.8.3 --full` for that version's full notes); the same as "What's new" on the settings window's About page after a check |
 | `paper-search school` | Install, check, update or remove the desktop extension (school subscription downloads, supplementary files, the progress capsule and the settings window) |
 | `paper-search zotero` | Whether the Zotero on this computer can be read and written; `open` starts Zotero, `allow` asks for permission to write. The library itself is read and written with `paper-search run` and `zotero_items`, `zotero_item`, `zotero_duplicates`, `zotero_export`, `zotero_save`, `zotero_edit` |
 | `paper-search setup` / `config` | Configure keys, the Skill and the extension |

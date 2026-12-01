@@ -68,7 +68,7 @@ describe("PaperSearch's own update", () => {
     }) as never;
     const result = await checkSelf({ current: "0.7.2-preview.4", source, env: { GH_TOKEN: "t0ken" }, get });
     expect(result).toMatchObject({ ok: true, source: "github", latest: "0.7.2-preview.5", update: true,
-      releaseNotesUrl: "https://github.com/o/r/blob/main/CHANGELOG.md" });
+      releaseNotesUrl: "https://github.com/dr-dumpling/PaperSearch/releases" });
     expect(asked).toEqual([{ url: "https://api.github.com/repos/o/r/contents/package.json?ref=main", auth: "Bearer t0ken" }]);
     // No login: gh is looked for too; with none found (an empty PATH, no gh in its usual places) the answer says so.
     const none = await checkSelf({ current: "0.7.2-preview.4", source, env: { PATH: "" }, get });

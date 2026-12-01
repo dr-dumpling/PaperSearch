@@ -28,6 +28,22 @@ def _version(value: Any) -> str:
     return text if _VERSION.fullmatch(text) else ""
 
 
+def _changes(given: Any) -> list[dict[str, str]]:
+    """What the check says changed (``changes``): each version's one sentence in Chinese, Traditional Chinese and
+    English (src/management/updates/releaseNotes.ts), newest first; what is malformed is left out."""
+    if not isinstance(given, list):
+        return []
+    found = []
+    for item in given[:10]:
+        if not isinstance(item, dict) or not _version(item.get("version")):
+            continue
+        said = {key: str(item.get(key) or "").strip()[:600] for key in ("zh", "zh-Hant", "en")}
+        if said["zh"] and said["en"]:
+            found.append({"version": _version(item.get("version")), "zh": said["zh"], "zh-Hant": said["zh-Hant"] or said["zh"],
+                          "en": said["en"]})
+    return found
+
+
 def installed_version() -> str:
     """The PaperSearch version installed now: the extension's install record, rewritten by each update."""
     try:
@@ -73,7 +89,8 @@ def _run(argv: list[str], timeout: int) -> tuple[int, str]:
 
 class VersionCheck:
     """PaperSearch's newest version and, with Pro installed, Pro's: {state: idle, running, done (current, latest,
-    update, notes, pro_update, pro_latest), failed (message)}; checked again once its answer is an hour old."""
+    update, notes, changes, pro_update, pro_latest), failed (message)}; checked again once its answer is an hour old.
+    ``changes``: what each version after this one changed, one sentence each, shown under 更新内容 (user, 2026-12-01)."""
 
     def __init__(self, command_of: Callable[[], list[str] | None] | None = None,
                  run: Callable[[list[str], int], tuple[int, str]] | None = None,
@@ -116,7 +133,7 @@ class VersionCheck:
                     update = answer.get("update") if "update" in answer else answer.get("updateAvailable")
                     state = {"state": "done", "current": _version(answer.get("current") or answer.get("currentVersion")) or RUNNING,
                              "latest": latest, "update": update is True, "notes": str(answer.get("releaseNotesUrl") or ""),
-                             "pro_update": False, "pro_latest": ""}
+                             "changes": _changes(answer.get("changes")), "pro_update": False, "pro_latest": ""}
                     if self._pro_installed():
                         pro = _last_json(self._run([*command, "pro", "check"], 60)[1])
                         if pro.get("ok") is True:

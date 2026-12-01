@@ -942,7 +942,9 @@
   "未开启 · 需在 Zotero 里设置": "Inactif · à régler dans Zotero",
   "未开启 · 还需允许写入": "Inactif · écriture à autoriser",
   "未开启 · 需把 Zotero 升级到 10": "Inactif · passez à Zotero 10 ou plus",
-  "把 Zotero 升级到 10 或更高版本": "Mettez Zotero à jour (version 10 ou plus)"
+  "把 Zotero 升级到 10 或更高版本": "Mettez Zotero à jour (version 10 ou plus)",
+  "更新内容": "Nouveautés",
+  "完整说明": "Notes complètes"
  },
  "patterns": [
   [

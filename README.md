@@ -85,7 +85,13 @@ That one question includes the [desktop extension](#1-desktop-extension): school
 
 Once installed, there are two cases:
 
-- **With the desktop extension**: enter API keys and the download folder in the settings window that opened (your AI suggests EasyScholar, Semantic Scholar and the two contact emails first); every key has a Test button, and waiting times and notifications are set there too. To change them later, ask your AI to open the settings, or click the gear on the capsule.
+- **With the desktop extension**: the settings window that opens lists four pages; apart from API key, they work as they are:
+  - **API key**: your AI suggests filling in all 5 under "Recommended": YesCaptcha (solves verification codes; without it, some sites get stuck on them), EasyScholar (impact factors and quartiles), Semantic Scholar (full-text snippets), the Unpaywall email (free full texts) and the Crossref email (DOI checks). Every key has a Test button.
+  - **Downloads**: the download folder (PaperSearch in your Downloads folder by default), parallel or serial downloads.
+  - **Waits & alerts**: how long to wait for your school sign-in, system notifications.
+  - **Zotero**: turn on saving into Zotero here.
+
+  To change them later, ask your AI to open the settings, or click the gear on the capsule.
 - **Without** (a computer with no graphical interface, or you did not want the extension): your AI suggests EasyScholar, Semantic Scholar and the two contact emails (see also [API keys](#2-api-keys)); you enter them by running `paper-search setup` in a terminal, where the input is hidden; your AI then tests each one and asks for the default download folder.
 
 ### 4. Start using it
@@ -221,11 +227,11 @@ Keys fall into four groups by what they are for. Get the key you need (an email 
 
 | Feature | Key | Where to get it |
 |---|---|---|
+| Solve picture verifications during school subscription downloads | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/) ([guide](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)) |
 | Look up impact factors and quartiles | `EASYSCHOLAR_KEY` | [EasyScholar](https://www.easyscholar.cc/) ([guide](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN)) |
 | Search full-text snippets | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api) ([guide](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)) |
 | Find free full texts when downloading | `PAPER_SEARCH_UNPAYWALL_EMAIL` | No sign-up ([Unpaywall: about](https://unpaywall.org/products/api)) |
 | Search papers, check that DOIs are real | `CROSSREF_MAILTO` | No sign-up ([Crossref: about](https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/)) |
-| Solve picture verifications during school subscription downloads | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/) ([guide](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)) |
 
 
 #### Subscribed full texts (optional)

@@ -80,7 +80,13 @@ AI 問的那一次就包括[桌面擴展](#1-桌面擴展)：學校訂閱下載�
 
 裝好後分兩種情況：
 
-- **裝了桌面擴展**：在彈出的設定視窗裡填 API key 和下載資料夾（AI 建議先填 EasyScholar、Semantic Scholar 和兩個聯絡信箱），每個 key 都能點「測試」，等待時間和提醒也在這裡改。之後想改，讓 AI 打開設定，或點膠囊上的齒輪。
+- **裝了桌面擴展**：彈出的設定視窗首頁有四頁，除了 API key，其他幾頁不改也能用：
+  - **API key**：AI 建議把「推薦配置」裡的 5 項都填上：YesCaptcha（自動辨識驗證碼，不填的話有的網站會卡在驗證碼上）、EasyScholar（查影響因子和分區）、Semantic Scholar（搜正文片段）、Unpaywall 信箱（找免費全文）、Crossref 信箱（核對 DOI）。每個 key 都能點「測試」。
+  - **下載**：下載資料夾（預設是「下載」裡的 PaperSearch）、平行還是依序下載。
+  - **等待和提醒**：等你登入學校的時間、系統通知。
+  - **Zotero**：要存進 Zotero 時在這裡打開。
+
+  之後想改，讓 AI 打開設定，或點膠囊上的齒輪。
 - **沒裝**（沒有圖形介面的電腦，或你不要這個擴展）：AI 建議填 EasyScholar、Semantic Scholar 和兩個聯絡信箱（也見 [API key](#2-api-key)），你在終端執行 `paper-search setup` 填入，輸入時不顯示；填完 AI 逐個測試能不能用，再問預設下載資料夾。
 
 ### 4. 開始使用
@@ -216,11 +222,11 @@ paper-search school status --format text   # 查看是否裝好
 
 | 功能 | 要填的 key | 去哪裡申請 |
 |---|---|---|
+| 學校訂閱下載時自動辨識圖片驗證碼 | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)（[申請教程](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)） |
 | 查影響因子和分區 | `EASYSCHOLAR_KEY` | [EasyScholar](https://www.easyscholar.cc/)（[申請教程](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN)） |
 | 搜正文片段 | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api)（[申請教程](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)） |
 | 下載時找免費全文 | `PAPER_SEARCH_UNPAYWALL_EMAIL` | 不用申請（[Unpaywall 說明](https://unpaywall.org/products/api)） |
 | 檢索論文、核對 DOI 是否真實 | `CROSSREF_MAILTO` | 不用申請（[Crossref 說明](https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/)） |
-| 學校訂閱下載時自動辨識圖片驗證碼 | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)（[申請教程](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)） |
 
 
 #### 下載訂閱全文（非必須）

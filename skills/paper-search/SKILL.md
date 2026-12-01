@@ -4,7 +4,7 @@ description: |
   Literature work with the paper-search command: search papers, verify DOI/PMID, full-text snippets, journal IF and quartiles, citations and references, download full texts and supplements, save to Zotero.
   Also for "start setup" and Chinese requests (找文献、查期刊、下载论文、请开始配置).
 metadata:
-  version: "0.8.3"
+  version: "0.8.4"
 ---
 
 # Literature search and download (paper-search)
@@ -104,6 +104,8 @@ When downloading, do not pass `savePath` / `--save-path`: files go to `DEFAULT_D
 ## Capability map
 
 `paper-search update check --format text` checks for a new stable npm release. Update notices from everyday commands go to stderr and are not a failure of the literature task; you may pass on the suggestion, but do not run the upgrade without the user's permission. `paper-search config set PAPER_SEARCH_UPDATE_NOTIFY false` turns off the automatic check and notices; see `references/management-layer.md`.
+
+When the user asks what changed ("这次更新了什么", "新版本有什么变化", "what's new"), or right after `update install`, run `paper-search update notes` (`--since <version>` when they say which version they came from, or after an update, the one before it). It gives each version's change in one sentence, the first sentence of that version's release notes: the versions after the installed one up to the newest, or the installed one's own when it is the newest. Say each as `<version>：<sentence>`, word for word, adding and leaving out nothing: `zh` for a user writing simplified Chinese, `zh-Hant` for traditional Chinese, `en` for every other language. For one version's details, `paper-search update notes <version> --full` gives its whole release notes; when they cannot be read, give the link in its answer and make nothing up. The settings window's About PaperSearch page lists the same sentences under 更新内容 (What's new).
 
 This Skill has five literature capabilities, and `zotero`, which reads and writes the Zotero library on this computer; `doctor`, `smoke`, `config`, `skills`, `school` and `failures` are management and diagnostic commands.
 

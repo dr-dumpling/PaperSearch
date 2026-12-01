@@ -75,4 +75,30 @@ describe("CLI update notices", () => {
     expect(JSON.parse(failure.stdout)).toEqual(expect.objectContaining({ ok: false, status: "unavailable", latestVersion: null }));
     expect(failure.stdout + failure.stderr).not.toContain("private proxy credentials");
   });
+
+  // paper-search update notes (user, 2026-12-01): each version's one sentence, as npm's answer carries them.
+  (fromNpm ? it : it.skip)("lists what each version changed from npm's answer, and the installed one's without it", () => {
+    const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
+    const said = (v: string) => ({ zh: `本版 ${v} 新增一项。`, "zh-Hant": `本版 ${v} 新增一項。`, en: `This release ${v} adds one thing.` });
+    writeFileSync(guard, `globalThis.fetch = async () => new Response(JSON.stringify({
+      name: "papersearch", version: "99.0.0", dist: {tarball: "https://registry.npmjs.org/papersearch/-/papersearch-99.0.0.tgz"},
+      paperSearch: {releaseSummaries: ${JSON.stringify({ "99.0.0": said("99.0.0"), "98.0.0": said("98.0.0") })}}
+    }));`);
+    const listed = cli(["update", "notes"]);
+    expect(listed.status).toBe(0);
+    expect(JSON.parse(listed.stdout)).toEqual(expect.objectContaining({ ok: true, current: pkg.version, latest: "99.0.0",
+      changes: [{ version: "99.0.0", ...said("99.0.0") }, { version: "98.0.0", ...said("98.0.0") }],
+      releaseNotesUrl: "https://github.com/dr-dumpling/PaperSearch/releases" }));
+    const english = cli(["update", "notes", "--since", "98.0.0", "--lang", "en", "--format", "text"]);
+    expect(english.stdout.trim()).toBe("99.0.0: This release 99.0.0 adds one thing.\nFull notes: https://github.com/dr-dumpling/PaperSearch/releases");
+    const missing = cli(["update", "notes", "1.2.3"]);
+    expect(missing.status).toBe(1);
+    expect(JSON.parse(missing.stdout)).toEqual(expect.objectContaining({ ok: false, code: "release_summary_missing" }));
+    // npm not answering: the installed package's own sentence, said as such.
+    writeFileSync(guard, 'globalThis.fetch = async () => { throw new Error("offline"); };');
+    const offline = cli(["update", "notes", "--format", "text"]);
+    expect(offline.status).toBe(0);
+    expect(offline.stdout.split("\n")[0]).toMatch(new RegExp(`^${pkg.version.replace(/\./g, "\\.")}：本版`));
+    expect(cli(["update", "notes", "--lang", "de"]).status).toBe(1);
+  });
 });

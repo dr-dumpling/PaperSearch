@@ -1,11 +1,63 @@
 {
   "name": "papersearch",
-  "version": "0.8.3",
+  "version": "0.8.4",
   "description": "PaperSearch: an agent-friendly command for searching and downloading academic papers from multiple sources.",
   "main": "dist/cli.js",
   "type": "module",
   "paperSearch": {
-    "proFeatures": false
+    "proFeatures": false,
+    "releaseSummaries": {
+      "0.8.4": {
+        "zh": "本版在设置窗口和命令行列出每个版本的一句话更新说明，进度窗口和设置窗口最高为半个屏幕，并把 YesCaptcha 排到推荐配置的第一位。",
+        "zh-Hant": "本版在設定視窗和命令行列出每個版本的一句話更新說明，進度視窗和設定視窗最高為半個螢幕，並把 YesCaptcha 排到推薦配置的第一位。",
+        "en": "This release lists each version's changes in one sentence in the settings window and on the command line, keeps the progress and settings windows at most half the screen tall, and puts YesCaptcha first among the recommended keys."
+      },
+      "0.8.3": {
+        "zh": "本版调整首次配置和默认下载文件夹。",
+        "zh-Hant": "本版調整首次配置和預設下載資料夾。",
+        "en": "This release adjusts the first setup and the default download folder."
+      },
+      "0.8.2": {
+        "zh": "本版新增对接本机的 Zotero，并把配置简化为只问一次。",
+        "zh-Hant": "本版新增對接本機的 Zotero，並把配置簡化為只問一次。",
+        "en": "This release connects PaperSearch to the Zotero on your computer and reduces setup to a single question."
+      },
+      "0.8.1": {
+        "zh": "本版新增批量并行下载：同一个下载浏览器里多篇同时下载，学校只登录一次。",
+        "zh-Hant": "本版新增批次平行下載：同一個下載瀏覽器裡多篇同時下載，學校只登入一次。",
+        "en": "This release adds parallel batch downloads: several papers download at once in one download browser, with a single school sign-in."
+      },
+      "0.8.0": {
+        "zh": "本版新增 YesCaptcha 图片验证识别和“失败后自动重试”开关，提高学校订阅下载的成功率和失败原因的准确性，并提供六种语言的文档。",
+        "zh-Hant": "本版新增 YesCaptcha 圖片驗證識別和「失敗後自動重試」開關，提高學校訂閱下載的成功率和失敗原因的準確性，並提供六種語言的文檔。",
+        "en": "This release adds YesCaptcha recognition of picture verifications and an Auto-retry failures switch, makes school subscription downloads succeed more often with more accurate failure reasons, and offers the documentation in six languages."
+      },
+      "0.7.3": {
+        "zh": "本版修复学校订阅下载中收购期刊、Oxford Academic 接手的期刊、Sage 旧 DOI、BMJ 和 Taylor & Francis 的问题，出版社转到 OpenAthens 选机构页时直接进入已保存学校的登录，并将下载失败的说明统一为五类。",
+        "zh-Hant": "本版修復學校訂閱下載中收購期刊、Oxford Academic 接手的期刊、Sage 舊 DOI、BMJ 和 Taylor & Francis 的問題，出版社轉到 OpenAthens 選機構頁時直接進入已儲存學校的登入，並將下載失敗的說明統一為五類。",
+        "en": "This release fixes school subscription downloads for journals a publisher took over, journals Oxford Academic took over, Sage's old DOIs, BMJ and Taylor & Francis, goes straight to the saved school's sign-in when a publisher sends it to an OpenAthens institution page, and describes download failures in five classes."
+      },
+      "0.7.2": {
+        "zh": "本版在设置窗口新增“关于 PaperSearch”页和更新功能，进度窗口和设置窗口新增繁體中文、日本語、한국어 和 Français，并修复学校订阅下载中更换学校、出版社个人账号邀请、Cookie 同意框和人机验证后等待 PDF 的问题，以及进度窗口的多处显示问题。",
+        "zh-Hant": "本版在設定視窗新增「關於 PaperSearch」頁和更新功能，進度視窗和設定視窗新增繁體中文、日本語、한국어 和 Français，並修復學校訂閱下載中更換學校、出版社個人帳號邀請、Cookie 同意框和人機驗證後等待 PDF 的問題，以及進度視窗的多處顯示問題。",
+        "en": "This release adds an About PaperSearch page with updates to the settings window, adds Traditional Chinese, Japanese, Korean and French to the progress and settings windows, and fixes problems in school subscription downloads with switching schools, publishers' personal-account invitations, cookie consent banners and waiting for a PDF after a verification page, along with several display problems in the progress window."
+      },
+      "0.7.1": {
+        "zh": "本版修复学校订阅下载的四个问题：下载浏览器的语言设置使部分出版社的访问检查一直不放行，学校要求二次验证时下载提前结束，出版社的机构搜索结果未加载完时误判未收录学校，以及读取部分 PDF 时出现编码错误。",
+        "zh-Hant": "本版修復學校訂閱下載的四個問題：下載瀏覽器的語言設定使部分出版社的訪問檢查一直不放行，學校要求二次驗證時下載提前結束，出版社的機構搜尋結果未載入完時誤判未收錄學校，以及讀取部分 PDF 時出現編碼錯誤。",
+        "en": "This release fixes four problems in school subscription downloads: the download browser's language settings kept some publishers' access checks from letting it through, a school asking for a second factor ended the download early, an institution search still loading was taken for a list without the school, and an encoding error occurred when reading some PDFs."
+      },
+      "0.7.0": {
+        "zh": "本版将下载内容改为 PDF 和补充材料两种、可单独或同时获取，支持保存多所学校并为批量下载指定学校，批量下载可以命名文件夹、生成结果清单且不再限制篇数，学校登录可保存 30 天，许可证改为 AGPL-3.0，并改进学校登录、PDF 身份核对和大文件下载的可靠性。",
+        "zh-Hant": "本版將下載內容改為 PDF 和補充材料兩種、可單獨或同時獲取，支援儲存多所學校並為批次下載指定學校，批次下載可以命名資料夾、生成結果清單且不再限制篇數，學校登入可儲存 30 天，許可證改為 AGPL-3.0，並改進學校登入、PDF 身份核對和大檔案下載的可靠性。",
+        "en": "This release splits download content into PDFs and supplementary materials that can be requested separately or together, saves several schools and lets a batch use a chosen one, lets batch downloads be named, list their results and run without a paper limit, keeps the school login for 30 days, changes the license to AGPL-3.0, and makes school logins, PDF identity checks and large downloads more reliable."
+      },
+      "0.6.11": {
+        "zh": "本版在批量下载中网络中断时暂停等待、网络恢复后重新下载，并修复“接着下”重新核对已确认没有补充材料的论文、在进度窗口终止批量后未处理的论文计为失败、仅下载补充材料时成功列表分类有误，以及结束卡片上的失败原因不能同时展开的问题。",
+        "zh-Hant": "本版在批次下載中網路中斷時暫停等待、網路恢復後重新下載，並修復「接著下」重新核對已確認沒有補充材料的論文、在進度視窗終止批次後未處理的論文計為失敗、僅下載補充材料時成功列表分類有誤，以及結束卡片上的失敗原因不能同時展開的問題。",
+        "en": "This release pauses a batch download while the network is down and downloads the affected paper again once it returns, and fixes resuming a batch checking again papers already found to have no supplementary materials, unprocessed papers being counted as failed after a batch was stopped in the progress window, the success list of supplementary-only batches being grouped incorrectly, and failure reasons on the finished card not staying open together."
+      }
+    }
   },
   "bin": {
     "paper-search": "dist/cli.js"

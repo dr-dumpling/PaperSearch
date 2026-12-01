@@ -365,15 +365,19 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .about-name .pro-pill { margin-left: 6px; vertical-align: 2px; }
 .about-version { font-size: 12px; color: var(--dim); margin-top: 3px; }
 .about-version.new, .about-version.bad { color: var(--bad); }
-/* 有新版本 X, a link to what is new (user, 2026-11-22: 乙, in the line, not under the button). */
-.about-version .ver-notes { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer;
-  text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
-.about-version .ver-notes svg.i { width: 11px; height: 11px; margin-left: 2px; vertical-align: -1px; stroke-width: 2.2; }
 .about-action { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 14px; }
 .about-action .btn.primary { width: 100%; justify-content: center; padding: 6px 10px; font-size: 13px; }
 .about-action .btn.link { padding: 0; font-size: 12px; }
 .about-action .pro-bar { width: 100%; }
 .update-steps { align-self: stretch; }
+/* 更新内容 (user, 2026-12-01): under the update, each version's one sentence; 完整说明 the only way to the Releases. */
+.about-changes { margin-top: 14px; padding: 9px 12px 8px; border: 0.5px solid var(--edge); border-radius: 10px; background: var(--fill); }
+.about-changes-head { font-size: 12px; font-weight: 600; padding-bottom: 6px; }
+.about-change { display: flex; gap: 8px; padding: 5px 0; border-top: 0.5px solid var(--line); font-size: 12px; line-height: 1.45; }
+.about-change b { flex: none; min-width: 34px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.about-change span { color: var(--dim); }
+.about-changes .btn.link { padding: 4px 0 0; font-size: 12px; }
+.about-changes .btn.link svg.i { width: 11px; height: 11px; margin-left: 2px; stroke-width: 2.2; }
 .about-caption { text-align: center; font-size: 11px; color: var(--dim); margin-top: 6px; }
 .about-gap { height: 18px; }
 .about-sec { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; margin-top: 22px; padding-bottom: 8px;
@@ -747,6 +751,8 @@ function localize(node) {
   if (!TABLES[lang]) return;
   const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
   for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    // Said as given (translate="no"): a version's sentence, already in the window's language (aboutChanges).
+    if (text.parentElement && text.parentElement.closest('[translate="no"]')) continue;
     const english = tr(text.nodeValue);
     if (english !== text.nodeValue) text.nodeValue = english;
   }
@@ -1381,6 +1387,18 @@ function listRow(g, i) {
 
 // A long list scrolls within half the screen at most, its title staying in place above it (user, 2026-11-10).
 function listMaxHeight() { return Math.max(240, Math.round((screen.availHeight || 900) / 2) - 64); }
+// The window too, whatever it shows (user, 2026-12-01: "最长都限制为半个屏幕"): a page with a list gives the list less
+// room first, so that the list scrolls and the page does not (fitListToWindow); a page without one scrolls as a whole (fit).
+function windowMaxHeight() { return Math.max(320, Math.round((screen.availHeight || 900) / 2)); }
+function fitListToWindow() {
+  if (!root.classList.contains("card")) return;
+  const list = root.querySelector(".papers-scroll, .keys-scroll");
+  const over = root.getBoundingClientRect().height - windowMaxHeight();
+  if (!list || over <= 0) return;
+  const top = list.scrollTop;
+  list.style.maxHeight = Math.max(120, Math.floor(list.getBoundingClientRect().height - over)) + "px";
+  list.scrollTop = top;
+}
 
 function papersCard() {
   const list = shownList();
@@ -1858,20 +1876,31 @@ function aboutAction() {
   return versionCheck.state === "running" ? "" : '<div class="about-action"><button type="button" class="btn link" data-act="check_versions">'
     + esc("检查更新") + "</button></div>";
 }
+// 更新内容 (user, 2026-12-01): what each version changed, one sentence each, the first of its release notes, as the check
+// gives them (releaseNotes.ts): the versions after this one up to the newest, five at most, or this one's when it is the
+// newest. Chinese and Traditional Chinese each their own sentence, every other language the English one; 完整说明 opens
+// the Releases on GitHub.
+function aboutChanges() {
+  const changes = versionCheck.state === "done" && Array.isArray(versionCheck.changes) ? versionCheck.changes : [];
+  if (!changes.length || updateRun.state === "running" || (updateRun.state === "done" && updateRun.reopen)) return "";
+  const said = (change) => (lang === "zh" ? change.zh : lang === "zh-Hant" ? change["zh-Hant"] || change.zh : change.en);
+  return '<div class="about-changes"><div class="about-changes-head">' + esc("更新内容") + "</div>"
+    + changes.map((change) => '<div class="about-change"><b>' + esc(change.version) + '</b><span translate="no">' + esc(said(change))
+      + "</span></div>").join("")
+    + '<button type="button" class="btn link" data-act="release_notes">' + esc("完整说明") + icon("external") + "</button></div>";
+}
 const aboutFeature = ([title, said], planned) => '<div class="about-feat"><b>' + esc(title) + "</b>"
   + (planned ? '<span class="pro-tag">' + esc("计划中") + "</span>" : "") + '<span class="pl-sub">' + esc(said) + "</span></div>";
 const aboutComing = () => '<div class="about-sub">' + esc("即将推出") + "</div>" + PRO_COMING.map((f) => aboutFeature(f, true)).join("");
 function settingsAbout() {
   const installed = proOn() && !!(proStatus && proStatus.ok && proStatus.installed);
   const [tone, line] = versionLine();
-  // A newer PaperSearch with its notes: 有新版本 X is the link to them, ↗ after it (user, 2026-11-22: 乙).
-  const said = "有新版本 " + versionCheck.latest;
-  const notes = tone === "new" && versionCheck.update && versionCheck.notes && line.endsWith(said);
-  const version = notes ? esc(line.slice(0, -said.length)) + '<button type="button" class="ver-notes" data-act="release_notes">'
-    + esc(said) + icon("external") + "</button>" : esc(line);
+  // The line says the version alone: what changed is under the update, its 完整说明 the one link to the Releases
+  // (user, 2026-12-01: not two links to the same page).
+  const version = esc(line);
   const hero = '<div class="about-hero">' + appIcon(56, installed) + '<div class="about-name' + (installed ? " with-pill" : "") + '">PaperSearch'
     + (installed ? '<span class="pro-pill">Pro</span>' : "") + '</div><div class="about-version' + (tone ? " " + tone : "") + '" role="status">'
-    + version + "</div></div>" + aboutAction();
+    + version + "</div></div>" + aboutAction() + aboutChanges();
   let pro = "";
   if (proOn() && installed) {
     pro = '<div class="about-gap"></div>' + (proAction() ? '<div class="pro-action">' + proAction() + "</div>" : "") + proUsage(false) + aboutComing()
@@ -2618,6 +2647,7 @@ function render(force) {
     localize(root);
     fitPaths(root);
     if (panel === "settings") holdSettingsHeight();
+    fitListToWindow();
     if (attention) updateAttentionCountdown();
     renderedAttention = attention ? V : null;
   }
@@ -2652,9 +2682,10 @@ function fit(previous) {
   const generation = ++fitGeneration;
   const pad = document.body.classList.contains("mac") ? 20 : 0;
   const target = root.getBoundingClientRect();
-  const to = [Math.ceil(target.width), Math.ceil(target.height)];
-  const from = previous.width && previous.height ? [previous.width, previous.height] : to;
   const expanded = root.classList.contains("card");
+  // Half the screen at most (windowMaxHeight); what does not fit scrolls in it.
+  const to = [Math.ceil(target.width), Math.ceil(expanded ? Math.min(target.height, windowMaxHeight()) : target.height)];
+  const from = previous.width && previous.height ? [previous.width, previous.height] : to;
   const border = rootBorder();
   // Fix the content width before awaiting the native bridge. Otherwise an
   // absolutely positioned surface shrink-wraps for a frame on every tick.

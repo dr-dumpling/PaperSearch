@@ -23,6 +23,7 @@ This file records the stable commands this Skill can rely on. Do not write comma
 - `paper-search failures [--run ID|--since YYYY-MM-DD|--runs N] [--doi DOI] [--export file.zip] [--all] [--format text] [--pretty]`
 - `paper-search update check [--format text] [--pretty]` (checks only, does not install)
 - `paper-search update install [--pretty]`: updates the copy in use to the latest version (npm's registry or npmmirror, whichever is faster); only after the user agrees
+- `paper-search update notes [<version> [--full]] [--since <version>] [--lang zh|zh-Hant|en] [--format text] [--pretty]`: what each version changed, one sentence each (`changes`: `version`, `zh`, `zh-Hant`, `en`): the versions after the installed one up to the newest, or the installed one's when it is the newest; `--since`, those after a version; a version, its own; with `--full`, its whole release notes (`zh`, `en`) from its GitHub Release. The sentences come with npm's answer (npmmirror's too), so they need no GitHub; without an answer, the installed version's own (`checked: false`). A version it has no sentence for (only the last ten are kept): `ok: false`, `release_summary_missing`, with the Release link
 - `paper-search zotero [open|allow] [--format text]`: whether the Zotero on this computer is open and can be read and written; `open` opens Zotero, `allow` asks Zotero for write permission (its own dialog); see `zotero.md`
 - `paper-search school install [--browser chrome|ego] [--yes] [--force] [--skip-school] [--format text]`
 - `paper-search school status [--format text] [--pretty]`
@@ -105,7 +106,7 @@ The names below can be used with `paper-search run <tool-name>`:
 
 - JSON by default, for agents and scripts.
 - `--pretty` prints the JSON formatted.
-- `--format text` is for the top-level `doctor`, `failures`, `school`, `zotero`, `update check`, `config test`, `uninstall`, `settings` and `skills diff`, used when the user clearly needs a readable report.
+- `--format text` is for the top-level `doctor`, `failures`, `school`, `zotero`, `update check`, `update notes`, `config test`, `uninstall`, `settings` and `skills diff`, used when the user clearly needs a readable report.
 - `--include-text` keeps the tool's raw text in the JSON, in the commands that support it.
 - Parse the JSON for decisions; use the text format only when the user needs a readable report.
 
