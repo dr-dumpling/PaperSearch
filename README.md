@@ -108,6 +108,8 @@ Once set up, mention the PaperSearch Skill and say what you want to search for, 
 
 <p align="center"><img src="assets/images/03-results.en.webp" width="840" alt="Results: the chat lists the 6 papers saved and how many supplementary files each has; the download folder holds one folder per paper, supplementary files in supplements/"></p>
 
+<p align="center"><img src="assets/images/04-results-zotero.en.webp" width="840" alt="Saved to Zotero: your AI saves 3 papers into the "SGLT2 heart failure" collection; in Zotero each item has its PDF and supplementary files, with the impact factor, quartile and citations in Library Catalog, Call Number and Loc. in Archive"></p>
+
 - Search results, snippets, journal metrics and citations come back in the conversation.
 - Each download gets its own `YYYYMMDD-HHmmss_PaperSearchDownload` folder inside your download folder: PDFs lie directly in it; a paper whose supplementary files were saved gets a folder of its own, holding its PDF and its supplementary files (supplements/); a paper's PDF and supplementary files are done together when it is downloaded. You are told why any paper was not obtained.
 
@@ -141,7 +143,7 @@ The desktop extension gives PaperSearch a browser and windows: school subscripti
 
 **Supported academic identity federations**
 
-<p align="center"><img src="assets/images/04-federation-map.en.png" width="840" alt="Where school subscription downloads work: 76 countries and regions through their national academic identity federation (eduGAIN), across Asia, Europe, the Americas, Oceania and Africa; Taiwan, Thailand, the Philippines and more through OpenAthens"></p>
+<p align="center"><img src="assets/images/05-federation-map.en.png" width="840" alt="Where school subscription downloads work: 76 countries and regions through their national academic identity federation (eduGAIN), across Asia, Europe, the Americas, Oceania and Africa; Taiwan, Thailand, the Philippines and more through OpenAthens"></p>
 
 <details>
 <summary>Show the federations by country (by continent and region)</summary>
@@ -219,11 +221,11 @@ Keys fall into four groups by what they are for. Get the key you need (an email 
 
 | Feature | Key | Where to get it |
 |---|---|---|
-| Look up impact factors and quartiles | `EASYSCHOLAR_KEY` | [EasyScholar](https://www.easyscholar.cc/) ([guide](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN), in Chinese) |
-| Search full-text snippets | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api) ([guide](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx), in Chinese) |
+| Look up impact factors and quartiles | `EASYSCHOLAR_KEY` | [EasyScholar](https://www.easyscholar.cc/) ([guide](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN)) |
+| Search full-text snippets | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api) ([guide](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)) |
 | Find free full texts when downloading | `PAPER_SEARCH_UNPAYWALL_EMAIL` | No sign-up ([Unpaywall: about](https://unpaywall.org/products/api)) |
 | Search papers, check that DOIs are real | `CROSSREF_MAILTO` | No sign-up ([Crossref: about](https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/)) |
-| Solve picture verifications during school subscription downloads | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/) ([guide](https://docs.qq.com/aio/DTUhYbkVjektKeHdV), in Chinese) |
+| Solve picture verifications during school subscription downloads | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/) ([guide](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)) |
 
 
 #### Subscribed full texts (optional)

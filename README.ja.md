@@ -103,6 +103,8 @@ AI はインストールするかを一度だけ尋ね、同意するとコマ�
 
 <p align="center"><img src="assets/images/03-results.en.webp" width="840" alt="結果：会話にダウンロードした 6 件と、それぞれの補足資料の数が表示される。補足資料があるとダウンロード先に論文ごとのフォルダができ、補足資料は supplements/ に入る"></p>
 
+<p align="center"><img src="assets/images/04-results-zotero.en.webp" width="840" alt="Zotero に保存：AI が 3 件の論文を Zotero のコレクション「SGLT2 heart failure」に保存。Zotero では各論文に PDF と補足資料が付き、インパクトファクター、四分位、被引用数が Library Catalog、Call Number、Loc. in Archive に入る"></p>
+
 - 検索結果、本文スニペット、雑誌の指標、被引用は、会話の中にそのまま表示します。
 - ダウンロードのたびに、ダウンロード先に `年月日-時分秒_PaperSearchDownload` フォルダを作ります。PDF はその中に直接置き、補足資料を取得できた論文は個別のフォルダに分けて、PDF、補足資料（supplements/）をまとめて入れます。各論文の PDF と補足資料は、その論文のダウンロード時にまとめて完了します。取得できなかった論文は理由をお知らせします。
 
@@ -136,7 +138,7 @@ AI はインストールするかを一度だけ尋ね、同意するとコマ�
 
 **対応している学術認証フェデレーション**
 
-<p align="center"><img src="assets/images/04-federation-map.en.png" width="840" alt="学校購読ダウンロードを使える国と地域：自国の学術認証フェデレーション（eduGAIN）経由で、アジア、ヨーロッパ、アメリカ大陸、オセアニア、アフリカの 76 の国と地域。台湾、タイ、フィリピンなどは OpenAthens 経由"></p>
+<p align="center"><img src="assets/images/05-federation-map.en.png" width="840" alt="学校購読ダウンロードを使える国と地域：自国の学術認証フェデレーション（eduGAIN）経由で、アジア、ヨーロッパ、アメリカ大陸、オセアニア、アフリカの 76 の国と地域。台湾、タイ、フィリピンなどは OpenAthens 経由"></p>
 
 <details>
 <summary>国ごとのフェデレーションを表示（大陸・地域別）</summary>
@@ -214,11 +216,11 @@ paper-search school status --format text   # インストールできたか確�
 
 | 機能 | 入力するキー | 取得先 |
 |---|---|---|
-| インパクトファクターと四分位 | `EASYSCHOLAR_KEY` | [EasyScholar](https://www.easyscholar.cc/)（[取得ガイド](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN)、中国語） |
-| 本文スニペット検索 | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api)（[取得ガイド](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)、中国語） |
+| インパクトファクターと四分位 | `EASYSCHOLAR_KEY` | [EasyScholar](https://www.easyscholar.cc/)（[取得ガイド](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN)） |
+| 本文スニペット検索 | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api)（[取得ガイド](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)） |
 | ダウンロード時に無料の全文を探す | `PAPER_SEARCH_UNPAYWALL_EMAIL` | 取得不要（[Unpaywall の説明](https://unpaywall.org/products/api)） |
 | 論文検索と DOI の実在確認 | `CROSSREF_MAILTO` | 取得不要（[Crossref の説明](https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/)） |
-| 学校購読ダウンロード中の画像認証を自動で解く | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)（[取得ガイド](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)、中国語） |
+| 学校購読ダウンロード中の画像認証を自動で解く | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)（[取得ガイド](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)） |
 
 
 #### 購読全文のダウンロード（任意）

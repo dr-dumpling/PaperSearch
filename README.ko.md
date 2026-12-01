@@ -103,6 +103,8 @@ AI는 설치할지 한 번만 묻고, 동의하면 명령줄 프로그램과 데
 
 <p align="center"><img src="assets/images/03-results.en.webp" width="840" alt="결과 확인: 대화에 받은 논문 6편과 각각의 보충 자료 개수가 나옵니다. 보충 자료가 있으면 다운로드 폴더에 논문마다 폴더가 하나씩 생기고, 보충 자료는 supplements/에 있습니다"></p>
 
+<p align="center"><img src="assets/images/04-results-zotero.en.webp" width="840" alt="Zotero에 저장: AI가 논문 3편을 Zotero의 "SGLT2 heart failure" 컬렉션에 저장합니다. Zotero에서 각 논문에 PDF와 보충 자료가 붙고, 임팩트 팩터·사분위·피인용 수가 Library Catalog, Call Number, Loc. in Archive에 들어갑니다"></p>
+
 - 검색 결과, 본문 구절, 저널 지표, 인용 정보는 대화에 바로 보여 줍니다.
 - 다운로드할 때마다 다운로드 폴더에 `연월일-시분초_PaperSearchDownload` 폴더가 새로 생깁니다. PDF는 이 폴더에 바로 들어갑니다. 보충 자료도 받은 논문은 따로 폴더가 생기고, PDF, 보충 자료(supplements/) 모두 그 안에 들어 있습니다. 논문마다 PDF와 보충 자료는 그 논문을 다운로드할 때 한꺼번에 처리됩니다. 받지 못한 논문은 이유를 알려 줍니다.
 
@@ -136,7 +138,7 @@ AI는 설치할지 한 번만 묻고, 동의하면 명령줄 프로그램과 데
 
 **지원하는 학술 인증 연합**
 
-<p align="center"><img src="assets/images/04-federation-map.en.png" width="840" alt="학교 구독 다운로드를 쓸 수 있는 국가와 지역: 자국 학술 인증 연합(eduGAIN)을 통한 76개 국가와 지역(아시아, 유럽, 아메리카, 오세아니아, 아프리카), 대만, 태국, 필리핀 등은 OpenAthens 경유"></p>
+<p align="center"><img src="assets/images/05-federation-map.en.png" width="840" alt="학교 구독 다운로드를 쓸 수 있는 국가와 지역: 자국 학술 인증 연합(eduGAIN)을 통한 76개 국가와 지역(아시아, 유럽, 아메리카, 오세아니아, 아프리카), 대만, 태국, 필리핀 등은 OpenAthens 경유"></p>
 
 <details>
 <summary>국가별 연합 펼쳐 보기(대륙·지역별)</summary>
@@ -214,11 +216,11 @@ paper-search school status --format text   # 설치됐는지 확인
 
 | 기능 | 입력할 키 | 발급처 |
 |---|---|---|
-| 임팩트 팩터·분위 조회 | `EASYSCHOLAR_KEY` | [EasyScholar](https://www.easyscholar.cc/)([안내](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN), 중국어) |
-| 본문 구절 검색 | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api)([안내](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx), 중국어) |
+| 임팩트 팩터·분위 조회 | `EASYSCHOLAR_KEY` | [EasyScholar](https://www.easyscholar.cc/)([안내](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN)) |
+| 본문 구절 검색 | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api)([안내](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)) |
 | 무료 전문 찾기 | `PAPER_SEARCH_UNPAYWALL_EMAIL` | 발급 불필요([Unpaywall 설명](https://unpaywall.org/products/api)) |
 | 논문 검색, DOI 실재 확인 | `CROSSREF_MAILTO` | 발급 불필요([Crossref 설명](https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/)) |
-| 학교 구독 다운로드 중 이미지 인증 자동 해결 | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)([안내](https://docs.qq.com/aio/DTUhYbkVjektKeHdV), 중국어) |
+| 학교 구독 다운로드 중 이미지 인증 자동 해결 | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)([안내](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)) |
 
 
 #### 구독 전문 다운로드 (선택)

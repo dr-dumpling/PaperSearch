@@ -98,6 +98,8 @@ AI 问的那一次就包括[桌面扩展](#1-桌面扩展)：学校订阅下载�
 
 <p align="center"><img src="assets/images/03-results.webp" width="840" alt="拿到结果：对话里列出下好的 6 篇和各自的补充材料数量；带补充材料时下载文件夹里每篇一个文件夹，补充材料在 supplements/ 里"></p>
 
+<p align="center"><img src="assets/images/04-results-zotero.webp" width="840" alt="存进 Zotero：让 AI 把 3 篇论文存进 Zotero 的“SGLT2 心衰”分类；Zotero 里每篇连同 PDF 和补充材料，影响因子、分区和被引次数写进了文库编目、索书号和档案编号"></p>
+
 - 检索、正文片段、期刊指标和引文，直接在对话里列给你。
 - 每次下载在下载文件夹里新建一个 `年月日-时分秒_PaperSearchDownload` 文件夹：PDF 直接放在里面；取到了补充材料的论文单独一个文件夹，PDF、补充材料（supplements/）都在其中；每篇的 PDF 和补充材料在这一篇下载时一起完成；没拿到的篇目告诉你原因。
 
@@ -131,7 +133,7 @@ AI 问的那一次就包括[桌面扩展](#1-桌面扩展)：学校订阅下载�
 
 **支持的学术身份联盟**
 
-<p align="center"><img src="assets/images/04-federation-map.png" width="840" alt="学校订阅下载能用的国家和地区：经本国学术身份联盟（eduGAIN）的 76 个国家和地区，遍及亚洲、欧洲、美洲、大洋洲和非洲；台湾、泰国、菲律宾等经 OpenAthens"></p>
+<p align="center"><img src="assets/images/05-federation-map.png" width="840" alt="学校订阅下载能用的国家和地区：经本国学术身份联盟（eduGAIN）的 76 个国家和地区，遍及亚洲、欧洲、美洲、大洋洲和非洲；台湾、泰国、菲律宾等经 OpenAthens"></p>
 
 <details>
 <summary>展开查看各国联盟（按大洲和区域）</summary>

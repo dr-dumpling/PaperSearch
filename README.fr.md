@@ -103,6 +103,8 @@ Une fois la configuration faite, mentionnez le Skill de PaperSearch et dites ce 
 
 <p align="center"><img src="assets/images/03-results.en.webp" width="840" alt="Résultats : la conversation liste les 6 articles téléchargés et le nombre d'annexes de chacun ; avec des annexes, chaque article a son propre dossier dans le dossier de téléchargement, les annexes dans supplements/"></p>
 
+<p align="center"><img src="assets/images/04-results-zotero.en.webp" width="840" alt="Enregistré dans Zotero : votre IA enregistre 3 articles dans la collection « SGLT2 heart failure » ; dans Zotero, chaque article a son PDF et ses documents supplémentaires, avec le facteur d'impact, le quartile et les citations dans Library Catalog, Call Number et Loc. in Archive"></p>
+
 - Résultats de recherche, extraits de texte, indicateurs de revues et citations sont listés directement dans la conversation.
 - Chaque téléchargement crée un dossier `AAAAMMJJ-HHmmss_PaperSearchDownload` dans le dossier de téléchargement : les PDF sont placés directement dedans ; un article dont on a récupéré les annexes a son propre dossier, qui contient le PDF avec ses annexes (supplements/) ; pour chaque article, le PDF et les annexes sont récupérés ensemble, pendant son téléchargement ; pour les articles non obtenus, la raison vous est donnée.
 
@@ -136,7 +138,7 @@ L'extension de bureau donne à PaperSearch un navigateur et des fenêtres : le t
 
 **Fédérations d'identité académiques prises en charge**
 
-<p align="center"><img src="assets/images/04-federation-map.en.png" width="840" alt="Pays et régions où le téléchargement via l'établissement fonctionne : 76 pays et régions via leur fédération d'identité académique nationale (eduGAIN), en Asie, en Europe, dans les Amériques, en Océanie et en Afrique ; Taïwan, la Thaïlande, les Philippines, etc. via OpenAthens"></p>
+<p align="center"><img src="assets/images/05-federation-map.en.png" width="840" alt="Pays et régions où le téléchargement via l'établissement fonctionne : 76 pays et régions via leur fédération d'identité académique nationale (eduGAIN), en Asie, en Europe, dans les Amériques, en Océanie et en Afrique ; Taïwan, la Thaïlande, les Philippines, etc. via OpenAthens"></p>
 
 <details>
 <summary>Voir les fédérations par pays (par continent et région)</summary>
@@ -214,11 +216,11 @@ Elles se répartissent en quatre groupes selon leur usage : demandez les clés d
 
 | Fonction | Clé à saisir | Où l'obtenir |
 |---|---|---|
-| Facteur d'impact et rang | `EASYSCHOLAR_KEY` | [EasyScholar](https://www.easyscholar.cc/) ([guide](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN), en chinois) |
-| Rechercher des extraits de texte | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api) ([guide](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx), en chinois) |
+| Facteur d'impact et rang | `EASYSCHOLAR_KEY` | [EasyScholar](https://www.easyscholar.cc/) ([guide](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN)) |
+| Rechercher des extraits de texte | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api) ([guide](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)) |
 | Trouver le texte gratuit lors du téléchargement | `PAPER_SEARCH_UNPAYWALL_EMAIL` | Sans inscription ([à propos d'Unpaywall](https://unpaywall.org/products/api)) |
 | Chercher des articles, vérifier que les DOI existent | `CROSSREF_MAILTO` | Sans inscription ([à propos de Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/)) |
-| Résoudre les vérifications en images pendant le téléchargement via l'établissement | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/) ([guide](https://docs.qq.com/aio/DTUhYbkVjektKeHdV), en chinois) |
+| Résoudre les vérifications en images pendant le téléchargement via l'établissement | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/) ([guide](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)) |
 
 
 #### Accès abonnés (facultatif)

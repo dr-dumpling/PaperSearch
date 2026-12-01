@@ -103,6 +103,8 @@ AI 問的那一次就包括[桌面擴展](#1-桌面擴展)：學校訂閱下載�
 
 <p align="center"><img src="assets/images/03-results.en.webp" width="840" alt="拿到結果：對話裡列出下好的 6 篇和各自的補充材料數量；帶補充材料時下載資料夾里每篇一個資料夾，補充材料在 supplements/ 里"></p>
 
+<p align="center"><img src="assets/images/04-results-zotero.en.webp" width="840" alt="存進 Zotero：讓 AI 把 3 篇論文存進 Zotero 的“SGLT2 heart failure”分類；Zotero 裡每篇連同 PDF 和補充材料，影響因子、分區和被引次數寫進了文庫編目、索書號和檔案編號"></p>
+
 - 檢索、正文片段、期刊指標和引文，直接在對話裡列給你。
 - 每次下載在下載資料夾里新建一個 `年月日-時分秒_PaperSearchDownload` 資料夾：PDF 直接放在裡面；取到了補充材料的論文單獨一個資料夾，PDF、補充材料（supplements/）都在其中；每篇的 PDF 和補充材料在這一篇下載時一起完成；沒拿到的篇目告訴你原因。
 
@@ -136,7 +138,7 @@ AI 問的那一次就包括[桌面擴展](#1-桌面擴展)：學校訂閱下載�
 
 **支援的學術身份聯盟**
 
-<p align="center"><img src="assets/images/04-federation-map.en.png" width="840" alt="學校訂閱下載能用的國家和地區：經本國學術身份聯盟（eduGAIN）的 76 個國家和地區，遍及亞洲、歐洲、美洲、大洋洲和非洲；台灣、泰國、菲律賓等經 OpenAthens"></p>
+<p align="center"><img src="assets/images/05-federation-map.en.png" width="840" alt="學校訂閱下載能用的國家和地區：經本國學術身份聯盟（eduGAIN）的 76 個國家和地區，遍及亞洲、歐洲、美洲、大洋洲和非洲；台灣、泰國、菲律賓等經 OpenAthens"></p>
 
 <details>
 <summary>展開查看各國聯盟（按大洲和區域）</summary>
