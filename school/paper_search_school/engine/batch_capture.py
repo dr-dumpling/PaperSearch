@@ -1175,6 +1175,7 @@ class CaptureMixin:
             before_click = self._pdf_candidates(page, doi) if bound_pdf_urls is None else []
             click_started = time.time()
             fallback = getattr(self, "_fallback_pdf", None)
+            refetched_page = ""  # the page the click ended on, read again without a PDF
 
             def wait_for_read() -> None:
                 # The PDF is arriving: nothing else is tried meanwhile (the page fetching its own
@@ -1247,6 +1248,8 @@ class CaptureMixin:
                         captured["url"] = final_url
                     if block_reason and not captured["block_reason"]:
                         captured["block_reason"] = block_reason
+                    if not captured["bytes"]:
+                        refetched_page = str(getattr(page, "url", "") or "").split("#", 1)[0]
             # A validated PDF is already in hand. Reading the viewer DOM for
             # more links can block (Royal Society, 2026-11-04) and turn this
             # successful capture into a page-budget timeout.
@@ -1262,6 +1265,12 @@ class CaptureMixin:
                 if captured["bytes"] or captured["block_reason"] or getattr(self, "_fallback_pdf", None) is not None:
                     break  # a PDF naming neither DOI nor title is in hand: saved unconfirmed, as after the click
                 if pdf_url in rejected_pdf_urls:
+                    continue
+                if pdf_url == refetched_page:
+                    # The click opened this address and it gave a page, read again above without a PDF:
+                    # the page's own PDF links are next. JCI's /pdf is a page around the PDF, its download
+                    # a form to .../pdf/render.pdf; /pdf tried again took the step's minute (2026-12-03).
+                    self._event(result, "pdf_candidate_skipped", f"the click's page, no PDF | {pdf_url[:200]}")
                     continue
                 if entitlement_denied():
                     return None, "", None

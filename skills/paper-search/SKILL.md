@@ -4,7 +4,7 @@ description: |
   Literature work with the paper-search command: search papers, verify DOI/PMID, full-text snippets, journal IF and quartiles, citations and references, download full texts and supplements, save to Zotero.
   Also for "start setup" and Chinese requests (找文献、查期刊、下载论文、请开始配置).
 metadata:
-  version: "0.8.4"
+  version: "0.8.5"
 ---
 
 # Literature search and download (paper-search)
@@ -105,7 +105,7 @@ When downloading, do not pass `savePath` / `--save-path`: files go to `DEFAULT_D
 
 `paper-search update check --format text` checks for a new stable npm release. Update notices from everyday commands go to stderr and are not a failure of the literature task; you may pass on the suggestion, but do not run the upgrade without the user's permission. `paper-search config set PAPER_SEARCH_UPDATE_NOTIFY false` turns off the automatic check and notices; see `references/management-layer.md`.
 
-When the user asks what changed ("这次更新了什么", "新版本有什么变化", "what's new"), or right after `update install`, run `paper-search update notes` (`--since <version>` when they say which version they came from, or after an update, the one before it). It gives each version's change in one sentence, the first sentence of that version's release notes: the versions after the installed one up to the newest, or the installed one's own when it is the newest. Say each as `<version>：<sentence>`, word for word, adding and leaving out nothing: `zh` for a user writing simplified Chinese, `zh-Hant` for traditional Chinese, `en` for every other language. For one version's details, `paper-search update notes <version> --full` gives its whole release notes; when they cannot be read, give the link in its answer and make nothing up. The settings window's About PaperSearch page lists the same sentences under 更新内容 (What's new).
+When the user asks what changed ("这次更新了什么", "新版本有什么变化", "what's new"), or right after `update install`, run `paper-search update notes` (`--since <version>` when they say which version they came from, or after an update, the one before it). It gives each version's change in one sentence, the first sentence of that version's release notes: the versions after the installed one up to the newest, or the installed one's own when it is the newest. Say each as `<version>：<sentence>`, word for word, adding and leaving out nothing: `zh` for a user writing simplified Chinese, `zh-Hant` for traditional Chinese, `en` for every other language. For one version's details, `paper-search update notes <version> --full` gives its whole release notes; when they cannot be read, give the link in its answer and make nothing up. The settings window's About PaperSearch page lists the same sentences under 更新内容 (What's new) when there is a newer version.
 
 This Skill has five literature capabilities, and `zotero`, which reads and writes the Zotero library on this computer; `doctor`, `smoke`, `config`, `skills`, `school` and `failures` are management and diagnostic commands.
 
@@ -123,7 +123,7 @@ This Skill has five literature capabilities, and `zotero`, which reads and write
 
 ## Two ways to download
 
-Open download works as soon as `paper-search` is installed. The school download comes with the desktop extension, which is what `paper-search school install` installs: school subscription downloads, supplementary files, the progress capsule and the settings window. Call it the desktop extension (桌面扩展) when talking to the user; the downloading it does is school subscription downloads (学校订阅下载). It is installed only after the user agrees: once you have asked as `references/setup.md` says and the user agrees, run `paper-search school install --yes --skip-school`; when this computer has no Google Chrome, install Chrome first (say so when you ask). When it finishes, the settings window opens on its first page; ask the user to enter keys and change the download folder in the window (see `references/school-setup.md`). On a server without a graphical interface, do not install it and do not ask.
+Open download works as soon as `paper-search` is installed. The school download comes with the desktop extension, which is what `paper-search school install` installs: school subscription downloads, supplementary files, the progress capsule and the settings window. Call it the desktop extension (桌面扩展) when talking to the user; the downloading it does is school subscription downloads (学校订阅下载). It is installed only after the user agrees: once you have asked as `references/setup.md` says and the user agrees, run `paper-search school install --yes --skip-school`; when this computer has neither Google Chrome nor Microsoft Edge, install Chrome first (say so when you ask). When it finishes, the settings window opens on its first page; ask the user to enter keys and change the download folder in the window (see `references/school-setup.md`). On a server without a graphical interface, do not install it and do not ask.
 
 In two cases, do not install it or bring it up; install it only when the user asks:
 - The user said no: `paper-search config get PAPER_SEARCH_SCHOOL_DECLINED` is `true`. When the user says no, run `paper-search config set PAPER_SEARCH_SCHOOL_DECLINED true` to record it.
@@ -131,7 +131,7 @@ In two cases, do not install it or bring it up; install it only when the user as
 
 | | Open download | School download (the desktop extension) |
 |---|---|---|
-| Ready to use? | Works once `paper-search` is installed | Installed on a computer after the user agrees (`paper-search school install`); needs Google Chrome; not installed on servers |
+| Ready to use? | Works once `paper-search` is installed | Installed on a computer after the user agrees (`paper-search school install`); needs Google Chrome (or Microsoft Edge when there is no Chrome); not installed on servers |
 | What it gets | Open-access full texts | Full texts the user's school subscribes to; supplementary files from publishers with rules |
 | How | The program downloads directly, usually in seconds, with no sign-in: the source's own download, the PDF address in the metadata, PMC, Unpaywall, the publisher API (the user's own key); last, the Sci-Hub fallback, on by default (it is not open access; `useSciHub=false` turns it off; papers first published in 2022 or later skip it (Sci-Hub has added none since)) | Opens a browser, signs in to the school through its academic identity federation or OpenAthens, and fetches the PDF on the publisher's site; the user types the account and password; the backend tries simple checks and asks for a manual takeover when needed |
 | Supplementary files | Not provided | From publishers with rules; see `references/publisher-support.md` |

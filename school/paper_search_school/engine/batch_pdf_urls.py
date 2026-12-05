@@ -36,7 +36,9 @@ _VIEWS = frozenset({"fulltext", "abstract", "full", "abs", "html", "pdf", "epdf"
 # control shown counts as a link to its address (with its own fields when it is sent by GET): Brepols's PDF button is
 # a link to "#" in <form action="/deliver/fulltext/.../<article>.pdf">, sent by the page's script; the click gave no
 # PDF and its address was never tried (Centaurus, Windows 2026-11-24). Its address still has to pass as this
-# article's PDF (_article_pdf_link).
+# article's PDF (_article_pdf_link). A form's captcha token (g-recaptcha-response, h-captcha-response,
+# cf-turnstile-response) is filled by the page's script, not sent as it stands: JCI's "Download PDF" form to
+# .../pdf/render.pdf answered its page with ?g-recaptcha-response=empty and the PDF without it (2026-12-03).
 # A page without citation_doi names its DOI elsewhere: bepress Digital Commons in bepress_citation_doi (with
 # its PDF in bepress_citation_pdf_url, Osgoode Hall Law Journal), Tellus B's site in DC.Identifier (its
 # citation_pdf_url never tried, 2026-11-24). Those are read only when the citation_ names are missing.
@@ -56,7 +58,8 @@ _PAGE_PDF_LINKS_JS = """() => {
             let target;
             try { target = new URL(f.getAttribute('action'), location.href); } catch (_) { return ''; }
             if ((f.getAttribute('method') || 'get').toLowerCase() === 'get') {
-                for (const [name, value] of new FormData(f)) if (typeof value === 'string') target.searchParams.append(name, value);
+                for (const [name, value] of new FormData(f))
+                    if (typeof value === 'string' && !/captcha|turnstile/i.test(name)) target.searchParams.append(name, value);
             }
             return target.href;
         }).filter(href => /^https?:/i.test(href));

@@ -239,8 +239,8 @@ def _cmd_setup(args: argparse.Namespace) -> int:
         if browser:
             report["browser"] = browser
         if browser.get("outdated"):
-            report["warnings"] = [f"Google Chrome {browser['version']} 低于测试过的 {browser['tested']}："
-                                  "请先更新 Chrome（菜单 → 帮助 → 关于 Google Chrome）"]
+            report["warnings"] = [f"{browser['browser']} {browser['version']} 低于测试过的 {browser['tested']}："
+                                  f"请先更新 {browser['browser']}"]
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0 if ready else 2
 

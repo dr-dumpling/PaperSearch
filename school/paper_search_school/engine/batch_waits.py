@@ -13,10 +13,11 @@ from typing import Any
 from urllib.parse import urlparse
 
 from ..entitlements import UserMarkedNoEntitlement
-from ..browser import watchdog
+from ..browser import site_verification, watchdog
 from ..browser.challenge import detection as challenges
 from ..browser.challenge.local import interaction as challenge_interaction
-from .batch_common import (AWAY_WAIT_SEC, DownloadResult, _IP_BLOCK_STATUS_CODES, _observe_preview)
+from .batch_common import (AWAY_WAIT_SEC, DownloadResult, _IP_BLOCK_STATUS_CODES, _observe_preview, open_page,
+                           settle)
 
 class UserWaitMixin:
     """Waiting on the user: human verification, the PDF step's checks, the per-article wait budget."""
@@ -763,6 +764,8 @@ class UserWaitMixin:
         verification_wait = None
         verification_deadline = None
         turn = False  # this window's turn to ask for the user (并行下载)
+        verifying = ""  # the site whose verification this window is passing (browser/site_verification.py)
+        shared = False  # this window left the site once while another one passed its verification
         try:
             waited = False
             state_before = result.state
@@ -780,6 +783,16 @@ class UserWaitMixin:
                     self._raise_on_publisher_access_blocked(page)
                 if shell or self._is_challenge_page(page) or (waited and self._challenge_continues(page)):
                     if not waited:
+                        host = (urlparse(str(getattr(page, "url", "") or "")).hostname or "").lower()
+                        if site_verification.begin(host):
+                            verifying = host
+                        elif not shared:
+                            # 并行下载: another window is passing this site's verification; one at a time.
+                            shared = True
+                            held = self._let_other_window_verify(page, result, host, self._wait_deadline(result, deadline))
+                            if deadline is not None:
+                                deadline += held
+                            continue
                         deadline = self._wait_deadline(result, deadline)
                         started, phase_before = time.time(), self._phase(result, "verification")
                         self._note_challenge_type(page, result, title_and_url_only=bool(shell))
@@ -871,6 +884,8 @@ class UserWaitMixin:
                 self._wait_ran_out(result)
             return passed
         finally:
+            if verifying:
+                site_verification.end(verifying)
             if automatic.get("service_cleanup") is not None:
                 automatic["service_cleanup"].close()
             self._verification_attention(result, None)
@@ -895,6 +910,33 @@ class UserWaitMixin:
                 activity.close()
             if getattr(result, "_attention_page", None) is page:
                 result._attention_page = None
+
+    def _let_other_window_verify(self, page: Any, result: DownloadResult, host: str, until: float) -> float:
+        """并行下载: another window is passing ``host``'s verification (browser/site_verification.py). This window
+        leaves the site, its own verification page not passed alongside, waits for the other to end, its page
+        answering meanwhile, then opens its own page again, which the verification passed lets through. Returns the
+        seconds waited."""
+        own = site_verification.own_address(str(getattr(page, "url", "") or ""))
+        self._event(result, "challenge_shared", f"{host}: another window is passing its verification")
+        page.goto("about:blank")
+        with watchdog.pause_operation():
+            held = site_verification.wait(
+                host, lambda: page.wait_for_timeout(int(site_verification.POLL_SEC * 1000)), until)
+        self._event(result, "challenge_shared_reopen", f"after {held:.0f} s: {own[:160]}")
+        open_page(page, own)
+        settle(page, 2_000)
+        return held
+
+    def _wait_while_site_verifies(self, page: Any, result: DownloadResult, url: str) -> None:
+        """并行下载: another window is passing the site's verification; this window opens the site after it."""
+        host = (urlparse(url or "").hostname or "").lower()
+        if not site_verification.busy(host):
+            return
+        with watchdog.pause_operation():
+            held = site_verification.wait(
+                host, lambda: page.wait_for_timeout(int(site_verification.POLL_SEC * 1000)),
+                time.time() + self.page_wait_sec)
+        self._event(result, "challenge_shared", f"{host}: opened after another window's verification ({held:.0f} s)")
 
     def _challenge_continues(self, page: Any) -> bool:
         # Only after a recognized challenge: the outer page can change title

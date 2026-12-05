@@ -72,7 +72,7 @@ AI 只問一次要不要安裝，你同意後它一次裝好命令行程式和�
 
 ### 2. 配置時裝上桌面擴展
 
-AI 問的那一次就包括[桌面擴展](#1-桌面擴展)：學校訂閱下載（用學校帳號下載非 OA 文章的全文和補充材料）、進度膠囊和設定視窗都靠它，約 100 MB，需要 Chrome（沒有的話一起裝）。你同意後它和命令行程式一起裝好，彈出設定視窗，再問你的學校並設好。沒有圖形介面的電腦（如伺服器）不裝這個擴展，也不問。
+AI 問的那一次就包括[桌面擴展](#1-桌面擴展)：學校訂閱下載（用學校帳號下載非 OA 文章的全文和補充材料）、進度膠囊和設定視窗都靠它，約 100 MB，需要 Chrome 或 Edge（都沒有的話一起裝 Chrome）。你同意後它和命令行程式一起裝好，彈出設定視窗，再問你的學校並設好。沒有圖形介面的電腦（如伺服器）不裝這個擴展，也不問。
 
 <p align="center"><img src="assets/animations/02-config.en.webp" width="840" alt="配置演示：AI 問你的學校，回答後設好；在設定視窗填 Crossref 聯絡信箱、點「測試」、儲存，再在 Zotero 頁開啟寫入影響因子和被引次數，選好分區版本和各寫到哪個欄位"></p>
 
@@ -81,10 +81,10 @@ AI 問的那一次就包括[桌面擴展](#1-桌面擴展)：學校訂閱下載�
 裝好後分兩種情況：
 
 - **裝了桌面擴展**：彈出的設定視窗首頁有四頁，除了 API key，其他幾頁不改也能用：
-  - **API key**：AI 建議把「推薦配置」裡的 5 項都填上：YesCaptcha（自動辨識驗證碼，不填的話有的網站會卡在驗證碼上）、EasyScholar（查影響因子和分區）、Semantic Scholar（搜正文片段）、Unpaywall 信箱（找免費全文）、Crossref 信箱（核對 DOI）。每個 key 都能點「測試」。
-  - **下載**：下載資料夾（預設是「下載」裡的 PaperSearch）、平行還是依序下載。
+  - **API key**：AI 建議把「推薦配置」裡的 5 項都填上：YesCaptcha（網站驗證時使用）、EasyScholar（查影響因子和分區）、Semantic Scholar（搜正文片段）、Unpaywall 信箱（找免費全文）、Crossref 信箱（核對 DOI）。每個 key 都能點「測試」。
+  - **下載**：下載資料夾位置、平行還是依序下載。
   - **等待和提醒**：等你登入學校的時間、系統通知。
-  - **Zotero**：要存進 Zotero 時在這裡打開。
+  - **Zotero**：要把論文存進 Zotero 的，需要在這裡設定。
 
   之後想改，讓 AI 打開設定，或點膠囊上的齒輪。
 - **沒裝**（沒有圖形介面的電腦，或你不要這個擴展）：AI 建議填 EasyScholar、Semantic Scholar 和兩個聯絡信箱（也見 [API key](#2-api-key)），你在終端執行 `paper-search setup` 填入，輸入時不顯示；填完 AI 逐個測試能不能用，再問預設下載資料夾。
@@ -135,7 +135,7 @@ AI 問的那一次就包括[桌面擴展](#1-桌面擴展)：學校訂閱下載�
 
 ### 1. 桌面擴展
 
-桌面擴展給 PaperSearch 加上瀏覽器和視窗：學校訂閱下載、補充材料、自動過人機驗證、進度膠囊和設定視窗都靠它。需要圖形介面和 Google Chrome。
+桌面擴展給 PaperSearch 加上瀏覽器和視窗：學校訂閱下載、補充材料、自動過人機驗證、進度膠囊和設定視窗都靠它。需要圖形介面和 Google Chrome（沒有 Chrome 時用 Microsoft Edge）。
 
 **學校訂閱下載**：開放渠道下不到的論文，可以借你學校的訂閱來下：程式經你學校所屬的學術身份聯盟登入出版社，用學校帳號下載。配置時只要說出學校名稱，即可登入下載非OA文獻。
 
@@ -222,7 +222,7 @@ paper-search school status --format text   # 查看是否裝好
 
 | 功能 | 要填的 key | 去哪裡申請 |
 |---|---|---|
-| 學校訂閱下載時自動辨識圖片驗證碼 | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)（[申請教程](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)） |
+| 學校訂閱下載時的網站驗證 | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)（[申請教程](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)） |
 | 查影響因子和分區 | `EASYSCHOLAR_KEY` | [EasyScholar](https://www.easyscholar.cc/)（[申請教程](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN)） |
 | 搜正文片段 | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api)（[申請教程](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)） |
 | 下載時找免費全文 | `PAPER_SEARCH_UNPAYWALL_EMAIL` | 不用申請（[Unpaywall 說明](https://unpaywall.org/products/api)） |

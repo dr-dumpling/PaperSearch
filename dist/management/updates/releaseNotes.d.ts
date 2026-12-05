@@ -24,8 +24,9 @@ export declare function mergeSummaries(first: ReleaseSummary[], second: ReleaseS
 /** The versions after ``after`` up to ``upTo`` (or every one after it), newest first. */
 export declare function summariesAfter(summaries: ReleaseSummary[], after: string, upTo?: string): ReleaseSummary[];
 /**
- * What a check shows: the versions after the one installed up to the newest (at most ``limit``), or, the newest
- * installed, its own sentence.
+ * What a check shows: the versions after the one installed up to the newest (at most ``limit``); nothing when the one
+ * installed is the newest (user, 2026-12-02: 更新内容 only when there is a newer version). `update notes` gives the
+ * installed one's own sentence by itself.
  */
 export declare function changesFor(summaries: ReleaseSummary[], current: string, latest: string, limit?: number): ReleaseSummary[];
 /** A version's line: "0.8.2：本版…" in Chinese, "0.8.2: This release …" in English. */

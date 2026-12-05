@@ -272,7 +272,7 @@ def _shared_copy(found) -> Path | None:
 
 
 def _share_downloads() -> None:
-    from patchright.sync_api._generated import Download
+    from patchright.sync_api import Download
 
     if getattr(Download, "_papersearch_shared", False):
         return

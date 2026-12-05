@@ -1951,12 +1951,11 @@ class CapsulePageTests(unittest.TestCase):
                     self.assertGreater(size['inner'], size['shown'])
                     page.evaluate("() => { const s = root.querySelector(':scope > .surface'); s.scrollTop = s.scrollHeight; }")
                     self.assertGreater(page.evaluate("root.querySelector(':scope > .surface').scrollTop"), 0)
-                    # Up to date: this version's own sentence.
-                    page.evaluate("() => { versionCheck = {...check, current: '0.8.5', update: false, changes: check.changes.slice(0, 1)};"
+                    # Up to date: the check gives no sentences (releaseNotes.changesFor), so no 更新内容 at all
+                    # (user, 2026-12-02); the same for a check without them, or one that failed.
+                    page.evaluate("() => { versionCheck = {...check, current: '0.8.5', update: false, changes: []};"
                                   " versionInfo = {running: '0.8.5', installed: '0.8.5'}; render(true); }")
-                    self.assertEqual(page.locator('.about-change b').all_inner_texts(), ['0.8.5'])
-                    # No sentences (a check without them, or it failed): no 更新内容 at all.
-                    page.evaluate("() => { versionCheck = {...versionCheck, changes: []}; render(true); }")
+                    self.assertIn('0.8.5', page.locator('.about-version').inner_text())
                     self.assertEqual(page.locator('.about-changes').count(), 0)
                 finally:
                     browser.close()

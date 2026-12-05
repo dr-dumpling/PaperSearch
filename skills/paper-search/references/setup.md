@@ -2,9 +2,9 @@
 
 When the user says "start setup" (or "请开始配置", "配置 PaperSearch", "set up PaperSearch"), follow the flow below. Ask one question at a time and wait for the answer. Say each line quoted below in the user's language, as written (the Chinese is how it reads to a Chinese user), and add nothing to it: no other choices, conditions or explanations, and nothing left out. What a step says to do when the user answers one way or another (names no school, wants only part, says no) is for when they do; never offer it as a choice ("也可以回复……", skipping, installing only part).
 
-1. Look first, asking nothing: `command -v paper-search`, and when it is there, `paper-search doctor --format text`. Whether this computer has a graphical interface: macOS and Windows have one; Linux has one when `DISPLAY` or `WAYLAND_DISPLAY` is set. Whether Google Chrome is installed. When there is no Node.js 22 or later (`node --version`), say "先装 Node.js 22 以上（nodejs.org），装好后在新终端里接着说“请开始配置”。" and stop; do not install Node.js for the user.
+1. Look first, asking nothing: `command -v paper-search`, and when it is there, `paper-search doctor --format text`. Whether this computer has a graphical interface: macOS and Windows have one; Linux has one when `DISPLAY` or `WAYLAND_DISPLAY` is set. Whether Google Chrome or Microsoft Edge is installed. When there is no Node.js 22 or later (`node --version`), say "先装 Node.js 22 以上（nodejs.org），装好后在新终端里接着说“请开始配置”。" and stop; do not install Node.js for the user.
 2. One question before anything is installed, asked only when something is to be installed:
-   - With a graphical interface, when the desktop extension is not installed and the user did not turn it down before (`PAPER_SEARCH_SCHOOL_DECLINED` is not `true`): "接下来要安装 PaperSearch 的命令行程序和桌面扩展（约 100 MB），装好后能用学校账号下载全文、存进 Zotero，需要 Google Chrome。现在开始安装吗？" Without Chrome its end reads "……需要 Google Chrome，本机没有，会一起装。现在开始安装吗？". When the command-line program is installed already, name only the extension.
+   - With a graphical interface, when the desktop extension is not installed and the user did not turn it down before (`PAPER_SEARCH_SCHOOL_DECLINED` is not `true`): "接下来要安装 PaperSearch 的命令行程序和桌面扩展（约 100 MB），装好后能用学校账号下载全文、存进 Zotero，需要 Google Chrome 或 Microsoft Edge。现在开始安装吗？" With neither Chrome nor Edge its end reads "……需要 Google Chrome，本机没有，会一起装。现在开始安装吗？". When the command-line program is installed already, name only the extension.
    - Otherwise, only when the command-line program is missing: "接下来要安装 PaperSearch 的命令行程序。现在开始安装吗？"
    Ask it as written and wait for a yes or a no; do not offer installing only part of it. Only when the user says on their own that they want the command-line program but not the extension, install that alone, run `paper-search config set PAPER_SEARCH_SCHOOL_DECLINED true`, then go to B. When they want nothing installed, stop.
 3. After their yes, install everything in one command, without stopping or asking between the parts:
@@ -19,7 +19,7 @@ In Windows PowerShell:
 npm.cmd install -g papersearch@latest; if ($?) { paper-search.cmd school install --yes --skip-school }
 ```
 
-Choose npm's registry first, as "npm registry" below says. Leave out the npm part when the command-line program is there, and the school part when the extension is not to be installed. Without Chrome, put its install first in the same command: `brew install --cask google-chrome && …` on macOS, `winget install -e --id Google.Chrome; if ($?) { … }` on Windows (without Homebrew or winget, ask the user to install it from https://www.google.com/chrome/ and run the rest when they are done). On an npm permission error (`EACCES`), do not add `sudo`: give the command to the user to run in their own terminal. Do not run `paper-search skills update`: this Skill is installed already. When the extension is installed, the settings window opens by itself on its first page, the list of its pages. Then go to A when the extension was installed, to B otherwise.
+Choose npm's registry first, as "npm registry" below says. Leave out the npm part when the command-line program is there, and the school part when the extension is not to be installed. With neither Chrome nor Edge, put Chrome's install first in the same command: `brew install --cask google-chrome && …` on macOS, `winget install -e --id Google.Chrome; if ($?) { … }` on Windows (without Homebrew or winget, ask the user to install it from https://www.google.com/chrome/ and run the rest when they are done). On an npm permission error (`EACCES`), do not add `sudo`: give the command to the user to run in their own terminal. Do not run `paper-search skills update`: this Skill is installed already. When the extension is installed, the settings window opens by itself on its first page, the list of its pages. Then go to A when the extension was installed, to B otherwise.
 
 A. With the desktop extension
 
@@ -27,10 +27,10 @@ A. With the desktop extension
 2. Say, each page on its own line:
 
    > 设置窗口已打开，首页有四页设置：
-   > - API key：建议把“推荐配置”里的 5 项都填上：YesCaptcha（自动识别验证码，不填的话有的网站会卡在验证码上）、EasyScholar（查影响因子和分区）、Semantic Scholar（搜正文片段）、Unpaywall 邮箱（找免费全文）、Crossref 邮箱（核对 DOI）。
-   > - 下载：下载文件夹（默认是“下载”里的 PaperSearch）、并行还是串行下载。
+   > - API key：建议把“推荐配置”里的 5 项都填上：YesCaptcha（网站验证时使用）、EasyScholar（查影响因子和分区）、Semantic Scholar（搜正文片段）、Unpaywall 邮箱（找免费全文）、Crossref 邮箱（核对 DOI）。
+   > - 下载：下载文件夹位置、并行还是串行下载。
    > - 等待和提醒：等你登录学校的时间、系统通知。
-   > - Zotero：要存进 Zotero 时在这里打开。
+   > - Zotero：要把论文存进 Zotero 的，需要在这里配置。
    >
    > 除了 API key，其他几页不改也能用。填完关掉窗口告诉我。
 
@@ -44,7 +44,7 @@ B. Without the desktop extension
 3. Ask: "下载的论文默认放哪个文件夹？" and save it (see "Default download folder" below).
 4. Run `paper-search doctor --format text` and say "配置好了，可以开始找文献、下载论文了。"
 
-Outside "start setup": when the user first wants a subscription article, the desktop extension is not installed, the user has not turned it down, and this computer has a graphical interface, ask once: "桌面扩展还没装（约 100 MB，需要 Google Chrome），装好后能用学校账号下载全文。现在开始安装吗？"; after their yes, install it as step 3 says, then do A. When the user only asks what a capability lacks, mention only the key it needs and where to apply; for entering it, use the settings window (A) or the terminal (B).
+Outside "start setup": when the user first wants a subscription article, the desktop extension is not installed, the user has not turned it down, and this computer has a graphical interface, ask once: "桌面扩展还没装（约 100 MB，需要 Google Chrome 或 Microsoft Edge），装好后能用学校账号下载全文。现在开始安装吗？"; after their yes, install it as step 3 says, then do A. When the user only asks what a capability lacks, mention only the key it needs and where to apply; for entering it, use the settings window (A) or the terminal (B).
 
 ## npm registry
 

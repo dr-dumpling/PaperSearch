@@ -1,4 +1,4 @@
-import { NO_SCREEN, hasScreen } from "../../src/management/school/runtime.js";
+import { NO_SCREEN, chromeCandidates, hasScreen } from "../../src/management/school/runtime.js";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
@@ -137,6 +137,8 @@ function fakeMachine(overrides: {
 }
 
 const YES: InstallOptions = { browser: "chrome", yes: true, force: false, skipSchool: false };
+/** Started after a yes already given (setup's question): the questions after the start are still asked. */
+const CONFIRMED: InstallOptions = { ...YES, yes: false, confirmed: true };
 
 /** An install finished by an earlier PaperSearch with Camoufox (before ADR 0016). */
 function legacyInstall(m: Fake): void {
@@ -163,18 +165,31 @@ describe("paper-search school install", () => {
     { answer: "", previous: false, expected: false },
   ])("records the notification choice $answer without forcing it on", async ({ answer, previous, expected }) => {
     const m = fakeMachine({ answers: ["示例大学", answer], notifications: previous });
-    const result = await installSchool(m.host, YES, m.context);
+    const result = await installSchool(m.host, CONFIRMED, m.context);
     expect(result.record?.notifications).toBe(expected);
     const writes = m.calls.filter(call => call.includes("config set progress_notify"));
     expect(writes).toEqual(answer ? [`paper-search-school config set progress_notify ${expected}`] : []);
     const before = [...m.calls];
-    expect((await installSchool(m.host, YES, m.context)).status).toBe("already_installed");
+    expect((await installSchool(m.host, CONFIRMED, m.context)).status).toBe("already_installed");
     expect(m.calls).toEqual(before);
+  });
+
+  it.each([true, false])("with --yes keeps the notification setting (%s) without asking", async (previous) => {
+    const m = fakeMachine({ answers: ["示例大学"], notifications: previous });
+    const asked: string[] = [];
+    const ask = m.host.ask;
+    m.host.ask = async (question) => { asked.push(question); return ask(question); };
+    const result = await installSchool(m.host, YES, m.context);
+    expect(result.status).toBe("installed");
+    expect(result.record?.notifications).toBe(previous);
+    expect(asked.filter((question) => question.includes("系统通知"))).toEqual([]);
+    expect(m.calls.filter((call) => call.includes("config set progress_notify"))).toEqual([]);
+    expect(m.logs).toContain(`系统通知已${previous ? "开启" : "关闭"}；胶囊的琥珀色提醒始终保留。`);
   });
 
   it("rejects invalid notification choices instead of treating them as consent", async () => {
     const m = fakeMachine({ answers: ["示例大学", "maybe", "y"] });
-    expect((await installSchool(m.host, YES, m.context)).record?.notifications).toBe(true);
+    expect((await installSchool(m.host, CONFIRMED, m.context)).record?.notifications).toBe(true);
     expect(m.logs).toContain("请输入 y（开启）或 n（关闭），也可以回车保留当前设置。");
   });
 
@@ -234,7 +249,7 @@ describe("paper-search school install", () => {
       school: "红木兰大学", finishedAt: "2026-11-01T15:00:00.000Z",
     });
     expect(record.camoufoxBrowser).toBeUndefined();
-    expect(m.logs).toContain("== 检查 Google Chrome");
+    expect(m.logs).toContain("== 检查 Google Chrome 或 Microsoft Edge");
     expect(m.logs).toContain(`  Google Chrome 156.0.8078.81：${m.chrome}；patchright 1.64.4`);
     expect(m.config).toEqual({
       PAPER_SEARCH_SCHOOL_EXECUTABLE: join(m.root, "venv", "bin", "paper-search-school"),
@@ -304,7 +319,7 @@ describe("paper-search school install", () => {
   it("needs Google Chrome and says where to get it", async () => {
     const m = fakeMachine({ platform: "win32" });
     m.host.env = { ...m.host.env, PROGRAMFILES: join(m.host.home, "Program Files"), LOCALAPPDATA: join(m.host.home, "AppData") };
-    const missing = `没有找到 Google Chrome：请先从 https://www.google.com/chrome/ 安装 Chrome，再运行 paper-search school install`;
+    const missing = `没有找到 Google Chrome 或 Microsoft Edge：请先从 https://www.google.com/chrome/ 安装 Chrome，再运行 paper-search school install`;
     await expect(installSchool(m.host, YES, m.context)).rejects.toMatchObject({ step: "preflight", message: missing });
     expect(m.calls).toEqual([]);
     // Installed at the usual place, or where the backend's chrome_executable says.
@@ -323,7 +338,7 @@ describe("paper-search school install", () => {
     const m = fakeMachine({ chrome: { version: "155.0.7000.1", outdated: true } });
     const outcome = await installSchool(m.host, YES, m.context);
     expect(outcome.status).toBe("installed");
-    const outdated = "Google Chrome 155.0.7000.1 低于测试过的 156.0.8078.80：请先更新 Chrome（菜单 → 帮助 → 关于 Google Chrome）";
+    const outdated = "Google Chrome 155.0.7000.1 低于测试过的 156.0.8078.80：请先更新 Google Chrome";
     expect(m.logs).toContain(`  注意：${outdated}`);
     const status = await schoolStatus(m.host, m.context);
     expect(status.notes).toContain(outdated);
@@ -336,7 +351,7 @@ describe("paper-search school install", () => {
       return run(command, args, options);
     };
     await expect(installSchool(gone.host, YES, gone.context)).rejects.toMatchObject({
-      step: "browser", message: "没有找到 Google Chrome：请先从 https://www.google.com/chrome/ 安装 Chrome，再运行 paper-search school install",
+      step: "browser", message: "没有找到 Google Chrome 或 Microsoft Edge：请先从 https://www.google.com/chrome/ 安装 Chrome，再运行 paper-search school install",
     });
   });
 
@@ -942,5 +957,18 @@ describe("the real machine's commands", () => {
     const host = createNodeHost(async () => "");
     const result = await host.run(process.execPath, ["-e", "process.stdout.write(process.env.PYTHONIOENCODING || '')"]);
     expect(result).toEqual({ code: 0, stdout: "utf-8", stderr: "" });
+  });
+});
+
+describe("where the desktop extension looks for its browser", () => {
+  it("looks for Google Chrome first, then Microsoft Edge (user, 2026-12-05)", () => {
+    expect(chromeCandidates("win32", "/u", { PROGRAMFILES: "P", "PROGRAMFILES(X86)": "Q" })).toEqual([
+      join("P", "Google", "Chrome", "Application", "chrome.exe"), join("Q", "Google", "Chrome", "Application", "chrome.exe"),
+      join("P", "Microsoft", "Edge", "Application", "msedge.exe"), join("Q", "Microsoft", "Edge", "Application", "msedge.exe")]);
+    expect(chromeCandidates("darwin", "/u", {})).toEqual([
+      join("/Applications", "Google Chrome.app", "Contents", "MacOS", "Google Chrome"),
+      join("/u", "Applications", "Google Chrome.app", "Contents", "MacOS", "Google Chrome"),
+      join("/Applications", "Microsoft Edge.app", "Contents", "MacOS", "Microsoft Edge"),
+      join("/u", "Applications", "Microsoft Edge.app", "Contents", "MacOS", "Microsoft Edge")]);
   });
 });

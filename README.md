@@ -77,7 +77,7 @@ Your AI asks once whether to install; once you agree, it installs the command-li
 
 ### 2. Add the desktop extension during setup
 
-That one question includes the [desktop extension](#1-desktop-extension): school subscription downloads (full texts and supplementary files of subscription papers through your school account), the progress capsule and the settings window all come with it; about 100 MB; it needs Chrome (installed too if missing). Once you agree, it is installed together with the command-line program, the settings window opens, and your AI asks for your school and sets it. On a computer without a graphical interface (a server, say) the extension is neither installed nor offered.
+That one question includes the [desktop extension](#1-desktop-extension): school subscription downloads (full texts and supplementary files of subscription papers through your school account), the progress capsule and the settings window all come with it; about 100 MB; it needs Chrome or Edge (Chrome is installed too when neither is there). Once you agree, it is installed together with the command-line program, the settings window opens, and your AI asks for your school and sets it. On a computer without a graphical interface (a server, say) the extension is neither installed nor offered.
 
 <p align="center"><img src="assets/animations/02-config.en.webp" width="840" alt="Setup demo: your AI asks for your school and sets it; in the settings window, enter the Crossref contact email, test it and save, then on the Zotero page turn on writing the impact factor and citations, and pick the quartile table and the fields they go into"></p>
 
@@ -86,10 +86,10 @@ That one question includes the [desktop extension](#1-desktop-extension): school
 Once installed, there are two cases:
 
 - **With the desktop extension**: the settings window that opens lists four pages; apart from API key, they work as they are:
-  - **API key**: your AI suggests filling in all 5 under "Recommended": YesCaptcha (solves verification codes; without it, some sites get stuck on them), EasyScholar (impact factors and quartiles), Semantic Scholar (full-text snippets), the Unpaywall email (free full texts) and the Crossref email (DOI checks). Every key has a Test button.
-  - **Downloads**: the download folder (PaperSearch in your Downloads folder by default), parallel or serial downloads.
+  - **API key**: your AI suggests filling in all 5 under "Recommended": YesCaptcha (used for website verification), EasyScholar (impact factors and quartiles), Semantic Scholar (full-text snippets), the Unpaywall email (free full texts) and the Crossref email (DOI checks). Every key has a Test button.
+  - **Downloads**: where the download folder is, parallel or serial downloads.
   - **Waits & alerts**: how long to wait for your school sign-in, system notifications.
-  - **Zotero**: turn on saving into Zotero here.
+  - **Zotero**: to save papers to Zotero, set it up here.
 
   To change them later, ask your AI to open the settings, or click the gear on the capsule.
 - **Without** (a computer with no graphical interface, or you did not want the extension): your AI suggests EasyScholar, Semantic Scholar and the two contact emails (see also [API keys](#2-api-keys)); you enter them by running `paper-search setup` in a terminal, where the input is hidden; your AI then tests each one and asks for the default download folder.
@@ -140,7 +140,7 @@ Feature comparison:
 
 ### 1. Desktop extension
 
-The desktop extension gives PaperSearch a browser and windows: school subscription downloads, supplementary files, verification pages passed by themselves, the progress capsule and the settings window all come with it. It needs a graphical interface and Google Chrome.
+The desktop extension gives PaperSearch a browser and windows: school subscription downloads, supplementary files, verification pages passed by themselves, the progress capsule and the settings window all come with it. It needs a graphical interface and Google Chrome (Microsoft Edge when there is no Chrome).
 
 **School subscription downloads**: papers the open channels cannot get can come through your school's subscriptions: the program signs in to the publishers through the academic identity federation your school belongs to, with your school account. At setup you only name your school, and you can then sign in and download non-OA papers.
 
@@ -227,7 +227,7 @@ Keys fall into four groups by what they are for. Get the key you need (an email 
 
 | Feature | Key | Where to get it |
 |---|---|---|
-| Solve picture verifications during school subscription downloads | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/) ([guide](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)) |
+| Website verification during school subscription downloads | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/) ([guide](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)) |
 | Look up impact factors and quartiles | `EASYSCHOLAR_KEY` | [EasyScholar](https://www.easyscholar.cc/) ([guide](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN)) |
 | Search full-text snippets | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api) ([guide](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)) |
 | Find free full texts when downloading | `PAPER_SEARCH_UNPAYWALL_EMAIL` | No sign-up ([Unpaywall: about](https://unpaywall.org/products/api)) |

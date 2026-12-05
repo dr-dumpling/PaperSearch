@@ -72,7 +72,7 @@ AI는 설치할지 한 번만 묻고, 동의하면 명령줄 프로그램과 데
 
 ### 2. 설정할 때 데스크톱 확장 설치
 
-그 한 번의 질문에 [데스크톱 확장](#1-데스크톱-확장)도 포함됩니다. 학교 구독 다운로드(학교 계정으로 비 OA 논문의 전문과 보충 자료 받기), 진행 캡슐, 설정 창이 이 확장으로 동작하며, 약 100 MB이고 Chrome이 필요합니다(없으면 함께 설치). 동의하면 명령줄 프로그램과 함께 설치하고 설정 창을 연 뒤, 학교를 물어 설정합니다. 그래픽 화면이 없는 컴퓨터(서버 등)에서는 이 확장을 설치하지도, 묻지도 않습니다.
+그 한 번의 질문에 [데스크톱 확장](#1-데스크톱-확장)도 포함됩니다. 학교 구독 다운로드(학교 계정으로 비 OA 논문의 전문과 보충 자료 받기), 진행 캡슐, 설정 창이 이 확장으로 동작하며, 약 100 MB이고 Chrome 또는 Edge가 필요합니다(둘 다 없으면 Chrome을 함께 설치). 동의하면 명령줄 프로그램과 함께 설치하고 설정 창을 연 뒤, 학교를 물어 설정합니다. 그래픽 화면이 없는 컴퓨터(서버 등)에서는 이 확장을 설치하지도, 묻지도 않습니다.
 
 <p align="center"><img src="assets/animations/02-config.en.webp" width="840" alt="설정 데모: AI가 학교를 묻고, 답하면 설정합니다. 설정 창에서 Crossref 연락용 이메일을 입력하고 ‘테스트’를 누른 뒤 저장하고, Zotero 페이지에서 임팩트 팩터와 피인용 수 기록을 켜고 분위 기준과 기록할 필드를 고릅니다"></p>
 
@@ -81,10 +81,10 @@ AI는 설치할지 한 번만 묻고, 동의하면 명령줄 프로그램과 데
 설치 후에는 두 경우로 나뉩니다:
 
 - **데스크톱 확장을 설치한 경우**: 열린 설정 창의 첫 페이지에 네 페이지가 있으며, API key 외에는 바꾸지 않아도 쓸 수 있습니다:
-  - **API key**: AI가 ‘추천 설정’의 5개 항목을 모두 입력하도록 권합니다. YesCaptcha(인증 코드 자동 해결, 입력하지 않으면 일부 사이트에서 인증 코드에 막힘), EasyScholar(임팩트 팩터·분위 조회), Semantic Scholar(본문 구절 검색), Unpaywall 이메일(무료 전문 찾기), Crossref 이메일(DOI 확인). 키마다 ‘테스트’를 눌러 확인할 수 있습니다.
-  - **다운로드**: 다운로드 폴더(기본값은 ‘다운로드’ 폴더 안의 PaperSearch), 병렬 또는 순차 다운로드.
+  - **API key**: AI가 ‘추천 설정’의 5개 항목을 모두 입력하도록 권합니다. YesCaptcha(사이트 인증 시 사용), EasyScholar(임팩트 팩터·분위 조회), Semantic Scholar(본문 구절 검색), Unpaywall 이메일(무료 전문 찾기), Crossref 이메일(DOI 확인). 키마다 ‘테스트’를 눌러 확인할 수 있습니다.
+  - **다운로드**: 다운로드 폴더 위치, 병렬 또는 순차 다운로드.
   - **대기 및 알림**: 학교 로그인을 기다리는 시간, 시스템 알림.
-  - **Zotero**: Zotero에 저장하려면 여기서 켭니다.
+  - **Zotero**: 논문을 Zotero에 저장하려면 여기서 설정합니다.
 
   나중에 바꾸려면 AI에게 설정을 열어 달라고 하거나 캡슐의 톱니바퀴를 누르세요.
 - **설치하지 않은 경우**(그래픽 화면이 없는 컴퓨터이거나 확장을 원하지 않은 경우): AI가 EasyScholar, Semantic Scholar와 연락용 이메일 두 개를 권합니다([API key](#2-api-key) 참고). 터미널에서 `paper-search setup`을 실행해 입력하며, 입력 내용은 화면에 표시되지 않습니다. 입력이 끝나면 AI가 키마다 쓸 수 있는지 테스트하고 기본 다운로드 폴더를 묻습니다.
@@ -135,7 +135,7 @@ AI는 설치할지 한 번만 묻고, 동의하면 명령줄 프로그램과 데
 
 ### 1. 데스크톱 확장
 
-데스크톱 확장은 PaperSearch에 브라우저와 창을 더합니다. 학교 구독 다운로드, 보충 자료, 확인 페이지 자동 통과, 진행 캡슐, 설정 창이 모두 이 확장으로 동작합니다. 그래픽 화면과 Google Chrome이 필요합니다.
+데스크톱 확장은 PaperSearch에 브라우저와 창을 더합니다. 학교 구독 다운로드, 보충 자료, 확인 페이지 자동 통과, 진행 캡슐, 설정 창이 모두 이 확장으로 동작합니다. 그래픽 화면과 Google Chrome(Chrome이 없으면 Microsoft Edge)이 필요합니다.
 
 **학교 구독 다운로드**: 오픈 액세스 경로로 받을 수 없는 논문은 학교 구독으로 받을 수 있습니다. 프로그램이 학교가 속한 학술 인증 연합을 거쳐 출판사에 로그인하고, 학교 계정으로 다운로드합니다. 설정할 때 학교 이름만 말하면 로그인해 비 OA 논문을 받을 수 있습니다.
 
@@ -222,7 +222,7 @@ paper-search school status --format text   # 설치됐는지 확인
 
 | 기능 | 입력할 키 | 발급처 |
 |---|---|---|
-| 학교 구독 다운로드 중 이미지 인증 자동 해결 | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)([안내](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)) |
+| 학교 구독 다운로드 시 사이트 인증 | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)([안내](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)) |
 | 임팩트 팩터·분위 조회 | `EASYSCHOLAR_KEY` | [EasyScholar](https://www.easyscholar.cc/)([안내](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN)) |
 | 본문 구절 검색 | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api)([안내](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)) |
 | 무료 전문 찾기 | `PAPER_SEARCH_UNPAYWALL_EMAIL` | 발급 불필요([Unpaywall 설명](https://unpaywall.org/products/api)) |

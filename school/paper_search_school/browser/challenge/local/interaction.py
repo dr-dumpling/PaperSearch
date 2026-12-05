@@ -391,15 +391,29 @@ def click_checkbox(page: Any, *, timeout_ms: int, checkpoint: Callable[[], None]
         except Error as exc:
             # Navigation can remove the widget before its action. Browser close,
             # crash, watchdog and cancellation errors must still reach the caller.
-            if any(text in str(exc).lower() for text in (
+            # The widget's frame runs as a target of its own (another site's frame):
+            # replaced by the page, that target closes while the page stays open, and
+            # that is the frame gone, not the browser (Edge, 2026-12-05: two papers
+            # failed as "browser closed", their page still on "Just a moment...").
+            message = str(exc).lower()
+            if any(text in message for text in (
                 "frame was detached", "frame has been detached", "element is not attached",
                 "execution context was destroyed",
-            )):
+            )) or ("target page, context or browser has been closed" in message and _page_open(page)):
                 note("frame_detached")
                 unavailable = True
                 continue
             raise
     return "unavailable" if unavailable else "absent"
+
+
+def _page_open(page: Any) -> bool:
+    """The page itself is still open (a closed one, or one that cannot say, is not)."""
+    is_closed = getattr(page, "is_closed", None)
+    try:
+        return callable(is_closed) and not is_closed()
+    except Exception:
+        return False
 
 
 _CLOUDFLARE_FRAME = ("challenges.cloudflare.com", "/cdn-cgi/challenge-platform", "turnstile")

@@ -67,7 +67,7 @@ AI 只问一次要不要安装，你同意后它一次装好命令行程序和�
 
 ### 2. 配置时装上桌面扩展
 
-AI 问的那一次就包括[桌面扩展](#1-桌面扩展)：学校订阅下载（用学校账号下载非 OA 文章的全文和补充材料）、进度胶囊和设置窗口都靠它，约 100 MB，需要 Chrome（没有的话一起装）。你同意后它和命令行程序一起装好，弹出设置窗口，再问你的学校并设好。没有图形界面的电脑（如服务器）不装这个扩展，也不问。
+AI 问的那一次就包括[桌面扩展](#1-桌面扩展)：学校订阅下载（用学校账号下载非 OA 文章的全文和补充材料）、进度胶囊和设置窗口都靠它，约 100 MB，需要 Chrome 或 Edge（都没有的话一起装 Chrome）。你同意后它和命令行程序一起装好，弹出设置窗口，再问你的学校并设好。没有图形界面的电脑（如服务器）不装这个扩展，也不问。
 
 <p align="center"><img src="assets/animations/02-config.webp" width="840" alt="配置演示：AI 问你的学校，回答后设好；在设置窗口填 Crossref 联系邮箱、点“测试”、保存，再在 Zotero 页打开写入影响因子和被引次数，选好分区版本和各写到哪个字段"></p>
 
@@ -76,10 +76,10 @@ AI 问的那一次就包括[桌面扩展](#1-桌面扩展)：学校订阅下载�
 装好后分两种情况：
 
 - **装了桌面扩展**：弹出的设置窗口首页有四页，除了 API key，其他几页不改也能用：
-  - **API key**：AI 建议把“推荐配置”里的 5 项都填上：YesCaptcha（自动识别验证码，不填的话有的网站会卡在验证码上）、EasyScholar（查影响因子和分区）、Semantic Scholar（搜正文片段）、Unpaywall 邮箱（找免费全文）、Crossref 邮箱（核对 DOI）。每个 key 都能点“测试”。
-  - **下载**：下载文件夹（默认是“下载”里的 PaperSearch）、并行还是串行下载。
+  - **API key**：AI 建议把“推荐配置”里的 5 项都填上：YesCaptcha（网站验证时使用）、EasyScholar（查影响因子和分区）、Semantic Scholar（搜正文片段）、Unpaywall 邮箱（找免费全文）、Crossref 邮箱（核对 DOI）。每个 key 都能点“测试”。
+  - **下载**：下载文件夹位置、并行还是串行下载。
   - **等待和提醒**：等你登录学校的时间、系统通知。
-  - **Zotero**：要存进 Zotero 时在这里打开。
+  - **Zotero**：要把论文存进 Zotero 的，需要在这里配置。
 
   之后想改，让 AI 打开设置，或点胶囊上的齿轮。
 - **没装**（没有图形界面的电脑，或你不要这个扩展）：AI 建议填 EasyScholar、Semantic Scholar 和两个联系邮箱（也见 [API key](#2-api-key)），你在终端运行 `paper-search setup` 填入，输入时不显示；填完 AI 逐个测试能不能用，再问默认下载文件夹。
@@ -130,7 +130,7 @@ AI 问的那一次就包括[桌面扩展](#1-桌面扩展)：学校订阅下载�
 
 ### 1. 桌面扩展
 
-桌面扩展给 PaperSearch 加上浏览器和窗口：学校订阅下载、补充材料、自动过人机验证、进度胶囊和设置窗口都靠它。需要图形界面和 Google Chrome。
+桌面扩展给 PaperSearch 加上浏览器和窗口：学校订阅下载、补充材料、自动过人机验证、进度胶囊和设置窗口都靠它。需要图形界面和 Google Chrome（没有 Chrome 时用 Microsoft Edge）。
 
 **学校订阅下载**：开放渠道下不到的论文，可以借你学校的订阅来下：程序经你学校所属的学术身份联盟登录出版社，用学校账号下载。配置时只要说出学校名称，即可登录下载非OA文献。
 
@@ -217,7 +217,7 @@ paper-search school status --format text   # 查看是否装好
 
 | 功能                             | 要填的 key                       | 去哪里申请                                                                                                                          |
 | -------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| 学校订阅下载时自动识别图片验证码 | `YESCAPTCHA_KEY`               | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)（[申请教程](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)）                               |
+| 学校订阅下载时的网站验证         | `YESCAPTCHA_KEY`               | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)（[申请教程](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)）                               |
 | 查影响因子和分区                 | `EASYSCHOLAR_KEY`              | [EasyScholar](https://www.easyscholar.cc/)（[申请教程](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN)）                                   |
 | 搜正文片段                       | `SEMANTIC_SCHOLAR_API_KEY`     | [Semantic Scholar](https://www.semanticscholar.org/product/api)（[申请教程](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)）              |
 | 下载时找免费全文                 | `PAPER_SEARCH_UNPAYWALL_EMAIL` | 不用申请（[Unpaywall 说明](https://unpaywall.org/products/api)）                                                                     |

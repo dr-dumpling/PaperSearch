@@ -61,14 +61,14 @@ export function summariesAfter(summaries: ReleaseSummary[], after: string, upTo 
 }
 
 /**
- * What a check shows: the versions after the one installed up to the newest (at most ``limit``), or, the newest
- * installed, its own sentence.
+ * What a check shows: the versions after the one installed up to the newest (at most ``limit``); nothing when the one
+ * installed is the newest (user, 2026-12-02: 更新内容 only when there is a newer version). `update notes` gives the
+ * installed one's own sentence by itself.
  */
 export function changesFor(summaries: ReleaseSummary[], current: string, latest: string, limit = SHOWN_IN_WINDOW): ReleaseSummary[] {
   const installed = numbers(current), newest = numbers(latest);
-  if (!installed) return [];
-  if (newest && compare(newest, installed) > 0) return summariesAfter(summaries, current, latest).slice(0, limit);
-  return summaries.filter((s) => s.version === releaseOf(current));
+  if (!installed || !newest || compare(newest, installed) <= 0) return [];
+  return summariesAfter(summaries, current, latest).slice(0, limit);
 }
 
 /** A version's line: "0.8.2：本版…" in Chinese, "0.8.2: This release …" in English. */

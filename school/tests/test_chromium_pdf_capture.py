@@ -145,6 +145,30 @@ class ChromiumPDFCaptureTests(unittest.TestCase):
         captured = downloader._capture_pdf(page, result.doi, result)
         return captured, downloader, session, pdf_bytes, pdf_url
 
+    def test_the_page_the_click_opened_is_not_tried_again(self):
+        # JCI (Windows 2026-12-03): its PDF control opens /pdf, a page around the PDF whose download is a form to
+        # .../pdf/render.pdf. /pdf, read again there without a PDF, was tried once more as an address and took the
+        # step's minute; the page's other PDF address is next.
+        wrapper = "https://www.jci.org/articles/view/211451/pdf"
+        render = "https://www.jci.org/articles/view/211451/version/1/pdf/render.pdf"
+        downloader = PublisherBatchDownloader(config={}, profile=ELSEVIER_PROFILE)
+        downloader._return_to_record_article_if_needed = Mock()
+        downloader._click_pdf_entry = Mock(return_value=True)
+        downloader._pdf_candidates = Mock(return_value=[wrapper, render])
+        downloader._fetch_page_state_pdf = Mock(return_value=(None, "", None))
+        downloader._should_use_async_pdf_navigation = Mock(return_value=True)
+        downloader._capture_pdf_via_async_navigation = Mock(return_value=(None, ""))
+        page = Mock()
+        page.url = wrapper
+        page.context.browser.browser_type.name = "chromium"
+        page.title.return_value = ""
+        page.locator.return_value.inner_text.return_value = ""
+        result = DownloadResult(doi="10.1172/jci211451", status="failed")
+        downloader._capture_pdf(page, result.doi, result)
+        tried = [call.args[1] for call in downloader._capture_pdf_via_async_navigation.call_args_list]
+        self.assertEqual(tried, [render])
+        self.assertIn("pdf_candidate_skipped", [event["state"] for event in result.events])
+
     def test_authorized_browser_response_is_saved_without_http_replay(self):
         captured, downloader, session, body, url = self.capture()
         self.assertEqual(captured, (body, url, None))

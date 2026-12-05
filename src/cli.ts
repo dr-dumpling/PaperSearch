@@ -1135,7 +1135,7 @@ async function offerSchoolInstall(
   const answer = install
     ? "y"
     : await session.line(
-      "Install the desktop extension? It downloads papers through your school's subscription in your Google Chrome, and opens the progress and settings windows. [y/N]: ",
+      "Install the desktop extension? It downloads papers through your school's subscription in your Google Chrome (Microsoft Edge when there is no Chrome), and opens the progress and settings windows. [y/N]: ",
     );
   if (!/^y(es)?$/i.test(answer.trim())) return { installed: false, asked: true };
   try {

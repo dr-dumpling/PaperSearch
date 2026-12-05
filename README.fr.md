@@ -72,7 +72,7 @@ L'IA demande une seule fois si elle peut installer ; avec votre accord, elle ins
 
 ### 2. Ajouter l'extension de bureau pendant la configuration
 
-Cette unique question inclut l'[extension de bureau](#1-extension-de-bureau) : le téléchargement via l'établissement (texte intégral et annexes des articles non OA avec votre compte d'établissement), la capsule de progression et la fenêtre Réglages passent par elle ; elle pèse environ 100 Mo et demande Chrome (installé en même temps s'il manque). Avec votre accord, elle est installée avec le programme en ligne de commande, la fenêtre Réglages s'ouvre, puis l'IA demande votre établissement et le configure. Sur un ordinateur sans interface graphique (un serveur, par exemple), l'extension n'est ni installée ni proposée.
+Cette unique question inclut l'[extension de bureau](#1-extension-de-bureau) : le téléchargement via l'établissement (texte intégral et annexes des articles non OA avec votre compte d'établissement), la capsule de progression et la fenêtre Réglages passent par elle ; elle pèse environ 100 Mo et demande Chrome ou Edge (Chrome est installé en même temps s'il n'y a ni l'un ni l'autre). Avec votre accord, elle est installée avec le programme en ligne de commande, la fenêtre Réglages s'ouvre, puis l'IA demande votre établissement et le configure. Sur un ordinateur sans interface graphique (un serveur, par exemple), l'extension n'est ni installée ni proposée.
 
 <p align="center"><img src="assets/animations/02-config.en.webp" width="840" alt="Démonstration de la configuration : l'IA demande votre établissement et le configure ; dans la fenêtre Réglages, saisissez l'adresse e-mail de contact Crossref, cliquez sur « Tester » et enregistrez, puis, sur la page Zotero, activez l'écriture du facteur d'impact et des citations, et choisissez le classement et les champs"></p>
 
@@ -81,10 +81,10 @@ Cette unique question inclut l'[extension de bureau](#1-extension-de-bureau) : l
 Une fois l'installation faite, deux cas :
 
 - **Avec l'extension de bureau** : la fenêtre Réglages qui s'ouvre liste quatre pages ; à part API key, elles fonctionnent telles quelles :
-  - **API key** : l'IA conseille de remplir les 5 de « Recommandé » : YesCaptcha (résout les codes de vérification ; sans lui, certains sites restent bloqués dessus), EasyScholar (facteur d'impact et rang), Semantic Scholar (extraits de texte), l'e-mail Unpaywall (textes intégraux gratuits) et l'e-mail Crossref (vérification des DOI). Chaque clé a son bouton « Tester ».
-  - **Téléchargements** : le dossier de téléchargement (PaperSearch dans votre dossier Téléchargements par défaut), téléchargement en parallèle ou en série.
+  - **API key** : l'IA conseille de remplir les 5 de « Recommandé » : YesCaptcha (utilisé pour la vérification des sites), EasyScholar (facteur d'impact et rang), Semantic Scholar (extraits de texte), l'e-mail Unpaywall (textes intégraux gratuits) et l'e-mail Crossref (vérification des DOI). Chaque clé a son bouton « Tester ».
+  - **Téléchargements** : l'emplacement du dossier de téléchargement, téléchargement en parallèle ou en série.
   - **Attente et alertes** : le temps d'attente de la connexion à l'établissement, les notifications du système.
-  - **Zotero** : activez ici l'enregistrement dans Zotero.
+  - **Zotero** : pour enregistrer les articles dans Zotero, configurez-le ici.
 
   Pour les modifier ensuite, demandez à l'IA d'ouvrir les réglages, ou cliquez sur la roue dentée de la capsule.
 - **Sans** (ordinateur sans interface graphique, ou extension refusée) : l'IA conseille EasyScholar, Semantic Scholar et les deux adresses e-mail de contact (voir aussi [Clés API](#2-clés-api)) ; vous les saisissez en lançant `paper-search setup` dans un terminal, la saisie restant masquée ; ensuite, l'IA vérifie une à une qu'elles fonctionnent et demande le dossier de téléchargement par défaut.
@@ -135,7 +135,7 @@ Comparaison des fonctions :
 
 ### 1. Extension de bureau
 
-L'extension de bureau donne à PaperSearch un navigateur et des fenêtres : le téléchargement via l'établissement, les annexes, le passage automatique des vérifications, la capsule de progression et la fenêtre Réglages passent par elle. Elle demande une interface graphique et Google Chrome.
+L'extension de bureau donne à PaperSearch un navigateur et des fenêtres : le téléchargement via l'établissement, les annexes, le passage automatique des vérifications, la capsule de progression et la fenêtre Réglages passent par elle. Elle demande une interface graphique et Google Chrome (Microsoft Edge s'il n'y a pas Chrome).
 
 **Téléchargement via l'établissement** : les articles introuvables par les voies ouvertes peuvent passer par les abonnements de votre établissement : le programme se connecte aux éditeurs via la fédération d'identité académique dont fait partie votre établissement, avec votre compte d'établissement. À la configuration, il suffit de donner le nom de votre établissement pour vous connecter et télécharger les articles non OA.
 
@@ -222,7 +222,7 @@ Elles se répartissent en quatre groupes selon leur usage : demandez les clés d
 
 | Fonction | Clé à saisir | Où l'obtenir |
 |---|---|---|
-| Résoudre les vérifications en images pendant le téléchargement via l'établissement | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/) ([guide](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)) |
+| Vérification des sites pendant le téléchargement via l'établissement | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/) ([guide](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)) |
 | Facteur d'impact et rang | `EASYSCHOLAR_KEY` | [EasyScholar](https://www.easyscholar.cc/) ([guide](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN)) |
 | Rechercher des extraits de texte | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api) ([guide](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)) |
 | Trouver le texte gratuit lors du téléchargement | `PAPER_SEARCH_UNPAYWALL_EMAIL` | Sans inscription ([à propos d'Unpaywall](https://unpaywall.org/products/api)) |

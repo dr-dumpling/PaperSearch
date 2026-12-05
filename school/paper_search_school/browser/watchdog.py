@@ -27,11 +27,17 @@ paper ends as ``browser_unresponsive`` and the other windows' papers go on; the
 client takes the batch's next papers to a new backend once they are done. Ending
 them all, or stopping the watch after the first, left another window's stuck call
 waiting for the 20-minute item timeout (Windows, 2026-11-30).
+
+A call cancelled here that still has not returned ``CANCEL_GRACE_SEC`` later means
+the driver no longer answers at all: the backend exits (:func:`_stuck_past_cancel`),
+its browser closing with the driver, and the client takes the batch's next papers
+to a new backend.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import sys
 import threading
 import types
@@ -62,6 +68,12 @@ _installed = False
 # _ThreadState): a Playwright default timeout of 30 s otherwise passes without a
 # trace (Sage, 2026-11-02).
 SLOW_CALL_SEC = 10
+# A call cancelled for running past its time (check) that has still not returned after this: the driver no longer
+# answers. A JCI window's Page.screenshot cancelled at 90 s never returned, the other window's call neither, and the
+# batch stood still for the client's 20-minute item timeout (Windows, 2026-12-04). The backend exits instead.
+CANCEL_GRACE_SEC = 30
+#: The backend's exit code then, for its log and the client.
+STUCK_EXIT_CODE = 75
 fired: dict[str, Any] | None = None
 
 
@@ -88,6 +100,8 @@ def _new_period() -> dict[str, Any]:
 _states: dict[int, _ThreadState] = {}
 # A window's calls already cancelled (check): each once.
 _window_cancelled: set[int] = set()
+# When each call was cancelled by check (window or process), while it has not returned.
+_cancelled_at: dict[int, float] = {}
 
 
 def _thread() -> int:
@@ -352,6 +366,7 @@ def install(limit_sec: float = LIMIT_SEC) -> None:
                 _call_deadlines.pop(key, None)
                 _abandoned.discard(key)
                 _window_cancelled.discard(key)
+                _cancelled_at.pop(key, None)
                 elapsed = time.monotonic() - started
                 period = state.period
                 period["calls"] += 1
@@ -380,8 +395,38 @@ def _report_slow(on_slow_call: Any, name: str, seconds: float, ended: str) -> No
 
 
 def _watch(limit_sec: float) -> None:
-    while not check(limit_sec):
+    # Also after the process's calls were ended (check is True then): a cancelled call that never returns.
+    while True:
+        check(limit_sec)
+        if _stuck_past_cancel(time.monotonic()):
+            return
         time.sleep(0.25)
+
+
+def _stuck_past_cancel(now: float, grace_sec: float = CANCEL_GRACE_SEC) -> bool:
+    """A call cancelled by :func:`check` that is still running ``grace_sec`` later: the driver does not answer, and
+    nothing on that thread can go on. Log it with every thread's stack and end the backend (:func:`_exit_stuck`)."""
+    stuck = [(key, _inflight[key], at) for key, at in list(_cancelled_at.items())
+             if key in _inflight and now - at > grace_sec]
+    if not stuck:
+        return False
+    key, entry, at = min(stuck, key=lambda found: found[2])
+    started, name = entry[:2]
+    log.warning("browser_stuck: %s cancelled %ss ago (running %ss) has not returned; the backend exits; caller:\n%s",
+                name, int(now - at), int(now - started), "".join(entry[2]))
+    try:
+        from ..log import dump_stacks
+
+        dump_stacks(f"browser_stuck: {name} cancelled {int(now - at)}s ago has not returned")
+    finally:
+        _exit_stuck()
+    return True
+
+
+def _exit_stuck() -> None:
+    """End the backend now: its stuck thread never returns, so nothing can end it otherwise."""
+    logging.shutdown()
+    os._exit(STUCK_EXIT_CODE)
 
 
 def _what_ended(key: int, entry: tuple, deadlines: dict, now: float, limit_sec: float) -> dict[str, Any]:
@@ -413,6 +458,7 @@ def _end_window(state: _ThreadState, key: int, entry: tuple, deadlines: dict, no
     for other_key, other in list(_inflight.items()):
         if len(other) > 6 and other[6] == entry[6] and other_key not in _window_cancelled:
             _window_cancelled.add(other_key)
+            _cancelled_at.setdefault(other_key, now)
             loop, coro = other[3], other[4]
             if loop is not None and not loop.is_closed():
                 loop.call_soon_threadsafe(_cancel, coro)
@@ -450,6 +496,7 @@ def check(limit_sec: float) -> bool:
 
     dump_stacks(f"{failure_code()}: {name} waited {fired['seconds']}s")
     if loop is not None and not loop.is_closed():
+        _cancelled_at.setdefault(key, now)
         loop.call_soon_threadsafe(_cancel, coro)
     return True
 

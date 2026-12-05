@@ -1877,9 +1877,9 @@ function aboutAction() {
     + esc("检查更新") + "</button></div>";
 }
 // 更新内容 (user, 2026-12-01): what each version changed, one sentence each, the first of its release notes, as the check
-// gives them (releaseNotes.ts): the versions after this one up to the newest, five at most, or this one's when it is the
-// newest. Chinese and Traditional Chinese each their own sentence, every other language the English one; 完整说明 opens
-// the Releases on GitHub.
+// gives them (releaseNotes.ts): the versions after this one up to the newest, five at most; none when this one is the
+// newest, so nothing shows then (user, 2026-12-02). Chinese and Traditional Chinese each their own sentence, every other
+// language the English one; 完整说明 opens the Releases on GitHub.
 function aboutChanges() {
   const changes = versionCheck.state === "done" && Array.isArray(versionCheck.changes) ? versionCheck.changes : [];
   if (!changes.length || updateRun.state === "running" || (updateRun.state === "done" && updateRun.reopen)) return "";

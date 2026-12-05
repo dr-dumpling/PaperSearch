@@ -68,7 +68,7 @@ export async function installSchool(host, options, context) {
         browser: () => installBrowser(host, paths, options, context, record),
         config: () => writeConfig(host, paths, options, context, record),
         school: () => askSchool(host, paths, options, context, record),
-        notifications: () => askNotifications(host, paths, context, record),
+        notifications: () => askNotifications(host, paths, options, context, record),
         check: () => selfCheck(paths, context),
     };
     for (const step of INSTALL_STEPS) {
@@ -168,7 +168,7 @@ const STEP_LABELS = {
     uv: "准备 uv",
     python: `准备 Python ${PYTHON_VERSION} 和虚拟环境`,
     backend: "安装机构下载后端和依赖",
-    browser: "检查 Google Chrome",
+    browser: "检查 Google Chrome 或 Microsoft Edge",
     config: "写入配置",
     school: "学校",
     notifications: "系统通知偏好",
@@ -178,14 +178,14 @@ function describePlan(host, paths, options) {
     host.log("将要安装 PaperSearch 桌面扩展：");
     host.log(`  安装目录：${paths.root}（uv、Python ${PYTHON_VERSION}、虚拟环境、安装记录）`);
     host.log(options.browser === "chrome"
-        ? "  浏览器：使用你电脑上的 Google Chrome（下载时用单独的浏览器资料，不动你日常用的 Chrome），不另下载浏览器"
+        ? "  浏览器：使用你电脑上的 Google Chrome，没有时用 Microsoft Edge（下载时用单独的浏览器资料，不动你日常用的浏览器），不另下载浏览器"
         : "  浏览器：使用你的 ego lite，不另下载浏览器");
     host.log("  学校配置和登录会话：保留在原数据目录，不受安装影响");
     host.log("  需要下载约 100 MB；会把 PaperSearch 配置改为启用这个后端");
 }
-const CHROME_MISSING = `没有找到 Google Chrome：请先从 ${CHROME_DOWNLOAD_URL} 安装 Chrome，再运行 paper-search school install`;
-const CHROME_GONE = `没有找到 Google Chrome：机构下载要用它，请从 ${CHROME_DOWNLOAD_URL} 安装`;
-/** Chrome at its usual place, or at ``chrome_executable`` in the backend's config. */
+const CHROME_MISSING = `没有找到 Google Chrome 或 Microsoft Edge：请先从 ${CHROME_DOWNLOAD_URL} 安装 Chrome，再运行 paper-search school install`;
+const CHROME_GONE = `没有找到 Google Chrome 或 Microsoft Edge：机构下载要用其中一个，请从 ${CHROME_DOWNLOAD_URL} 安装 Chrome`;
+/** Chrome (or Edge) at its usual place, or at ``chrome_executable`` in the backend's config. */
 function chromeFound(host, context) {
     if (host.platform === "linux")
         return true; // the backend searches PATH; the browser step checks
@@ -465,7 +465,8 @@ async function browserProbe(host, paths, context) {
     return JSON.parse(result.stdout.trim().split("\n").pop() || "{}");
 }
 function outdatedChrome(chrome) {
-    return `Google Chrome ${chrome.version} 低于测试过的 ${chrome.tested}：请先更新 Chrome（菜单 → 帮助 → 关于 Google Chrome）`;
+    const name = chrome.browser || "Google Chrome";
+    return `${name} ${chrome.version} 低于测试过的 ${chrome.tested}：请先更新 ${name}`;
 }
 async function installBrowser(host, paths, options, context, record) {
     const probe = await browserProbe(host, paths, context);
@@ -473,7 +474,7 @@ async function installBrowser(host, paths, options, context, record) {
         if (!probe.chrome?.browser)
             throw new Error(CHROME_MISSING);
         record.chrome = { path: probe.chrome.path, version: probe.chrome.version };
-        host.log(`  Google Chrome ${probe.chrome.version || "（版本未知）"}：${probe.chrome.path}；${probe.chrome.driver}`);
+        host.log(`  ${probe.chrome.browser} ${probe.chrome.version || "（版本未知）"}：${probe.chrome.path}；${probe.chrome.driver}`);
         if (probe.chrome.outdated)
             host.log(`  注意：${outdatedChrome(probe.chrome)}`);
     }
@@ -536,12 +537,20 @@ async function askSchool(host, paths, options, context, record) {
     else
         warn(record, NO_SCHOOL);
 }
-async function askNotifications(host, paths, context, record) {
+async function askNotifications(host, paths, options, context, record) {
     const env = { SCHOOL_DATA_DIR: context.dataDir };
     const result = await check(host.run(paths.executable, ["config", "get", "progress_notify"], { env }), "读取系统通知设置失败");
     const current = JSON.parse(result.stdout).progress_notify;
     if (typeof current !== "boolean")
         throw new Error("系统通知设置必须为 true 或 false");
+    const keep = (enabled) => {
+        record.notifications = enabled;
+        host.log(`系统通知已${enabled ? "开启" : "关闭"}；胶囊的琥珀色提醒始终保留。`);
+    };
+    // --yes asks nothing here either and keeps the setting, as Enter does (user, 2026-12-02: run over SSH with --yes,
+    // the install waited two hours on this question, its input never closed).
+    if (options.yes)
+        return keep(current);
     for (let attempt = 0; attempt < 3; attempt++) {
         const answer = (await host.ask(`需要登录或手动处理时，是否发送系统通知？[y/n，回车保留${current ? "开启" : "关闭"}]（以后可在胶囊齿轮中修改）：`)).trim();
         if (answer && !/^(?:y(?:es)?|n(?:o)?)$/i.test(answer)) {
@@ -551,9 +560,7 @@ async function askNotifications(host, paths, context, record) {
         const enabled = answer ? /^y(?:es)?$/i.test(answer) : current;
         if (answer)
             await check(host.run(paths.executable, ["config", "set", "progress_notify", String(enabled)], { env }), "保存系统通知设置失败");
-        record.notifications = enabled;
-        host.log(`系统通知已${enabled ? "开启" : "关闭"}；胶囊的琥珀色提醒始终保留。`);
-        return;
+        return keep(enabled);
     }
     throw new Error("尚未选择系统通知偏好，请重新运行安装命令继续配置");
 }
@@ -809,11 +816,11 @@ export function renderStatusText(status) {
         const chrome = status.versions?.chrome;
         lines.push(`  浏览器：${r.browser === "ego"
             ? `ego lite${status.versions?.ego || r.ego ? `（${status.versions?.ego || r.ego}）` : ""}`
-            : r.browser === "camoufox" ? "camoufox（已停用，运行 paper-search school update 改用 Google Chrome）" : "Google Chrome"}`);
+            : r.browser === "camoufox" ? "camoufox（已停用，运行 paper-search school update 改用 Google Chrome）" : chrome?.browser || "Google Chrome"}`);
         if (chrome) {
             lines.push(chrome.browser
-                ? `  Google Chrome：${chrome.version || "版本未知"}（${chrome.path}；测试过的版本 ${chrome.tested}）`
-                : "  Google Chrome：没有找到");
+                ? `  ${chrome.browser}：${chrome.version || "版本未知"}（${chrome.path}；测试过的版本 ${chrome.tested}）`
+                : "  Google Chrome 或 Microsoft Edge：没有找到");
             if (chrome.driver)
                 lines.push(`  驱动：${chrome.driver}`);
         }

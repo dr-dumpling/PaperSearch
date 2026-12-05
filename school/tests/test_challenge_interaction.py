@@ -419,3 +419,19 @@ def test_a_managed_challenge_is_waited_for_without_repeated_presses(wait_case, m
     assert clicked.call_count == 1  # one look, then the page is simply waited for
     assert any(event["state"] == "challenge_managed" for event in c.result.events)
     assert not any(event["state"] == "challenge_interaction" for event in c.result.events)
+
+
+def test_a_widget_frames_own_target_closing_is_the_frame_gone_while_the_page_stays_open():
+    # Edge, 2026-12-05: Cloudflare replaced its widget frame (a target of its own) and two papers failed as
+    # "browser closed" though their page was still on "Just a moment...".
+    from paper_search_school.browser.driver import Error
+    page, frame, _, _ = widget()
+    frame.locator.return_value.count.side_effect = Error("Locator.count: Target page, context or browser has been closed")
+    page.is_closed = lambda: False
+    reasons = []
+    assert interaction.click_checkbox(page, timeout_ms=750, checkpoint=Mock(), observation=reasons.append) == "unavailable"
+    assert reasons == ["frame_detached"]
+    # The page itself closed (the user closed the browser): that still reaches the caller.
+    page.is_closed = lambda: True
+    with pytest.raises(Error):
+        interaction.click_checkbox(page, timeout_ms=750, checkpoint=Mock())

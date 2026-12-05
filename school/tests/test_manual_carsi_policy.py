@@ -423,3 +423,28 @@ class FormPdfAddressTests(unittest.TestCase):
                 self.assertNotIn('https://www.journals.example/search?q=x', d._pdf_candidates(page, '10.1484/j.cnt.5.154847'))
             finally:
                 browser.close()
+
+    def test_a_forms_captcha_token_is_not_part_of_its_pdf_address(self):
+        # JCI (Windows 2026-12-03): its "Download PDF" form carries g-recaptcha-response=empty; with it the address
+        # answered the page around the PDF, without it the PDF.
+        from patchright.sync_api import sync_playwright
+        page_html = ('<form id="download_pdf_form" action="/articles/view/211451/version/1/pdf/render.pdf">'
+                     '<input type="hidden" name="g-recaptcha-response" value="empty">'
+                     '<input type="hidden" name="cf-turnstile-response" value="">'
+                     '<input type="hidden" name="h-captcha-response" value="">'
+                     '<input type="hidden" name="format" value="full"><button>Download PDF (1000.38 KB)</button></form>')
+        with sync_playwright() as p:
+            browser = p.chromium.launch(channel='chrome', headless=True)
+            try:
+                context = browser.new_context(service_workers='block')
+                context.route('**/*', lambda route: route.fulfill(status=200, content_type='text/html', body=page_html))
+                page = context.new_page()
+                page.goto('https://www.journals.example/articles/view/211451/pdf')
+                d = PublisherBatchDownloader({}, profile=PublisherProfile(name='Fixture', article_url_template='https://doi.org/{doi}',
+                    pdf_url_templates=(), success_url_markers=('journals.example/articles/',), auth_url_markers=(),
+                    auth_title_markers=(), sso_text_markers=(), base_domains=('journals.example',)), login_timeout_sec=10)
+                links = d._page_pdf_links(page)['links']
+                self.assertIn('https://www.journals.example/articles/view/211451/version/1/pdf/render.pdf?format=full', links)
+                self.assertFalse([link for link in links if 'captcha' in link or 'turnstile' in link])
+            finally:
+                browser.close()

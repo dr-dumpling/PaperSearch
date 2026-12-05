@@ -176,3 +176,32 @@ def test_the_package_imports_neither_playwright_nor_camoufox():
     root = Path(backend.__file__).resolve().parents[1]
     imports = re.compile(r"^\s*(?:from|import)\s+(?:playwright|camoufox)\b", re.M)
     assert [str(p.relative_to(root)) for p in root.rglob("*.py") if imports.search(p.read_text(encoding="utf-8"))] == []
+
+
+def test_edge_when_there_is_no_chrome(tmp_path, monkeypatch):
+    # Microsoft Edge when there is no Chrome (user, 2026-12-05); Chrome first when both are there.
+    found = {"microsoft-edge": tmp_path / "microsoft-edge"}
+    for path in found.values():
+        path.write_text("")
+    monkeypatch.setattr(backend.sys, "platform", "linux")
+    monkeypatch.setattr(backend.shutil, "which", lambda name: str(found[name]) if name in found else None)
+    assert backend.find_chrome({}) == found["microsoft-edge"]
+    assert backend.browser_name(found["microsoft-edge"]) == "Microsoft Edge"
+    found["google-chrome"] = tmp_path / "google-chrome"
+    found["google-chrome"].write_text("")
+    assert backend.find_chrome({}) == found["google-chrome"]
+    assert backend.browser_name(found["google-chrome"]) == "Google Chrome"
+    # A program set by chrome_executable, elsewhere: its own name.
+    assert backend.browser_name(tmp_path / "chromium") == "chromium"
+
+
+def test_any_browser_on_an_older_engine_is_reported(tmp_path, monkeypatch):
+    # The same rule for every browser: its major (Chromium) version against the tested one.
+    edge = tmp_path / "msedge.exe"
+    monkeypatch.setattr(backend, "find_chrome", lambda config=None: edge)
+    monkeypatch.setattr(backend, "_browser_candidates", lambda: [("Microsoft Edge", edge)])
+    monkeypatch.setattr(backend, "chrome_version", lambda executable: "156.0.4300.1")
+    report = backend.browser_check({})
+    assert (report["browser"], report["tested"], report["outdated"]) == ("Microsoft Edge", backend.TESTED_CHROME, False)
+    monkeypatch.setattr(backend, "chrome_version", lambda executable: "155.0.9999.1")
+    assert backend.browser_check({})["outdated"]

@@ -1,12 +1,17 @@
 {
   "name": "papersearch",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "description": "PaperSearch: an agent-friendly command for searching and downloading academic papers from multiple sources.",
   "main": "dist/cli.js",
   "type": "module",
   "paperSearch": {
     "proFeatures": false,
     "releaseSummaries": {
+      "0.8.5": {
+        "zh": "本版新增学校订阅可通过 Microsoft Edge 下载，修复并行下载时同一网站多篇文章的人机验证问题，修改为只在有新版本时显示“更新内容”。",
+        "zh-Hant": "本版新增學校訂閱可通過 Microsoft Edge 下載，修復平行下載時同一網站多篇文章的人機驗證問題，修改為只在有新版本時顯示「更新內容」。",
+        "en": "This release adds Microsoft Edge for school subscription downloads, fixes website verification when parallel downloads fetch several papers from one site, and shows \"What's new\" only when a newer version exists."
+      },
       "0.8.4": {
         "zh": "本版在设置窗口和命令行列出每个版本的一句话更新说明，进度窗口和设置窗口最高为半个屏幕，并把 YesCaptcha 排到推荐配置的第一位。",
         "zh-Hant": "本版在設定視窗和命令行列出每個版本的一句話更新說明，進度視窗和設定視窗最高為半個螢幕，並把 YesCaptcha 排到推薦配置的第一位。",
@@ -51,11 +56,6 @@
         "zh": "本版将下载内容改为 PDF 和补充材料两种、可单独或同时获取，支持保存多所学校并为批量下载指定学校，批量下载可以命名文件夹、生成结果清单且不再限制篇数，学校登录可保存 30 天，许可证改为 AGPL-3.0，并改进学校登录、PDF 身份核对和大文件下载的可靠性。",
         "zh-Hant": "本版將下載內容改為 PDF 和補充材料兩種、可單獨或同時獲取，支援儲存多所學校並為批次下載指定學校，批次下載可以命名資料夾、生成結果清單且不再限制篇數，學校登入可儲存 30 天，許可證改為 AGPL-3.0，並改進學校登入、PDF 身份核對和大檔案下載的可靠性。",
         "en": "This release splits download content into PDFs and supplementary materials that can be requested separately or together, saves several schools and lets a batch use a chosen one, lets batch downloads be named, list their results and run without a paper limit, keeps the school login for 30 days, changes the license to AGPL-3.0, and makes school logins, PDF identity checks and large downloads more reliable."
-      },
-      "0.6.11": {
-        "zh": "本版在批量下载中网络中断时暂停等待、网络恢复后重新下载，并修复“接着下”重新核对已确认没有补充材料的论文、在进度窗口终止批量后未处理的论文计为失败、仅下载补充材料时成功列表分类有误，以及结束卡片上的失败原因不能同时展开的问题。",
-        "zh-Hant": "本版在批次下載中網路中斷時暫停等待、網路恢復後重新下載，並修復「接著下」重新核對已確認沒有補充材料的論文、在進度視窗終止批次後未處理的論文計為失敗、僅下載補充材料時成功列表分類有誤，以及結束卡片上的失敗原因不能同時展開的問題。",
-        "en": "This release pauses a batch download while the network is down and downloads the affected paper again once it returns, and fixes resuming a batch checking again papers already found to have no supplementary materials, unprocessed papers being counted as failed after a batch was stopped in the progress window, the success list of supplementary-only batches being grouped incorrectly, and failure reasons on the finished card not staying open together."
       }
     }
   },

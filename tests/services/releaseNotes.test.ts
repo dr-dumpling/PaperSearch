@@ -30,13 +30,16 @@ describe("one-sentence release notes", () => {
     expect(summariesOf(undefined)).toEqual([]);
   });
 
-  it("shows the versions after the installed one, five at most, or the installed one's own", () => {
+  it("shows the versions after the installed one, five at most, and nothing when it is the newest", () => {
     const all = summariesOf(pkgWith(["0.9.0", "0.8.9", "0.8.8", "0.8.7", "0.8.6", "0.8.5", "0.8.4", "0.8.3"]));
     expect(changesFor(all, "0.8.3", "0.8.6").map((s) => s.version)).toEqual(["0.8.6", "0.8.5", "0.8.4"]);
     expect(changesFor(all, "0.8.3", "0.9.0").map((s) => s.version)).toEqual(["0.9.0", "0.8.9", "0.8.8", "0.8.7", "0.8.6"]);
-    expect(changesFor(all, "0.8.6", "0.8.6").map((s) => s.version)).toEqual(["0.8.6"]);
-    // The private install's version: its release's.
-    expect(changesFor(all, "0.8.6-private", "0.8.6-private").map((s) => s.version)).toEqual(["0.8.6"]);
+    // Up to date, or the newest not known: nothing (更新内容 only when there is a newer version).
+    expect(changesFor(all, "0.8.6", "0.8.6")).toEqual([]);
+    expect(changesFor(all, "0.8.6", "")).toEqual([]);
+    // The private install's versions: their releases'.
+    expect(changesFor(all, "0.8.5-private", "0.8.6-private").map((s) => s.version)).toEqual(["0.8.6"]);
+    expect(changesFor(all, "0.8.6-private", "0.8.6-private")).toEqual([]);
     expect(changesFor(all, "1.0.0", "0.9.0")).toEqual([]);
     expect(summariesAfter(all, "0.8.7").map((s) => s.version)).toEqual(["0.9.0", "0.8.9", "0.8.8"]);
     expect(mergeSummaries(summariesOf(pkgWith(["0.8.5"])), all.slice(0, 2)).map((s) => s.version)).toEqual(["0.9.0", "0.8.9", "0.8.5"]);
@@ -78,10 +81,10 @@ describe("one-sentence release notes", () => {
       queryLatest: async () => ({ version: "0.8.5", registry: NPM_OFFICIAL, summaries: summariesOf(pkgWith(["0.8.5", "0.8.4"])) }) });
     expect(result).toMatchObject({ ok: true, updateAvailable: true, releaseNotesUrl: RELEASES });
     expect(result.changes?.map((s) => s.version)).toEqual(["0.8.5", "0.8.4"]);
-    // Up to date: the installed version's own, from its package.json when the answer has none.
+    // Up to date: none, though its own package.json has its sentence (更新内容 only when there is a newer version).
     const same = await checkForUpdate({ current: "0.8.3", dataRoot, summaries: summariesOf(pkgWith(["0.8.3"])),
       queryLatest: async () => "0.8.3" });
-    expect(same.changes?.map((s) => s.version)).toEqual(["0.8.3"]);
+    expect(same).toMatchObject({ ok: true, updateAvailable: false, changes: [] });
     rmSync(dataRoot, { recursive: true, force: true });
   });
 

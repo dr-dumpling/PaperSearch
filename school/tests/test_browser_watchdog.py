@@ -63,6 +63,35 @@ class WatchdogTests(unittest.TestCase):
             self.assertTrue(watchdog.check(90))
         self.assertEqual(watchdog.fired["call"], "Page.evaluate")
 
+    def test_a_cancelled_call_that_never_returns_ends_the_backend(self):
+        """Windows, 2026-12-04 (JCI): a window's Page.screenshot ran 90 s and was cancelled, and never returned; the
+        backend stood still for the client's 20-minute item timeout. A call still running CANCEL_GRACE_SEC after
+        its cancel ends the backend, once; a cancelled call that returned, or one not yet past the grace, does not."""
+        self.addCleanup(watchdog._cancelled_at.clear)
+        self.addCleanup(watchdog._window_cancelled.clear)
+        now = time.monotonic()
+        loop = MagicMock(); loop.is_closed.return_value = False
+        watchdog._states[905] = watchdog._ThreadState()
+        watchdog._states[905].window = True
+        self.addCleanup(watchdog._states.pop, 905, None)
+        watchdog._inflight[1] = (now - 100, "Page.screenshot", [], loop, object(), None, 905)
+        with patch("paper_search_school.log.dump_stacks"), patch.object(watchdog, "_exit_stuck") as exit_stuck:
+            self.assertFalse(watchdog.check(90))
+            self.assertIn(1, watchdog._cancelled_at)
+            self.assertFalse(watchdog._stuck_past_cancel(now + watchdog.CANCEL_GRACE_SEC - 1))
+            exit_stuck.assert_not_called()
+            self.assertTrue(watchdog._stuck_past_cancel(now + watchdog.CANCEL_GRACE_SEC + 1))
+            exit_stuck.assert_called_once()
+            # A cancelled call that returned is no longer in flight: nothing to end.
+            watchdog._inflight.pop(1)
+            self.assertFalse(watchdog._stuck_past_cancel(now + 600))
+        # The process's own stuck call (not a window's) is watched the same way.
+        watchdog._inflight[2] = (now - 100, "Page.evaluate", [], loop, object(), None, 906)
+        with patch("paper_search_school.log.dump_stacks"), patch.object(watchdog, "_exit_stuck") as exit_stuck:
+            self.assertTrue(watchdog.check(90))
+            self.assertTrue(watchdog._stuck_past_cancel(now + watchdog.CANCEL_GRACE_SEC + 1))
+            exit_stuck.assert_called_once()
+
     def test_a_window_whose_call_ran_past_its_time_raises_there_alone(self):
         import threading
 

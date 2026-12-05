@@ -140,8 +140,8 @@ export function egoAppCandidates(home: string = homedir()): string[] {
 export const CHROME_DOWNLOAD_URL = "https://www.google.com/chrome/";
 
 /**
- * Where Google Chrome installs itself, as the backend looks for it
- * (browser/backend.py find_chrome); on Linux the backend searches PATH itself.
+ * Where Google Chrome installs itself, then Microsoft Edge (used when there is no Chrome, user 2026-12-05), as the
+ * backend looks for them (browser/backend.py find_chrome); on Linux the backend searches PATH itself.
  */
 export function chromeCandidates(
   platform: NodeJS.Platform,
@@ -149,13 +149,14 @@ export function chromeCandidates(
   env: Record<string, string | undefined> = process.env,
 ): string[] {
   if (platform === "darwin") {
-    return ["/Applications", join(home, "Applications")]
-      .map((base) => join(base, "Google Chrome.app", "Contents", "MacOS", "Google Chrome"));
+    const bases = ["/Applications", join(home, "Applications")];
+    return [...bases.map((base) => join(base, "Google Chrome.app", "Contents", "MacOS", "Google Chrome")),
+      ...bases.map((base) => join(base, "Microsoft Edge.app", "Contents", "MacOS", "Microsoft Edge"))];
   }
   if (platform === "win32") {
-    return [env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA]
-      .filter((root): root is string => Boolean(root))
-      .map((root) => join(root, "Google", "Chrome", "Application", "chrome.exe"));
+    const roots = [env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter((root): root is string => Boolean(root));
+    return [...roots.map((root) => join(root, "Google", "Chrome", "Application", "chrome.exe")),
+      ...roots.map((root) => join(root, "Microsoft", "Edge", "Application", "msedge.exe"))];
   }
   return [];
 }

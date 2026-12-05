@@ -62,7 +62,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # Chrome 136 起远程调试必须配非默认 --user-data-dir，不能用日常的 Chrome 数据目录：
     # 用一个专用目录启动（登录学校、过一次验证后长期复用）。
     "browser_attach_url": "",
-    # 装在本仓库之外的 Google Chrome 的程序路径；留空时在默认安装位置找。
+    # 装在别处的 Google Chrome（或 Microsoft Edge）的程序路径；留空时在默认安装位置找，先找 Chrome，没有再找 Edge。
     "chrome_executable": "",
     # 批量下载时每 N 篇回收一次浏览器上下文（cookie 内存交接，登录态不丢）。
     # 0 = 关闭。长批次（上千篇）建议 100-200，避免 Chrome 长会话内存漂移。

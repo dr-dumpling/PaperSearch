@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 from . import access_rules
+from ..browser import user_turn
 
 from .batch_common import (
     open_page,
@@ -80,15 +81,22 @@ class AccessMixin:
             raise PublisherContentError(self._title(page)[:160] or "publisher_content_error")
 
     def _return_from_other_article(self, page: Any, result: DownloadResult) -> None:
-        """Open this article again, once, when the login came back to another
-        article's page (an identity provider can keep an earlier item's return URL)."""
-        if (any(e["state"] == "other_article_return" for e in result.events)
-                or not self.adapter.is_other_article(page, result.doi)):
+        """Open this article again, once, when the page shows another article: the login
+        came back to another article's page (an identity provider can keep an earlier
+        item's return URL), or a verification passed in two windows at once sent this
+        one on to the other's (并行下载, 2026-12-05)."""
+        if any(e["state"] == "other_article_return" for e in result.events):
+            return
+        stale_login = self.adapter.is_other_article(page, result.doi)
+        sent_on = not stale_login and self._sent_to_another_article(page, result)
+        if not (stale_login or sent_on):
             return
         self._event(result, "other_article_return", str(getattr(page, "url", "") or "")[:160])
         try:
             open_page(page, result.article_url, timeout_ms=60_000)
             settle(page, 3_000)
+            if sent_on:
+                self._wait_for_challenge(page, result)
             self._dismiss_cookie_banners(page, result)
         except Exception as exc:
             if not _is_browser_error(exc):
@@ -134,6 +142,17 @@ class AccessMixin:
             if any(key in address for key in self._article_keys(known, doi)):
                 return True
         return doi in self._citation_dois(page)
+
+    def _sent_to_another_article(self, page: Any, result: DownloadResult) -> bool:
+        """In a batch whose windows run at once, the page's citation metadata names an article, and not this one
+        (any publisher; its DOI, or a version of it, ``….3``, counts as this one): another window's verification
+        sent this one on (browser/site_verification.py). One window at a time never looks."""
+        if not user_turn.active():
+            return False
+        doi = result.doi.lower()
+        dois = self._citation_dois(page)
+        return bool(dois) and not any(
+            found == doi or found.startswith(doi + ".") or doi.startswith(found + ".") for found in dois)
 
     def _citation_dois(self, page: Any) -> set[str]:
         """The page's ``citation_doi`` values, lower case, without a resolver prefix."""

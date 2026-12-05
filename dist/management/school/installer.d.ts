@@ -11,7 +11,8 @@ export declare const INSTALL_STEPS: readonly ["preflight", "uv", "python", "back
 export type InstallStep = (typeof INSTALL_STEPS)[number];
 export interface InstallOptions {
     browser: InstallBrowser;
-    /** Do not ask before installing or before replacing another configured backend. */
+    /** Do not ask before installing or before replacing another configured backend, nor about system notifications
+     * (the current setting is kept). */
     yes: boolean;
     /** The start was confirmed already (setup's question, or --install-school): only
      * the start is not asked again; replacing another configured backend still is. */
@@ -79,7 +80,7 @@ export interface InstallRecord {
         packages?: string;
     };
     executable?: string;
-    /** The user's Google Chrome as the browser step found it. */
+    /** The user's Google Chrome (or Microsoft Edge, when there is no Chrome) as the browser step found it. */
     chrome?: {
         path: string;
         version: string;

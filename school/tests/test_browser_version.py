@@ -45,7 +45,9 @@ class ChromeVersionTests(unittest.TestCase):
             self.assertEqual(backend.chrome_version(application / "chrome.exe"), "156.0.8078.80")
 
     def test_chrome_older_than_the_tested_version_is_reported(self):
-        for version, outdated in (("156.0.8078.81", False), ("156.0.8078.80", False), ("156.0.8000.1", True),
+        # An older engine (major version) is reported, the same rule for any browser (Edge's builds number apart
+        # from Chrome's, 2026-12-05): an older build of the tested major is not.
+        for version, outdated in (("156.0.8078.81", False), ("156.0.8078.80", False), ("156.0.8000.1", False),
                                   ("155.0.7000.1", True), ("", False)):
             executable = mac_app(Path(tempfile.mkdtemp()), "Google Chrome", version)
             with self.subTest(version=version), patch.object(backend.sys, "platform", "darwin"), \

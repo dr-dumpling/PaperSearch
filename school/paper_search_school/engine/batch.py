@@ -532,6 +532,7 @@ class PublisherBatchDownloader(
         page.on("framenavigated", invalidate_open_access)
         stop_following_route = self._follow_login_route(page, result)
         try:
+            self._wait_while_site_verifies(page, result, result.article_url)
             self._warm_session(page, result)
             preparation = self._prepare_article(page, result, run_dir)
             if preparation is not None:

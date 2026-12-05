@@ -2,8 +2,8 @@
 
 Two backends are supported, selected by the ``browser_backend`` config key:
 
-* ``chrome`` (default) — the user's installed, self-updating Google Chrome,
-  launched with a profile of its own by Patchright
+* ``chrome`` (default) — the user's installed, self-updating Google Chrome
+  (Microsoft Edge when there is no Chrome), launched with a profile of its own by Patchright
   (Playwright with Chromium's automation traces removed). Only Chrome's public
   switches: automated clicks do not activate its window, and the default
   switches keep a covered window rendering, so it needs no helper.
@@ -67,9 +67,10 @@ _retired_noted: set[str] = set()
 # Chrome keeps its own profile, never the profile of the user's everyday Chrome.
 CHROME_PROFILE_SUFFIX = "-chrome"
 CHROME_DOWNLOAD_URL = "https://www.google.com/chrome/"
-CHROME_MISSING = (f"Google Chrome was not found: install it from {CHROME_DOWNLOAD_URL} "
+CHROME_MISSING = (f"Neither Google Chrome nor Microsoft Edge was found: install Chrome from {CHROME_DOWNLOAD_URL} "
                   "(or set chrome_executable to the path of a Chrome installed elsewhere)")
-# The Chrome version this release was tested with (acceptance); older ones are reported.
+# The Chrome version this release was tested with (acceptance). A browser on an older engine (its major version, the
+# Chromium one, the same numbering in Chrome and Edge) is reported.
 TESTED_CHROME = "156.0.8078.80"
 
 
@@ -184,26 +185,43 @@ def ego_endpoint(config: dict[str, Any] | None = None) -> str | None:
 
 
 def find_chrome(config: dict[str, Any] | None = None) -> Path | None:
-    """The installed Google Chrome for the ``chrome`` backend.
+    """The browser of the ``chrome`` backend: the installed Google Chrome, or
+    Microsoft Edge when there is no Chrome (user, 2026-12-05: the same engine,
+    driven the same way; Chrome first when both are there).
 
-    Config ``chrome_executable`` (the path of a Chrome installed elsewhere)
-    overrides. Chrome is the user's stable, self-updating browser; the backend
-    runs it with a profile of its own.
+    Config ``chrome_executable`` (the path of a Chrome, or an Edge, installed
+    elsewhere) overrides. The browser is the user's stable, self-updating one;
+    the backend runs it with a profile of its own.
     """
     configured = str((config or {}).get("chrome_executable") or "").strip()
     if configured:
         path = Path(configured).expanduser()
         return path if path.exists() else None
+    return next((path for _, path in _browser_candidates() if path.exists()), None)
+
+
+def _browser_candidates() -> list[tuple[str, Path]]:
+    """Where the browsers install themselves, in the order they are taken: Google Chrome, then Microsoft Edge."""
     if sys.platform == "darwin":
-        candidates = [Path(base) / "Google Chrome.app" / "Contents" / "MacOS" / "Google Chrome"
-                      for base in ("/Applications", str(Path.home() / "Applications"))]
-    elif os.name == "nt":
-        roots = [os.environ.get(key, "") for key in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")]
-        candidates = [Path(root) / "Google" / "Chrome" / "Application" / "chrome.exe" for root in roots if root]
-    else:
-        candidates = [Path(found) for found in (shutil.which(name) for name in
-                      ("google-chrome", "google-chrome-stable")) if found]
-    return next((c for c in candidates if c.exists()), None)
+        bases = ("/Applications", str(Path.home() / "Applications"))
+        return [(name, Path(base) / f"{name}.app" / "Contents" / "MacOS" / name)
+                for name in ("Google Chrome", "Microsoft Edge") for base in bases]
+    if os.name == "nt":
+        roots = [root for root in (os.environ.get(key, "") for key in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"))
+                 if root]
+        return [(name, Path(root) / vendor / product / "Application" / program)
+                for name, vendor, product, program in (("Google Chrome", "Google", "Chrome", "chrome.exe"),
+                                                       ("Microsoft Edge", "Microsoft", "Edge", "msedge.exe"))
+                for root in roots]
+    commands = (("Google Chrome", "google-chrome"), ("Google Chrome", "google-chrome-stable"),
+                ("Microsoft Edge", "microsoft-edge"), ("Microsoft Edge", "microsoft-edge-stable"))
+    return [(name, Path(found)) for name, command in commands if (found := shutil.which(command))]
+
+
+def browser_name(executable: str | Path) -> str:
+    """The browser's name, as the place it was found names it; a program elsewhere (chrome_executable), its own."""
+    path = Path(executable)
+    return next((name for name, candidate in _browser_candidates() if candidate == path), path.stem)
 
 
 def _version_key(version: str) -> tuple[int, ...]:
@@ -256,9 +274,9 @@ def patchright_version() -> str:
 
 
 def browser_check(config: dict[str, Any] | None = None) -> dict[str, Any]:
-    """The Chrome the chrome backend would run, for health checks: where, its
-    version against the version this release was tested with, and the driver.
-    ``outdated``: older than the tested version."""
+    """The browser the chrome backend would run, for health checks: its name,
+    where, its version against the version this release was tested with, and
+    the driver. ``outdated``: an older engine (major version) than the tested one."""
     found = find_chrome(config)
     driver = patchright_version()
     report: dict[str, Any] = {"browser": "", "path": "", "version": "", "tested": TESTED_CHROME,
@@ -266,8 +284,8 @@ def browser_check(config: dict[str, Any] | None = None) -> dict[str, Any]:
     if found is None:
         return report
     version = chrome_version(found)
-    report.update(browser="Google Chrome", path=str(found), version=version,
-                  outdated=bool(version) and _version_key(version) < _version_key(TESTED_CHROME))
+    report.update(browser=browser_name(found), path=str(found), version=version,
+                  outdated=bool(version) and _version_key(version)[:1] < _version_key(TESTED_CHROME)[:1])
     return report
 
 

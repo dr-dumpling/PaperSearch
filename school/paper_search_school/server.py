@@ -116,7 +116,7 @@ def _with_batch_browser(batch_id: str, operation, window: int | None = None, par
     (``active_batch``), and, for a batch whose papers run at once (decided at its first download, ``_parallel_batch``),
     the window that takes turns asking for the user and keeps its paper on the progress card."""
     from . import progress_reporter
-    from .browser import user_turn, watchdog
+    from .browser import site_verification, user_turn, watchdog
 
     with _windows_lock:
         another = _batch_browser.id != batch_id
@@ -153,6 +153,7 @@ def _with_batch_browser(batch_id: str, operation, window: int | None = None, par
     try:
         return operation()
     finally:
+        site_verification.end_all()
         user_turn.release_all()
         progress_reporter.unbind_window(shown)
         user_turn.unbind(turn)

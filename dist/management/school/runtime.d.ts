@@ -48,8 +48,8 @@ export declare const NO_SCREEN: string;
 export declare function egoAppCandidates(home?: string): string[];
 export declare const CHROME_DOWNLOAD_URL = "https://www.google.com/chrome/";
 /**
- * Where Google Chrome installs itself, as the backend looks for it
- * (browser/backend.py find_chrome); on Linux the backend searches PATH itself.
+ * Where Google Chrome installs itself, then Microsoft Edge (used when there is no Chrome, user 2026-12-05), as the
+ * backend looks for them (browser/backend.py find_chrome); on Linux the backend searches PATH itself.
  */
 export declare function chromeCandidates(platform: NodeJS.Platform, home?: string, env?: Record<string, string | undefined>): string[];
 /**
