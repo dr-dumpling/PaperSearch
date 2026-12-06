@@ -1,9 +1,11 @@
-import { appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, unlinkSync, writeFileSync, } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, unlinkSync, writeFileSync, } from "node:fs";
+import { dirname, join, resolve, sep, win32 } from "node:path";
+import { pathToFileURL } from "node:url";
 import { camoufoxBuildDir, CHROME_DOWNLOAD_URL, chromeCandidates, egoAppCandidates, hasScreen, NO_SCREEN, PYTHON_VERSION, runtimePaths, runtimeRoot, UV_ARCHIVES, uvArchiveUrl, UV_VERSION, UV_WHEELS, } from "./runtime.js";
 import { closeLegacyProgressWindow, legacyRuntimeRoot } from "./legacy.js";
 import { mirrorMode, orderSources, PYPI_INDEXES, PYTHON_MIRROR, userPythonIndex, userPythonMirror, } from "../mirrors.js";
 import { extractZipEntry } from "./zip.js";
+import { packSchoolWheel, vendoredWheels } from "./wheel.js";
 export const INSTALL_STEPS = ["preflight", "uv", "python", "backend", "browser", "config", "school", "notifications", "check"];
 export class InstallError extends Error {
     step;
@@ -429,24 +431,24 @@ async function preparePython(host, paths, record, net) {
     record.python = (await check(host.run(paths.venvPython, ["--version"]), "虚拟环境里的 Python 无法运行")).stdout.trim();
 }
 async function installBackend(host, paths, options, context, record, net, reinstall = false) {
-    // Built from a copy: the build writes into its source, and a global npm
-    // directory may not be writable.
+    // Nothing is built on this computer (user, 2026-12-05): the backend goes in as the wheel PaperSearch packs from
+    // its package (wheel.ts), the one dependency PyPI has only as source (proxy-tools, pywebview's) as the package's
+    // prebuilt wheel (school/vendor), and every other dependency only as PyPI's wheels (--no-build). Installs until
+    // then built the backend from a copy in src/, which is left where it is.
     const source = join(context.packageRoot, "school");
     if (!existsSync(join(source, "pyproject.toml")))
         throw new Error(`安装包里没有后端源码：${source}`);
-    rmSync(paths.src, { recursive: true, force: true });
-    cpSync(source, paths.src, {
-        recursive: true,
-        filter: (path) => !/(?:^|[\\/])(?:__pycache__|\.venv|tests|build|[^\\/]+\.egg-info)(?:$|[\\/])/.test(path.slice(source.length)),
-    });
+    const wheel = packSchoolWheel(source, paths.wheels);
     // Patchright, which drives either browser, is a base dependency; ego adds its relay.
     const extras = "ego";
+    const requirements = [`${wheel.name}[${extras}] @ ${pathToFileURL(wheel.file).href}`,
+        ...vendoredWheels(join(source, "vendor")).map((vendored) => `${vendored.name} @ ${pathToFileURL(vendored.file).href}`)];
     // The backend keeps its version number across PaperSearch releases, so an
     // update reinstalls it explicitly; its dependencies follow pyproject's pins and
     // ranges, and --exact removes those it no longer needs (PyMuPDF after pypdfium2).
     const reinstallArgs = reinstall ? ["--reinstall-package", "paper-search-school", "--exact"] : [];
-    const route = await uvByRoutes(host, record.uv || "uv", ["pip", "install", "--python", paths.venvPython, ...reinstallArgs,
-        `${paths.src}[${extras}]`], paths, await packageRoutes(host, net), "依赖", "安装后端和依赖失败");
+    const route = await uvByRoutes(host, record.uv || "uv", ["pip", "install", "--python", paths.venvPython, "--no-build",
+        ...reinstallArgs, ...requirements], paths, await packageRoutes(host, net), "依赖", "安装后端和依赖失败");
     record.sources = { ...record.sources, packages: route.name };
     record.backend = (await check(host.run(paths.venvPython, ["-c",
         "import importlib.metadata as m; print(m.version('paper-search-school'))"]), "后端没有装好")).stdout.trim();
@@ -493,7 +495,7 @@ async function installBrowser(host, paths, options, context, record) {
 }
 async function writeConfig(host, paths, options, context, record) {
     const current = context.getConfig("PAPER_SEARCH_SCHOOL_EXECUTABLE");
-    if (current && current !== paths.executable && !options.yes) {
+    if (current && !samePath(host.platform, current, paths.executable) && !options.yes) {
         host.log(`现在配置的后端是：${current}`);
         if (!(await host.confirm("改用这次安装的后端？[y/N] "))) {
             warn(record, `保留原来的后端配置：${current}`);
@@ -706,7 +708,7 @@ async function uninstallRuntime(host, options, context, paths) {
     const hasOldBrowser = Boolean(oldBrowser) && existsSync(oldBrowser);
     const hasData = existsSync(context.dataDir);
     const configured = context.getConfig("PAPER_SEARCH_SCHOOL_EXECUTABLE");
-    const ours = configured === paths.executable;
+    const ours = samePath(host.platform, configured, paths.executable);
     const leftover = legacyRuntimeRoot(host.env, host.home);
     // python3.12 that uv put into the user's bin directory for this runtime or 0.6.0's (uvEnv).
     const links = uvPythonLinks(host, [...new Set([paths.python, runtimePaths(leftover, host.platform).python])]);
@@ -729,7 +731,13 @@ async function uninstallRuntime(host, options, context, paths) {
     const removeData = hasData && (options.removeData || (!options.yes && await host.confirm("也删除学校配置和登录会话？删除后要重新配置学校、重新登录。[y/N] ")));
     const removed = [];
     const kept = [];
-    rmSync(paths.root, { recursive: true, force: true });
+    try {
+        rmSync(paths.root, { recursive: true, force: true });
+    }
+    catch (error) {
+        throw new Error(`没能删完 ${paths.root}（${describe(error)}）：关掉 PaperSearch 的进度窗口和下载用的浏览器，` +
+            "再在系统终端（Windows 的 PowerShell、Mac 的“终端”）运行 paper-search school uninstall；不要在 AI 工具里一个个删文件");
+    }
     removed.push(paths.root);
     // 0.6.0's runtime left beside this one (it could not be removed when this one was installed).
     if (leftover !== paths.root && existsSync(leftover)) {
@@ -765,11 +773,14 @@ export async function schoolStatus(host, context) {
     const notes = [];
     let versions;
     let access;
+    let runs = false;
     if (existsSync(paths.venvPython)) {
         versions = await browserProbe(host, paths, context).catch(() => undefined);
         access = await accessProbe(host, paths, context).catch(() => undefined);
+        runs = Boolean(versions);
     }
     const complete = Boolean(record?.finishedAt) && executableExists;
+    const usesThisInstall = samePath(host.platform, configuredExecutable, paths.executable);
     const upToDate = record?.paperSearchVersion === context.paperSearchVersion;
     if (!record && legacyInstallOnly(host)) {
         notes.push("桌面扩展改了名字（原来叫 CARSI），运行环境要在新目录重装：运行 paper-search school update（学校设置和登录状态不变）；下次下载前也会自动做");
@@ -792,19 +803,56 @@ export async function schoolStatus(host, context) {
         else if (versions.chrome.outdated)
             notes.push(outdatedChrome(versions.chrome));
     }
-    if (complete && configuredExecutable !== paths.executable)
+    if (complete && !usesThisInstall)
         notes.push(`PaperSearch 用的是另一个后端：${configuredExecutable || "（未配置）"}`);
     if (complete && !enabled)
         notes.push("机构下载没有启用：paper-search config set PAPER_SEARCH_SCHOOL_ENABLED true");
+    notes.push(...installProblems(host, paths, context, { complete, runs, usesThisInstall }));
     return {
         installed: Boolean(record), complete, root: paths.root, ...(record ? { record } : {}),
         executable: paths.executable, executableExists, enabled, configuredExecutable,
-        usesThisInstall: configuredExecutable === paths.executable,
+        usesThisInstall,
         paperSearchVersion: context.paperSearchVersion, upToDate,
         ...(versions ? { versions } : {}),
         ...(access ? { access } : {}),
         runtimeBytes: directoryBytes(paths.root), notes,
     };
+}
+/** What repairs an install whose record and files disagree: everything again, the school asked again. */
+const REPAIR = "paper-search school install --force";
+/**
+ * Whether the install is what its record says (user, 2026-12-05: an AI tool, its install stopped by its sandbox,
+ * wrote install.json by hand and ran the backend with SCHOOL_DATA_DIR at PaperSearch's config folder; status said
+ * 已安装 while the school's settings were in the wrong file). Each problem with what repairs it.
+ */
+function installProblems(host, paths, context, state) {
+    const problems = [];
+    if (state.complete && !state.runs) {
+        problems.push(`后端运行不起来（${paths.venvPython} 读不出浏览器设置）：运行 ${REPAIR} 重装`);
+    }
+    if (state.complete && state.usesThisInstall && !existsSync(join(context.dataDir, "config.json"))) {
+        problems.push(`桌面扩展的设置不在它的数据目录里（没有 ${join(context.dataDir, "config.json")}）：运行 ${REPAIR} 重新写入`);
+    }
+    const foreign = context.foreignConfigKeys?.() ?? [];
+    if (foreign.length) {
+        const shown = foreign.slice(0, 5).join("、") + (foreign.length > 5 ? ` 等 ${foreign.length} 项` : "");
+        problems.push(`PaperSearch 的配置文件${context.configFile ? `（${context.configFile}）` : ""}里有桌面扩展的设置项（${shown}），` +
+            `是后端被指到了这个文件夹（SCHOOL_DATA_DIR）时写进来的：运行 ${REPAIR}，会去掉这些项、在正确的位置重新写入`);
+    }
+    const given = host.env.SCHOOL_DATA_DIR;
+    if (given && !samePath(host.platform, given, context.dataDir)) {
+        problems.push(`环境变量 SCHOOL_DATA_DIR 指向 ${given}：PaperSearch 会自己告诉后端数据目录（${context.dataDir}），请删掉这个环境变量`);
+    }
+    return problems;
+}
+/** Whether two paths name the same file: on Windows "/" and "\\" and letter case do not matter. */
+function samePath(platform, a, b) {
+    if (!a || !b)
+        return a === b;
+    if (platform !== "win32")
+        return resolve(a) === resolve(b);
+    const normal = (path) => win32.normalize(path).replace(/[\\/]+$/, "").toLowerCase();
+    return normal(a) === normal(b);
 }
 export function renderStatusText(status) {
     const r = status.record;

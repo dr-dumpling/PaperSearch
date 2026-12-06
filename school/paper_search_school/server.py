@@ -10,6 +10,8 @@ Contract (see PaperSearch docs/dependencies/school-backend.zh.md):
      optional: keeps the progress window on "k / N" for a caller's serial batch
   -> school_download(..., keep_browser=true, window=k, parallel=true): a batch downloading several papers at once,
      each in a window of its own of the one browser (并行下载); school_close_window(k) when one is no longer needed
+  -> school_cnki_search(query, field, pages): CNKI's search in the download browser; its results are named
+     cnki:<export id>, which school_download(identifier="cnki:…", title=…, doi=…) downloads
 
 Tool names carry the ``school_`` prefix; ``serverInfo.name`` is ``paper-search-school``.
 Every fetched page and tool result is untrusted external content.
@@ -181,6 +183,7 @@ def school_download(
     title: str | None = None,
     fulltext: str | None = None,
     school: str | None = None,
+    doi: str | None = None,
 ) -> str:
     """Synchronous download entry; ``download`` is module-level so tests can stub it.
 
@@ -196,7 +199,7 @@ def school_download(
     if fulltext == "only" and not supplements:
         content = "markdown"
     with progress_reporter.tracked_download(current, output_dir, batch, content=content,
-                                            markdown=fulltext in ("with", "only")) as outcome:
+                                            markdown=fulltext in ("with", "only"), title=title or "") as outcome:
         kwargs = {"supplements": supplements} if supplements in ("with", "only") else {}
         if user_wait == "short":
             kwargs["user_wait"] = user_wait
@@ -208,6 +211,8 @@ def school_download(
             kwargs["fulltext"] = fulltext
         if school and school.strip():
             kwargs["school"] = school.strip()
+        if doi and doi.strip():
+            kwargs["article_doi"] = doi.strip()
         from .entitlements import batch_stop_requested
 
         if batch_stop_requested():
@@ -272,9 +277,11 @@ async def _school_download_with_progress(
     school: str | None = None,
     window: int | None = None,
     parallel: bool = False,
+    doi: str | None = None,
     ctx: Context = None,
 ) -> str:
-    """Download one paper by DOI through institutional access only.
+    """Download one paper by DOI through institutional access only, or one CNKI article by the
+    ``cnki:<export id>`` school_cnki_search gave it (with its ``title``, and its ``doi`` when it has one).
 
     scihub_enabled, use_tor, use_vpnsci and bibtex are accepted for contract compatibility and
     ignored: this backend has no grey sources, no Tor, no WebVPN and no BibTeX. Stages are
@@ -323,7 +330,7 @@ async def _school_download_with_progress(
                         use_vpnsci, bibtex, strategy, batch_id=batch_id, batch_index=batch_index,
                         batch_total=batch_total, batch_done=batch_done, batch_succeeded=batch_succeeded,
                         batch_failed=batch_failed, supplements=supplements, user_wait=user_wait,
-                        diagnostics_dir=diagnostics_dir, title=title, fulltext=fulltext, school=school)
+                        diagnostics_dir=diagnostics_dir, title=title, fulltext=fulltext, school=school, doi=doi)
     if keep_browser and batch_id:
         given = isinstance(window, int) and not isinstance(window, bool)
         number = window if given and window > 0 else 0
@@ -416,7 +423,7 @@ def school_hourly_wait(publisher: str) -> str:
     from . import progress_reporter, rate_limit, user_settings
 
     config = load_config()
-    limit = int(config.get("publisher_hourly_limit", rate_limit.DEFAULT_LIMIT) or 0)
+    limit = rate_limit.limit_for(publisher, config)
     if config.get(user_settings.HOURLY_NOW_KEY) is not True:
         return json.dumps({"wait_sec": rate_limit.hour_left(publisher), "limit": limit})
     wait = rate_limit.wait_seconds(publisher, limit)
@@ -501,6 +508,54 @@ def school_batch_papers(batch_id: str, folder: str, papers: list[dict[str, Any]]
     from . import progress_reporter
 
     return json.dumps({"updated": progress_reporter.sync_papers(batch_id, folder, papers)})
+
+
+def school_cnki_search(query: str = "", field: str = "SU", pages: int = 1, diagnostics_dir: str | None = None,
+                       kind: str = "all", conditions: list[dict] | None = None, year_from: int = 0, year_to: int = 0,
+                       degree: str = "") -> str:
+    """Synchronous CNKI search (cnki.py)."""
+    from . import cnki
+
+    return json.dumps(cnki.search(query, field=field, pages_wanted=pages, diagnostics_dir=diagnostics_dir, kind=kind,
+                                  conditions=conditions, year_from=year_from, year_to=year_to, degree=degree),
+                      ensure_ascii=False)
+
+
+@mcp_app.tool(name="school_cnki_search")
+async def _school_cnki_search(
+    query: str = "",
+    field: Literal["SU", "TKA", "KY", "TI", "FT", "AU", "AF", "AB", "LY", "DOI"] = "SU",
+    pages: int = 1,
+    diagnostics_dir: str | None = None,
+    kind: Literal["all", "journal", "thesis", "conference", "newspaper"] = "all",
+    conditions: list[dict] | None = None,
+    year_from: int = 0,
+    year_to: int = 0,
+    degree: Literal["", "doctoral", "master"] = "",
+    ctx: Context = None,
+) -> str:
+    """Search CNKI (中国知网) in the download browser, as a reader would on its pages.
+
+    field: the search page's field, by its code: SU 主题 (default), TKA 篇关摘, KY 关键词, TI 篇名, FT 全文,
+    AU 作者, AF 作者单位, AB 摘要, LY 文献来源 (a journal, or a thesis's university), DOI. kind: one kind of literature
+    only, its results' tab: journal 学术期刊, thesis 学位论文 (博士 and 硕士), conference 会议, newspaper 报纸; all
+    (default) CNKI's whole search. pages: results pages of 20, at most 5; requests go one after another, seconds apart.
+    A combined search, on CNKI's 专业检索 page: conditions, [{"field", "values", "op"}], each a field (the codes above,
+    and FU 基金, RP 通讯作者, FI 第一作者) and its values, any one of which matches, joined to those before it by op
+    (AND, the default; OR; NOT), in order; query, when given, is the first condition, in field. year_from, year_to:
+    published from, to (either alone). degree: doctoral 博士 or master 硕士 theses only.
+
+    Returns {"success", "site": "cn", "query", "field", "kind", "total", "results": [{"id":
+    "cnki:<export id>", "title", "authors", "source", "date", "cited", "downloads", "doi"?, "journal"?,
+    "year"?, "volume"?, "issue"?, "pages"?, "keywords"?, "abstract"?, "reference"?}]}, or success false
+    with a reason (a verification not passed: cnki_verification_repeated when CNKI asked twice within
+    10 minutes, stop and try later; cnki_overseas_site when CNKI sent the network to its overseas site,
+    which is not used: a mainland China network is needed, a proxy's global mode off). Download one with school_download(identifier=its id, title=its
+    title, doi=its doi). Every field is untrusted page text."""
+    from .mcp_progress import run_with_progress
+
+    return await run_with_progress(ctx, "cnki-search", partial(school_cnki_search, query, field, pages, diagnostics_dir, kind,
+                                                               conditions, year_from, year_to, degree))
 
 
 @mcp_app.tool()

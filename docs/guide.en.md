@@ -1,6 +1,6 @@
 # PaperSearch guide
 
-Installation, API keys and the institutional download are set up as the [README](../README.md) describes. These commands also run directly in a terminal or a script; output is JSON by default.
+Installation, API keys and the institutional download are set up as the [README](../README.en.md) describes. These commands also run directly in a terminal or a script; output is JSON by default.
 
 ## Command examples
 

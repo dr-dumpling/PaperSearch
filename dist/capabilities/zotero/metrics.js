@@ -5,6 +5,11 @@
  * "95616 citation(s)"; "0" when EasyScholar does not know the journal. Saving fills empty fields only; the metrics
  * action of zotero_edit writes them anew. The impact factor and zone come from EasyScholar (its key needed: without
  * it they are not written at all), the citations from Crossref, as Zotero One's do (the same numbers, 2026-12-01).
+ *
+ * A journal named in Chinese (CNKI's) has no SCI impact factor and no JCR or 中科院 zone: neither is written, not even
+ * "0", and the zone's field takes the Chinese core lists it is in instead ("北大核心；CSCD；科技核心", in the same place
+ * as a journal's zone: no setting of its own); a CNKI article's citations are CNKI's count (user, 2026-12-06).
+ * Journals named in other scripts are written as before.
  */
 import axios from "axios";
 import { API_ENDPOINTS, DEFAULT_MAILTO, USER_AGENT } from "../../config/constants.js";
@@ -45,8 +50,24 @@ export function metricSettings() {
 }
 /** What each is called on its line of Extra (the field of other things, a line each). */
 const ZONE_LABELS = { jcr: "JCR quartile", cas_upgraded: "CAS zone", cas_base: "CAS zone (basic)", xr: "XR zone" };
-const extraLabel = (name, zone) => (name === "impact" ? "Impact factor" : name === "citations" ? "Citations" : ZONE_LABELS[zone]);
-const METRIC_LINE = new RegExp(`^(Impact factor|Citations|${Object.values(ZONE_LABELS).map((label) => label.replace(/[()]/g, "\\$&")).join("|")}):`, "i");
+/** The line of Extra a Chinese journal's core lists take in the zone's place. */
+const CHINESE_CORE_LABEL = "Chinese core";
+const extraLabel = (name, zone, chineseCore = false) => (name === "impact" ? "Impact factor"
+    : name === "citations" ? "Citations" : chineseCore ? CHINESE_CORE_LABEL : ZONE_LABELS[zone]);
+const METRIC_LINE = new RegExp(`^(Impact factor|Citations|${CHINESE_CORE_LABEL}|${Object.values(ZONE_LABELS).map((label) => label.replace(/[()]/g, "\\$&")).join("|")}):`, "i");
+/** A journal named in Chinese: CNKI's, judged by its name's Han characters. */
+const CHINESE_NAME = /\p{Script=Han}/u;
+const listed = (value) => { const text = String(value ?? "").trim(); return text === "0" ? "" : text; };
+/** The Chinese core lists EasyScholar names a journal in, in their usual order: "北大核心；CSSCI；CSCD；科技核心"; "" for none. */
+export function chineseCoreText(core) {
+    const cssci = listed(core.cssci), cscd = listed(core.cscd);
+    return [
+        listed(core.pku) ? "北大核心" : "",
+        cssci ? (/扩展/.test(cssci) ? "CSSCI（扩展版）" : "CSSCI") : "",
+        cscd ? (/扩展/.test(cscd) ? "CSCD（扩展库）" : "CSCD") : "",
+        listed(core.china_st_core) ? "科技核心" : "",
+    ].filter(Boolean).join("；");
+}
 const easyScholar = async (names) => (getConfigValue("EASYSCHOLAR_KEY").trim() ? queryJournalMetrics({ journals: names }) : undefined);
 const crossrefCitations = async (doi) => {
     const answer = await axios.get(`${API_ENDPOINTS.CROSSREF}/${encodeURIComponent(doi)}`, {
@@ -70,8 +91,21 @@ export function zoneText(core, table) {
     return core.ccf ? `${zone} (CCF ${String(core.ccf).trim()})` : zone;
 }
 const journalOf = (item) => String(item.data.publicationTitle || item.data.journalAbbreviation || "").trim();
-/** What each journal article would get: the values that could be found (a lookup that failed gives nothing, not "0"). */
-export async function lookMetrics(items, settings, sources = {}) {
+/** An item whose link is CNKI's (zotero_save gives a CNKI article its link.cnki.net/doi address). */
+function fromCnki(data) {
+    try {
+        const host = new URL(String(data.url ?? "")).hostname.toLowerCase();
+        return host === "cnki.net" || host.endsWith(".cnki.net");
+    }
+    catch {
+        return false;
+    }
+}
+/**
+ * What each journal article would get: the values that could be found (a lookup that failed gives nothing, not "0").
+ * ``citedBy``: citations known already, by item key (a CNKI article's, from its search record): no Crossref for those.
+ */
+export async function lookMetrics(items, settings, sources = {}, citedBy = new Map()) {
     const articles = items.filter((item) => item.data.itemType === "journalArticle");
     const names = [...new Set(articles.map(journalOf).filter(Boolean))];
     const rows = names.length ? await (sources.journals ?? easyScholar)(names) : [];
@@ -85,12 +119,29 @@ export async function lookMetrics(items, settings, sources = {}) {
             const item = articles[next++];
             const value = {};
             const row = rows ? byName.get(journalOf(item).toLowerCase()) : undefined;
-            if (row && row.status !== "error") {
+            if (row && row.status !== "error" && CHINESE_NAME.test(journalOf(item))) {
+                // A Chinese journal: its impact factor and zone only when it has them, else nothing; its core lists in the zone's place.
+                const found = row.status === "found" ? row.core : {};
+                if (listed(found.impact_factor))
+                    value.impact = impactText(found);
+                const core = chineseCoreText(found);
+                const zone = row.status === "found" ? zoneText(found, settings.zone) : "0";
+                if (core)
+                    Object.assign(value, { zone: core, chineseCore: true });
+                else if (zone !== "0")
+                    value.zone = zone;
+            }
+            else if (row && row.status !== "error") {
                 value.impact = row.status === "found" ? impactText(row.core) : "0";
                 value.zone = row.status === "found" ? zoneText(row.core, settings.zone) : "0";
             }
             const doi = doiOf(item.data);
-            if (doi) {
+            const known = citedBy.get(item.key);
+            if (known !== undefined)
+                value.citations = `${known} citation(s)`;
+            // An article from CNKI (its link on cnki.net) keeps CNKI's count: Crossref's is another source's, and "更新指标"
+            // has no CNKI count to give (2026-12-06).
+            else if (doi && !fromCnki(item.data)) {
                 try {
                     const count = await cited(doi);
                     if (count !== undefined)
@@ -117,7 +168,7 @@ export function metricPatch(data, values, settings, overwrite) {
             continue;
         const field = settings.fields[name];
         if (field === "extra") {
-            const label = extraLabel(name, settings.zone), line = `${label}: ${value}`;
+            const label = extraLabel(name, settings.zone, values.chineseCore), line = `${label}: ${value}`;
             const at = lines.findIndex((each) => each.toLowerCase().startsWith(`${label.toLowerCase()}:`));
             if (at < 0)
                 lines.push(line);

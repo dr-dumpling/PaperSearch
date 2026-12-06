@@ -68,7 +68,7 @@ export const ZOTERO_SAVE_TOOL = {
     name: "zotero_save",
     description: "Save papers into the user's Zotero library on this computer: the papers of a download_batch folder (its records give each paper's DOI, PDF "
         + "and supplementary files), or papers by DOI / PMID. Each paper is looked up in the library first (DOI, PMID, title), so none is saved twice: "
-        + "one not there is made a new item (its record from Crossref or PubMed) with its files; one there without a PDF gets the PDF; one that "
+        + "one not there is made a new item (its record from Crossref or PubMed; a CNKI article's from its search_cnki record: a download_cnki folder keeps them, or give it as cnki) with its files; one there without a PDF gets the PDF; one that "
         + "already has a PDF is left as it is unless existingPdf is \"add\". When the user turned it on (the settings window's Zotero page), the journal's "
         + "impact factor and zone and the paper's citations go into the fields they chose, only where those are empty. "
         + "Only adds; never deletes or replaces. Call it with dryRun first, tell the "
@@ -81,9 +81,10 @@ export const ZOTERO_SAVE_TOOL = {
             pmids: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: "PMIDs to save as items (no files)" },
             papers: {
                 type: "array",
-                description: "Papers with their files, when there is no download_batch folder: each a doi or pmid, with pdf and supplements (file paths)",
+                description: "Papers with their files, when there is no download_batch folder: each a doi or pmid (a CNKI article: its search_cnki result as cnki), with pdf and supplements (file paths)",
                 items: { type: "object", properties: { doi: { type: "string" }, pmid: { type: "string" }, title: { type: "string" }, year: { type: "string" },
-                        pdf: { type: "string" }, supplements: { type: "array", items: { type: "string" } } } },
+                        pdf: { type: "string" }, supplements: { type: "array", items: { type: "string" } },
+                        cnki: { type: "object", description: "A CNKI article's search_cnki result (id, title, authors, journal…): its item is made from it" } } },
             },
             collection: { type: "string", description: "The collection to put them in: its name, path (\"parent/child\") or key; made when it is not there" },
             tags: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: "Tags for the items made new" },

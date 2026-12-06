@@ -429,8 +429,10 @@ class UserWaitMixin:
                                   attempt: dict[str, Any], deadline: float) -> bool:
         """Count dispatched clicks only; reserve time for an observed user step.
 
-        An absent/loading widget stays automatic, including late arrivals. A
-        visible widget we cannot operate hands off within the existing budget.
+        An absent/loading widget stays automatic, including late arrivals, until
+        the hand-off time. A page not cleared by itself by then goes to the user
+        like a visible widget we cannot operate, within the existing budget; one
+        still loading or changing then, at the latest halfway to the end.
         """
         host = (urlparse(str(getattr(page, "url", "") or "")).hostname or "").lower()
         if self._is_idp_host(host):
@@ -474,10 +476,24 @@ class UserWaitMixin:
             return self._continue_challenge(page, result, attempt, automatic_end,
                                             challenge_interaction.challenge_kind(page))
         if attempt.get("managed") and now >= attempt["handoff_at"]:
-            # With no visible control there is no human action to request. Record
-            # unsupported service continuation once, then retain the fixed wait.
-            self._continue_challenge(page, result, attempt, automatic_end,
-                                     challenge_interaction.challenge_kind(page))
+            # Not cleared by itself by the hand-off time, no widget the program knows on it. Still loading
+            # or changing, it is given until halfway to the end of the automatic time; still, unread, or
+            # past that, it is the user's: the service continuation once, then the user is asked as for a
+            # widget the program cannot operate. What the program cannot do is the user's (user, 2026-12-06:
+            # waited on silently to the end, CNKI's Tencent click-word stood its whole wait, no reminder).
+            working_until = attempt.setdefault("working_until", now + max(0.0, automatic_end - now) / 2)
+            if now < working_until and challenge_interaction.still_working(page):
+                if not attempt.get("working_noted"):
+                    attempt["working_noted"] = True
+                    self._event(result, "challenge_observation", "still loading or changing: left to finish for now")
+            else:
+                if self._continue_challenge(page, result, attempt, automatic_end,
+                                            challenge_interaction.challenge_kind(page)):
+                    return True
+                if not attempt.get("asked"):
+                    attempt["asked"] = True
+                    self._event(result, "challenge_observation", "not cleared by itself: the user is asked")
+                return False
         if now >= automatic_end:
             # No observed user action: the caller ends at its original bound.
             return True
@@ -506,6 +522,7 @@ class UserWaitMixin:
                 # clears on its own; waiting is the only move, and the wait must
                 # not be spent on presses that cannot happen.
                 attempt["managed"] = True
+                challenge_interaction.page_still_for(page)  # its changes counted from now (still_working)
                 self._event(result, "challenge_managed",
                             "no widget on the page: waiting for the challenge to clear")
                 return True
@@ -754,7 +771,9 @@ class UserWaitMixin:
         is still up (the PDF's answer, captured while ScienceDirect's tab stayed on "Just
         a moment...": two articles failed with the PDF in hand, 2026-11-21).
         ``hand_over_only``: the PDF step's verification ends, not passed, where the wait on
-        the user would begin; its caller signs in at the article and asks for the PDF again."""
+        the user would begin; its caller signs in at the article and asks for the PDF again.
+        Once an article, and not for a widget only a person can do: that one, and the
+        verification again after the login, wait on the user as anywhere else."""
         interaction = ExitStack()
         activity, activity_owned = self._observe_page_activity(page, result)
         automatic: dict[str, Any] = {}
@@ -829,10 +848,15 @@ class UserWaitMixin:
                         except Exception as exc:  # noqa: BLE001 - a reload that fails leaves the wait as it was
                             self._event(result, "challenge_observation", f"reload failed: {type(exc).__name__}")
                         continue
-                    if not auto_pending and not manual and hand_over_only:
+                    if (not auto_pending and not manual and hand_over_only and not automatic.get("widget")
+                            and not getattr(result, "_pdf_verification_handed_over", False)):
                         # Not passed by the program's own steps (the captcha service's
                         # included): no wait on the user in the PDF step (ba77bb4e; the
-                        # parameter went with Bright Data in ead266c9, its callers kept it).
+                        # parameter went with Bright Data in ead266c9, its callers kept it),
+                        # the school's login being what the PDF may want. Once an article:
+                        # CNKI's click-word came back after the login and the article ended
+                        # with no one asked (user, 2026-12-06).
+                        result._pdf_verification_handed_over = True
                         self._note_challenge_type(page, result)
                         return False
                     if not auto_pending and not manual:

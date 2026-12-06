@@ -557,6 +557,14 @@ class PublisherBatchDownloader(
             signed_in, attempts_from = self._school_login_done(), len(result.pdf_attempts)
             pdf_bytes, pdf_url, ip_block = self._capture_pdf(page, record.doi, result)
             if not pdf_bytes:
+                if result.reason and result.reason in self.adapter.failure_kinds:
+                    # The publisher's adapter said why there is no PDF to take (an article its site gives in another
+                    # format only, 2026-12-06): no school's login changes that.
+                    result.state = result.reason
+                    result.final_url = page.url
+                    result.title = self._title(page)
+                    self._write_diagnostic(page, result, run_dir)
+                    return result
                 if ip_block or result.reason == "institution_pdf_entitlement_missing":
                     result.reason = result.state = ("institution_pdf_entitlement_missing"
                         if (result.reason == "institution_pdf_entitlement_missing"

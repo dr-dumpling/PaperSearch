@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import type { SchoolBackend, SchoolBatchPapers, SchoolBatchUpdate } from "../../infrastructure/school/index.js";
+import type { CnkiSearchRequest, SchoolBackend, SchoolBatchPapers, SchoolBatchUpdate } from "../../infrastructure/school/index.js";
 import { InstallError, readInstallRecord, updateSchool, type InstallContext, type InstallerHost } from "./installer.js";
 import { legacyRuntimeRoot } from "./legacy.js";
 import { runtimePaths, runtimeRoot } from "./runtime.js";
@@ -121,6 +121,13 @@ export function withAutoUpdate(backend: SchoolBackend, update: () => Promise<unk
       ? { holdSupported: async () => {
           await ready();
           return inner.holdSupported!();
+        } }
+      : {}),
+    // It starts the backend as a download does: the update first.
+    ...(inner.cnkiSearch
+      ? { cnkiSearch: async (request: CnkiSearchRequest) => {
+          await ready();
+          return inner.cnkiSearch!(request);
         } }
       : {}),
     // What its reports' answers brought: nothing to update for.

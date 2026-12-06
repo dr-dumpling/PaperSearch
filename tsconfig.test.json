@@ -1,0 +1,9 @@
+{
+  // Jest's compiler options (package.json's ts-jest transform): the build's, with every file of the repository
+  // under its root, as tests import tests/helpers and tests/fixtures (TS6059 with the build's rootDir "./src").
+  // The build itself (npm run build, dist/) uses tsconfig.json unchanged.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "rootDir": "." },
+  "include": ["src/**/*", "tests/**/*"],
+  "exclude": ["node_modules", "dist"]
+}

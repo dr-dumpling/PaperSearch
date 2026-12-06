@@ -1,6 +1,6 @@
 # How PaperSearch works
 
-For anyone who wants to know how PaperSearch runs, why its results can be trusted, or how to help improve it. Installing and using it is in the [README](../README.md); what comes next is in the [roadmap](./ROADMAP.md).
+For anyone who wants to know how PaperSearch runs, why its results can be trusted, or how to help improve it. Installing and using it is in the [README](../README.en.md); what comes next is in the [roadmap](./ROADMAP.md).
 
 ## Design principles
 
@@ -38,6 +38,7 @@ The two talk only through a fixed tool interface. Changes on the school side nev
 | Full-text snippets | `run search_semantic_snippets` | Searches Semantic Scholar's open-access full-text index for methods wording and parameters |
 | Download | `paper-search download`, `run download_with_fallback`, `run download_batch` | Described below |
 | Zotero | `paper-search zotero`, `run zotero_*` | Reads and writes the Zotero on your computer; described below |
+| CNKI (中国知网) | `paper-search cnki search`, `paper-search cnki download`, `run search_cnki`, `run download_cnki` | Chinese literature, used when CNKI or Chinese literature is asked for; runs in the desktop extension's download browser on CNKI's mainland site; described below |
 
 Management commands: `setup`, `settings`, `config`, `status`, `doctor`, `diagnostics`, `skills`, `school`, `update`, `uninstall`, `failures`, `smoke`, `tools`. They install, configure, update, remove and diagnose; they take no part in the literature tasks themselves. The bundled Skill records the PaperSearch version it belongs to, so an older program never overwrites a newer Skill already installed.
 
@@ -87,6 +88,7 @@ A batch (`download_batch`) runs two lanes at once. The open-access lane checks t
 - **A school sign-in lost mid-batch**: when earlier papers of a publisher came through the school sign-in and a later one stops on the school's own sign-in page, that publisher's remaining papers pause while other publishers carry on. The progress window shows "N paused", with "Sign in and continue" at any time; once everything else is done, the batch waits for "Sign in and continue" or "Stop".
 - **Institution search**: when a publisher finds nothing under one school name, the school's other names are tried; "your school is not in the list" is reported only when the results are stable and it is certainly absent. When a publisher lists only named campuses of your school, you choose.
 - **Failure classes**: no access, needs you, external, not yet supported, unexplained, each reason with one fixed wording; "no access" comes with its evidence (such as the page's own words), and "not signed in" is never reported as "no access". At the end of a batch, papers with no access can be tried again with your next school, and unexplained failures are tried once more.
+- **CNKI**: one more publisher in these layers (`adapters/cnki/`, `publishers/builtin/cnki.json`), with its own search and article ids (`cnki:<id>`) on top: an article without a DOI is found again by its title in a fresh search; articles go one after another, at most 50 an hour and 10 to 20 seconds apart, PDF only. CNKI's PDFs are kept without the text check, whose Chinese cannot be read reliably. The README carries a CNKI use statement.
 
 Each publisher's support is in the [publisher support table](../skills/paper-search/references/publisher-support.md).
 

@@ -2229,6 +2229,8 @@ class CapsulePageTests(unittest.TestCase):
                     switch = page.locator('[data-act=zotero_metrics]')
                     switch.wait_for()
                     self.assertEqual(switch.get_attribute('aria-checked'), 'false')
+                    # A Chinese window names the core lists, for one who reads only CNKI (user, 2026-12-06).
+                    self.assertEqual(switch.get_attribute('aria-label'), 'Impact factor & citations' if english else '影响因子、中文核心和被引次数')
                     self.assertEqual(page.locator('.zotero-metrics').count(), 0)
                     switch.click()
                     page.wait_for_function("saved.length === 1")
@@ -2238,9 +2240,9 @@ class CapsulePageTests(unittest.TestCase):
                     page.wait_for_function("!root.classList.contains('animating')")  # the card at its new height
                     rows = page.locator('.zotero-metrics .sub-row')
                     self.assertEqual([r.split('\n')[0] for r in rows.all_inner_texts()],
-                                     ['Ranking', 'Impact factor', 'Quartile', 'Citations'] if english else ['分区版本', '影响因子', '分区', '被引次数'])
+                                     ['Impact factor', 'Ranking', 'Quartile', 'Citations'] if english else ['影响因子', '分区版本', '分区 / 中文核心', '被引次数'])
                     self.assertEqual(page.locator('.zotero-need').inner_text().split('\n')[0],
-                                     'Impact factor and quartile need an EasyScholar key' if english else '影响因子和分区需要 EasyScholar key')
+                                     'Impact factor and quartile need an EasyScholar key' if english else '影响因子、分区和中文核心需要 EasyScholar key')
                     # The zone's tables, JCR's first.
                     page.locator('[data-pick=table]').first.click()
                     menu = page.locator('.pick-menu')
@@ -2266,6 +2268,11 @@ class CapsulePageTests(unittest.TestCase):
                     self.assertEqual(page.evaluate('saved[3].fields'), {'impact': 'extra', 'zone': 'libraryCatalog', 'citations': 'extra'})
                     if english:
                         self.assertFalse(page.evaluate("/[\\u4e00-\\u9fff]/.test(document.querySelector('.settings').innerText)"))
+                        # A Chinese journal's core lists are written into the zone's field: its row says so in a Chinese
+                        # window only (user, 2026-12-06), in Traditional Chinese by its characters.
+                        self.assertEqual(page.evaluate("(() => { const was = lang; lang = 'zh-Hant';"
+                                                       " const said = [zoneRowName(), metricsSwitchName(), metricsKeyNeed()].map(tr); lang = was; return said; })()"),
+                                         ['分區 / 中文核心', '影響因子、中文核心和被引次數', '影響因子、分區和中文核心需要 EasyScholar key'])
                 finally:
                     browser.close()
 

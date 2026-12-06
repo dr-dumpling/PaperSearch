@@ -101,6 +101,8 @@ The names below can be used with `paper-search run <tool-name>`:
 - `zotero_export`
 - `zotero_save`
 - `zotero_edit`
+- `search_cnki`
+- `download_cnki`
 
 ## Output formats
 
@@ -109,6 +111,16 @@ The names below can be used with `paper-search run <tool-name>`:
 - `--format text` is for the top-level `doctor`, `failures`, `school`, `zotero`, `update check`, `update notes`, `config test`, `uninstall`, `settings` and `skills diff`, used when the user clearly needs a readable report.
 - `--include-text` keeps the tool's raw text in the JSON, in the commands that support it.
 - Parse the JSON for decisions; use the text format only when the user needs a readable report.
+
+## CNKI commands
+
+- `paper-search cnki search <words> [--field SU|TKA|KY|TI|FT|AU|AF|AB|LY|DOI] [--type journal|thesis|conference|newspaper] [--pages 1-5]` runs `search_cnki`: CNKI's search in the desktop extension's download browser. `--field` is CNKI's search field (主题 by default; 篇名 `TI`, 关键词 `KY`, 作者 `AU`, DOI). `--type` keeps to one kind of literature: `journal` 学术期刊, `thesis` 学位论文, `conference` 会议, `newspaper` 报纸 (all kinds by default); each result's `database` says its kind. A combined search (CNKI's 专业检索) takes `--where "[AND|OR|NOT ]FIELD=value[|value…]"`, repeated, in order (a condition's values: any one matches; besides the fields above `FU` 基金, `RP` 通讯作者, `FI` 第一作者), `--from YEAR` / `--to YEAR`, and `--degree doctoral|master` (theses of one degree; 博士, 硕士). Build it from what the user asked; a university or a journal is `LY`. For example:
+  - a university's doctoral theses on a topic: `--where "SU=膝骨关节炎" --where "LY=红木兰大学" --degree doctoral`;
+  - a journal's articles of some years: `--where "SU=骨质疏松" --where "LY=中华骨科杂志" --from 2022 --to 2024 --type journal`;
+  - an author at an institution, reviews left out: `--where "AU=张三" --where "AF=蓝杉大学" --where "NOT TI=综述"`.
+  The tool takes the same as `conditions` (`[{field, values, op}]`), `yearFrom`, `yearTo` and `degree`; the answer's `expression` is what CNKI searched. CNKI's mainland site only: when CNKI sends the browser to its overseas site (`cnki_overseas_site`, usually a proxy in global mode), tell the user to retry on a mainland China network (with a proxy, its global mode off).
+- `paper-search cnki download <cnki:id> --title <title> [--doi <DOI>] [--journal <name>] [--published <date>] [--folder-name <name>]` downloads one article; `--items <file>` takes a file with `search_cnki`'s results instead. Both run `download_cnki`.
+- A CNKI article is named `cnki:<id>` by the search; give its title with it, as the article is found on CNKI by its title.
 
 ## Search commands
 

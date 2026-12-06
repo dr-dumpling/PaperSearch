@@ -20,9 +20,11 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { sanitizeDoi } from "../security/SecurityUtils.js";
 import { decodeSchoolProgress } from "./SchoolProgress.js";
+import { CNKI_FIELDS, CNKI_MAX_CONDITIONS, CNKI_MAX_PAGES, CNKI_TYPES, cnkiSearchOutcome, isCnkiId, type CnkiSearchOutcome, type CnkiSearchRequest } from "./cnki.js";
 import {
   CLOSE_BATCH_BROWSER,
   CLOSE_WINDOW_TOOL,
+  CNKI_SEARCH_TOOL,
   createSchoolDownloadArguments,
   selectSchoolBatchSupport,
   selectSchoolDownloadStrategy,
@@ -70,7 +72,7 @@ export const SCHOOL_BACKEND_UTF8_ENV: Readonly<Record<string, string>> = { PYTHO
 
 const SCHOOL_BACKEND_SOURCE = "school";
 // MCP clientInfo is informational only; keep in step with package.json on release.
-const PAPER_SEARCH_MCP_CLIENT_VERSION = "0.8.5";
+const PAPER_SEARCH_MCP_CLIENT_VERSION = "0.9.0";
 
 interface ActiveSession {
   client: Client;
@@ -340,8 +342,10 @@ export class SchoolMcpClient implements SchoolBackend {
   private async download(
     request: SchoolDownloadRequest,
   ): Promise<SchoolInvocationOutcome> {
-    const validation = sanitizeDoi(request.identifier);
-    if (!validation.valid) {
+    // A CNKI article by CNKI's own id (cnki.ts): its export id keeps its case.
+    const cnki = isCnkiId(request.identifier);
+    const validation = cnki ? undefined : sanitizeDoi(request.identifier);
+    if (validation && !validation.valid) {
       return {
         kind: "attempt_error",
         identifier: "",
@@ -349,7 +353,7 @@ export class SchoolMcpClient implements SchoolBackend {
         message: "A valid DOI is required for school subscription downloads.",
       };
     }
-    const identifier = validation.sanitized.toLowerCase();
+    const identifier = validation ? validation.sanitized.toLowerCase() : request.identifier.trim();
     // 并行下载: a batch's downloads at once share its one backend. While the first one opens it the others wait for it;
     // one whose browser broke closes once its last download ends, and the next download opens another.
     for (;;) {
@@ -449,6 +453,80 @@ export class SchoolMcpClient implements SchoolBackend {
       if (this.retainedSession === session) this.retainedSession = undefined;
       session?.settleClosed?.();
     }
+  }
+
+  /**
+   * CNKI's search (school_cnki_search) in the download browser: on the batch's backend when one is open, else on one
+   * of its own that holds the profile's lock as a download does and closes after it.
+   */
+  async cnkiSearch(request: CnkiSearchRequest): Promise<CnkiSearchOutcome> {
+    const query = String(request.query ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+    const conditions = (request.conditions ?? []).slice(0, CNKI_MAX_CONDITIONS);
+    if (!query && !conditions.length) return { kind: "failed", reason: "empty_query" };
+    const field = request.field && (CNKI_FIELDS as readonly string[]).includes(request.field) ? request.field : "SU";
+    const pages = Math.min(CNKI_MAX_PAGES, Math.max(1, Math.trunc(Number(request.pages) || 1)));
+    const type = request.type && (CNKI_TYPES as readonly string[]).includes(request.type) ? request.type : "all";
+    const year = (value: unknown) => (Number.isSafeInteger(value) ? Number(value) : 0);
+    const combined = {
+      ...(conditions.length ? { conditions } : {}),
+      ...(year(request.yearFrom) ? { year_from: year(request.yearFrom) } : {}),
+      ...(year(request.yearTo) ? { year_to: year(request.yearTo) } : {}),
+      ...(request.degree ? { degree: request.degree } : {}),
+    };
+    const search = async (session: ActiveSession): Promise<CnkiSearchOutcome> => {
+      if (session.readiness.state !== "available") return { kind: "backend_unavailable", readiness: session.readiness };
+      if (!session.batchSupport.cnkiSearchTool) return { kind: "update_needed" };
+      // One kind of literature, or a combined search, asks a backend that knows it.
+      if (type !== "all" && !session.batchSupport.cnkiKindField) return { kind: "update_needed" };
+      if (Object.keys(combined).length && !session.batchSupport.cnkiConditionsField) return { kind: "update_needed" };
+      assertProtocolIntegrity(session.protocolState);
+      const result = await session.client.callTool(
+        { name: CNKI_SEARCH_TOOL, arguments: { ...(query ? { query } : {}), field, pages, ...(type !== "all" ? { kind: type } : {}),
+          ...combined, ...(request.diagnosticsDir ? { diagnostics_dir: resolve(request.diagnosticsDir) } : {}) } },
+        undefined, requestOptions(this.downloadTimeoutMs, request.signal));
+      assertProtocolIntegrity(session.protocolState);
+      const content = (result as { content?: unknown })?.content;
+      const block = Array.isArray(content) && content.length === 1 ? content[0] as { type?: unknown; text?: unknown } : undefined;
+      if ((result as { isError?: unknown })?.isError === true || block?.type !== "text" || typeof block.text !== "string") {
+        return { kind: "failed", reason: "invalid_search_result" };
+      }
+      return cnkiSearchOutcome(JSON.parse(block.text));
+    };
+    const retained = this.retainedSession;
+    if (retained && !retained.broken) {
+      try {
+        return await search(retained);
+      } catch (error) {
+        return { kind: "failed", reason: isAbortError(error, request.signal) ? "cancelled" : "cnki_search_failed" };
+      }
+    }
+    await this.closeProgressSession();
+    const lockPath = join(this.profileDir, DOWNLOAD_LOCK_FILE);
+    try {
+      takeDownloadLock(this.profileDir);
+    } catch (error) {
+      return { kind: "failed", reason: (error as NodeJS.ErrnoException).code === "EEXIST" ? "profile_busy" : "profile_unavailable" };
+    }
+    let session: ActiveSession | undefined;
+    let outcome: CnkiSearchOutcome;
+    try {
+      session = await this.openSession(request.signal);
+      outcome = await search(session);
+    } catch (error) {
+      outcome = isAbortError(error, request.signal) ? { kind: "failed", reason: "cancelled" }
+        : session ? { kind: "failed", reason: "cnki_search_failed" }
+        : { kind: "backend_unavailable", readiness: classifyStartupError(error, request.signal) };
+    }
+    if (session && !(await this.closeSession(session))) {
+      // A failed cleanup keeps the lock for inspection, as a download's does.
+      return { kind: "backend_unavailable", readiness: incompatible("cleanup_failed", "School backend MCP process cleanup failed.") };
+    }
+    try {
+      unlinkSync(lockPath);
+    } catch {
+      // The search's answer stands; the next download reports a lock it cannot take.
+    }
+    return outcome;
   }
 
   /** A download's backend closed after it (not reused), and the profile's lock let go. */
@@ -804,6 +882,8 @@ export class SchoolMcpClient implements SchoolBackend {
               session.batchSupport.titleField ? request.title : undefined,
               session.batchSupport.fulltextField ? request.fulltext : undefined,
               session.batchSupport.schoolField ? request.school : undefined,
+              session.batchSupport.doiField && isCnkiId(identifier) && request.doi && sanitizeDoi(request.doi).valid
+                ? sanitizeDoi(request.doi).sanitized : undefined,
             ),
             ...(this.keepBatchBrowser && session.batchSupport.keepBrowser && request.batch ? { keep_browser: true } : {}),
             // 并行下载: the batch's window for this paper, and whether the batch runs its papers at once.

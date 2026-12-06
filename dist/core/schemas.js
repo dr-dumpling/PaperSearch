@@ -6,6 +6,7 @@ import { CitationLookupSchema } from '../capabilities/citation-expansion/schemas
 import { GetPaperByDoiSchema, SearchPapersSchema } from '../capabilities/metadata-search/schemas.js';
 import { QueryJournalMetricsSchema } from '../capabilities/journal-metrics/schemas.js';
 import { DownloadBatchSchema, DownloadPaperSchema, DownloadWithFallbackSchema } from '../capabilities/download/schemas.js';
+import { DownloadCnkiSchema, SearchCnkiSchema } from '../capabilities/cnki/schemas.js';
 import { ZoteroDuplicatesSchema, ZoteroEditSchema, ZoteroExportSchema, ZoteroItemSchema, ZoteroItemsSchema, ZoteroSaveSchema } from '../capabilities/zotero/schemas.js';
 export { CitationLookupSchema };
 export { DownloadBatchSchema, DownloadPaperSchema, DownloadWithFallbackSchema };
@@ -263,6 +264,10 @@ export function parseToolArgs(toolName, args) {
             return DownloadWithFallbackSchema.parse(args);
         case 'download_batch':
             return DownloadBatchSchema.parse(args);
+        case 'search_cnki':
+            return SearchCnkiSchema.parse(args);
+        case 'download_cnki':
+            return DownloadCnkiSchema.parse(args);
         default:
             return args;
     }

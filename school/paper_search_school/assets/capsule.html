@@ -1090,6 +1090,9 @@ function fadeEdges(list) {
   list.classList.toggle("more-above", list.scrollTop > 2);
 }
 
+// The paper's identifier beside its journal: a DOI and the like; CNKI's own (cnki:<export id>, a hundred characters
+// that say nothing to a reader) is left out (user, 2026-12-06).
+const shownId = (id) => !!id && !/^cnki:/i.test(String(id));
 function paperBlock() {
   if (papersAtOnce()) return paperRows();
   const v = V;
@@ -1100,7 +1103,7 @@ function paperBlock() {
     ? '<button type="button" class="paper-link" data-act="show_browser" title="点击切到下载浏览器" aria-label="切到下载浏览器">' : "")
     + "<" + tag + ' class="name">' + esc(v.title || v.current || "") + "</" + tag + ">";
   html += note ? "<" + tag + ' class="notice">' + esc(note) + "</" + tag + ">"
-               : (v.where ? "<" + tag + ' class="where">' + esc(v.where) + (v.title && v.current ? " · " + esc(v.current) : "") + "</" + tag + ">" : "");
+               : (v.where ? "<" + tag + ' class="where">' + esc(v.where) + (v.title && shownId(v.current) ? " · " + esc(v.current) : "") + "</" + tag + ">" : "");
   if (v.browser) html += "</button>";
   // The step or the lane's line in one row of its own height, there when neither is (see .paper-status); a line
   // longer than the row says the rest on hover.
@@ -2361,21 +2364,29 @@ function zoteroPickButton(which, options, value) {
       + which + '" data-value="' + id + '" aria-checked="' + (id === value) + '"><span>' + esc(label) + "</span>" + (id === value ? icon("tick") : "") + "</button>").join("")
       + "</div>" : "") + "</span>";
 }
+// A Chinese journal has no impact factor or zone: its core lists go into the zone's field (zotero/metrics.ts). A Chinese
+// window names them, so that one who reads only CNKI sees the switch is for them too; the other languages keep their
+// words (user, 2026-12-06). Traditional Chinese turns their characters (分區 / 中文核心).
+const chineseWindow = () => String(lang).startsWith("zh");
+const zoneRowName = () => chineseWindow() ? "分区 / 中文核心" : "分区";
+const metricsSwitchName = () => chineseWindow() ? "影响因子、中文核心和被引次数" : "写入影响因子和被引次数";
+const metricsKeyNeed = () => chineseWindow() ? "影响因子、分区和中文核心需要 EasyScholar key" : "影响因子和分区需要 EasyScholar key";
 function zoteroMetricRows() {
   const m = zoteroMetrics();
-  const row = '<div class="row"><span>' + esc("写入影响因子和被引次数") + '</span><button class="switch' + (m.on ? " on" : "")
-    + '" data-act="zotero_metrics" role="switch" aria-checked="' + m.on + '" aria-label="' + esc("写入影响因子和被引次数") + '"></button></div>';
+  const row = '<div class="row"><span>' + esc(metricsSwitchName()) + '</span><button class="switch' + (m.on ? " on" : "")
+    + '" data-act="zotero_metrics" role="switch" aria-checked="' + m.on + '" aria-label="' + esc(metricsSwitchName()) + '"></button></div>';
   if (!m.on) return { row, panel: "" };
   // The name, an arrow to its field: where it is written.
   const into = (name, which) => '<div class="sub-row"><span>' + esc(name) + '</span><span class="zotero-to" aria-hidden="true">→</span>'
     + zoteroPickButton(which, zoteroFields(), m.fields[which]) + "</div>";
-  // The impact factor and the zone come from EasyScholar: without its key only the citations are written.
-  const need = zotero && zotero.easyscholar === false ? '<div class="zotero-need"><span>' + esc("影响因子和分区需要 EasyScholar key")
+  // The impact factor, the zone and the core lists come from EasyScholar: without its key only the citations are written.
+  const need = zotero && zotero.easyscholar === false ? '<div class="zotero-need"><span>' + esc(metricsKeyNeed())
     + '</span><button type="button" class="btn" data-act="settings_page" data-page="keys" data-service="easyscholar">' + esc("填写") + "</button></div>" : "";
   const panel = '<div class="sub-panel zotero-metrics">' + need
-    // Which table first, then where each goes (user, 2026-12-01).
+    // In the switch's order; the zone's table just above the zone (user, 2026-12-06; it was first, 2026-12-01).
+    + into("影响因子", "impact")
     + '<div class="sub-row"><span>' + esc("分区版本") + "</span><span></span>" + zoteroPickButton("table", ZOTERO_ZONES, m.zone) + "</div>"
-    + into("影响因子", "impact") + into("分区", "zone") + into("被引次数", "citations") + "</div>";
+    + into(zoneRowName(), "zone") + into("被引次数", "citations") + "</div>";
   return { row, panel };
 }
 // Zotero's own mark (the Z of its logo) as the row's icon, in the colour of the other rows' icons.

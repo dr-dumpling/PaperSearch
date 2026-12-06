@@ -47,6 +47,8 @@ const EXPECTED_TOOL_NAMES = [
   "zotero_export",
   "zotero_save",
   "zotero_edit",
+  "search_cnki",
+  "download_cnki",
 ];
 
 const EXPECTED_SCHEMA_SUMMARY: Record<
@@ -372,6 +374,15 @@ const EXPECTED_SCHEMA_SUMMARY: Record<
   zotero_edit: {
     required: ["action"],
     properties: ["action", "items", "item", "fields", "add", "remove", "text", "collection", "name", "parent", "dryRun"],
+  },
+  // CNKI (中国知网) through the desktop extension's download browser (2026-12-06).
+  search_cnki: {
+    required: [],
+    properties: ["query", "field", "type", "pages", "conditions", "yearFrom", "yearTo", "degree"],
+  },
+  download_cnki: {
+    required: ["items"],
+    properties: ["items", "savePath", "folderName", "school"],
   },
 };
 

@@ -92,6 +92,14 @@ class PublisherAdapter:
     # Words (lower case) of the site's own IP-block page, besides the shared
     # "IP address ... blocked" rule (ACS's contact mailbox).
     block_page_markers: tuple[str, ...] = ()
+    #: Articles an hour at most whatever the user's setting (rate_limit.limit_for); None = the setting alone.
+    hourly_limit_cap: int | None = None
+    #: Failure states of this publisher's own downloader (``downloader_class``) reported by their own names:
+    #: state -> (error_type, action), beside engine/bridge.py's _FAILURE_KINDS. Unknown states are download_failed.
+    failure_kinds: dict[str, tuple[str, str]] = {}
+    #: Seconds from one article's end to the next one's start on this publisher's site, drawn within (low, high)
+    #: (rate_limit.gap_wait); None = none. For articles it names its own way (``names_identifier``).
+    article_gap_sec: tuple[float, float] | None = None
 
     def __init__(self, downloader: Any):
         self.d = downloader
@@ -129,6 +137,18 @@ class PublisherAdapter:
         when no profile names that site. False: another site under the publisher's DOI prefix
         that they were not written for, which takes the shared rules of a site without a profile
         (publishers/site.py). None = no opinion (the publisher's rules)."""
+        return None
+
+    @classmethod
+    def names_identifier(cls, identifier: str) -> bool:
+        """Whether ``identifier`` names an article the way this publisher does, with no DOI (CNKI's
+        ``cnki:<export id>``): it is downloaded with this publisher's profile, without doi.org."""
+        return False
+
+    @classmethod
+    def downloader_class(cls) -> type | None:
+        """The publisher driver's class for this publisher, one with steps of its own (CNKI's search and
+        home page: cnki.py); None = the shared ``PublisherBatchDownloader``."""
         return None
 
     @classmethod
@@ -371,6 +391,15 @@ def adapter_class(publisher: str, *, doi: str = "", host: str = "",
         if not cls.is_journal_level():
             return cls
     return PublisherAdapter
+
+
+def publisher_naming(identifier: str) -> str:
+    """The publisher (its registry key) whose own way of naming an article ``identifier`` is
+    (``names_identifier``), or ""."""
+    for name, classes in _REGISTRY.items():
+        if any(cls.names_identifier(identifier) for cls in classes):
+            return name
+    return ""
 
 
 def adapter_class_for(profile: Any) -> type[PublisherAdapter]:

@@ -64,7 +64,7 @@ When a DOI redirects to a site outside the table, the program tries the general 
 
 ## Unsupported platforms
 
-These return `unsupported_platform` or `unsupported_publisher`, without opening the browser, or end quickly: content only on ClinicalKey or EM-Consulte (including ScienceDirect articles stating access via ClinicalKey, with no PDF); CNKI (知网), Wanfang (万方), VIP (维普); DOIs that cannot be resolved, point directly at a PDF file, or land on a Crossref multiple-resolution page. They are counted under "待适配" (Pending support): tell the user PaperSearch does not cover this source yet and they can download it on the source's own site; do not call it no access.
+These return `unsupported_platform` or `unsupported_publisher`, without opening the browser, or end quickly: content only on ClinicalKey or EM-Consulte (including ScienceDirect articles stating access via ClinicalKey, with no PDF); Wanfang (万方) and VIP (维普) (CNKI 知网 is searched with `search_cnki` and downloaded with `download_cnki`, not by its DOIs); DOIs that cannot be resolved, point directly at a PDF file, or land on a Crossref multiple-resolution page. They are counted under "待适配" (Pending support): tell the user PaperSearch does not cover this source yet and they can download it on the source's own site; do not call it no access.
 
 ## Common school-related results
 

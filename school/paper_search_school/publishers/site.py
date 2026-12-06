@@ -36,9 +36,9 @@ GENERIC_SUPPLEMENTARY_URL_MARKERS = ("supplementary", "suppl_file", "supporting-
 _NOT_A_SITE = frozenset({"doi.org", "crossref.org", "handle.net"})
 # Platforms the engine does not sign in on, whatever DOI leads there: ClinicalKey and
 # EM-Consulte (the Elsevier adapter's unsupported platforms) and the databases dropped on
-# 2026-11-02 (CNKI, Wanfang, VIP).
+# 2026-11-02 (Wanfang, VIP). CNKI has its own profile again (builtin/cnki.json, 2026-12-06).
 _UNSUPPORTED_SITES = re.compile(
-    r"clinicalkey\.[a-z]{2,3}(?:\.[a-z]{2})?|em-consulte\.com|cnki\.net|wanfangdata\.com\.cn|cqvip\.com")
+    r"clinicalkey\.[a-z]{2,3}(?:\.[a-z]{2})?|em-consulte\.com|wanfangdata\.com\.cn|cqvip\.com")
 _DOI_PREFIX = re.compile(r"10\.\d{4,9}")
 # A platform's PDF address made from the article page's address, by DOI prefix. F1000's open research
 # platforms (F1000Research, Wellcome, Gates, Bioethics Open Research and the others, all 10.12688): the

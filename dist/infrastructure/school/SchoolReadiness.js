@@ -11,6 +11,8 @@ const SWITCH_STATE_TOOL = "school_switch_state";
 export const CLOSE_BATCH_BROWSER = "school_close_batch_browser";
 /** 并行下载: a window of a batch whose papers run at once, no longer needed. */
 export const CLOSE_WINDOW_TOOL = "school_close_window";
+/** CNKI's search in the download browser (cnki.ts). */
+export const CNKI_SEARCH_TOOL = "school_cnki_search";
 const COMPATIBILITY_BATCH = {
     id: "paper-search-compatibility",
     index: 1,
@@ -26,7 +28,7 @@ export const ACCEPTED_SERVER_NAMES = new Set([
 const SCHEMA_VALIDATOR = new AjvJsonSchemaValidator();
 const COMPATIBILITY_DOI = "10.1000/paper-search-compatibility";
 /** The probe and real invocation must validate and send the same policy. */
-export function createSchoolDownloadArguments(identifier, outputDir, strategy = "legal_only", batch, supplements, userWait, diagnosticsDir, title, fulltext, school) {
+export function createSchoolDownloadArguments(identifier, outputDir, strategy = "legal_only", batch, supplements, userWait, diagnosticsDir, title, fulltext, school, doi) {
     const plainTitle = title ? plainText(title).slice(0, 500) : "";
     return {
         identifier,
@@ -51,6 +53,7 @@ export function createSchoolDownloadArguments(identifier, outputDir, strategy = 
         ...(plainTitle ? { title: plainTitle } : {}),
         ...(fulltext ? { fulltext } : {}),
         ...(school ? { school } : {}),
+        ...(doi ? { doi } : {}),
     };
 }
 export function selectSchoolBatchSupport(tools, strategy) {
@@ -78,6 +81,13 @@ export function selectSchoolBatchSupport(tools, strategy) {
         ...(!!download && acceptsDeclaredArguments(download.inputSchema, createSchoolDownloadArguments(COMPATIBILITY_DOI, "output", strategy, undefined, undefined, undefined, undefined, "A compatibility title")) ? { titleField: true } : {}),
         ...(!!download && acceptsDeclaredArguments(download.inputSchema, createSchoolDownloadArguments(COMPATIBILITY_DOI, "output", strategy, undefined, undefined, undefined, undefined, undefined, "with")) ? { fulltextField: true } : {}),
         ...(!!download && acceptsDeclaredArguments(download.inputSchema, createSchoolDownloadArguments(COMPATIBILITY_DOI, "output", strategy, undefined, undefined, undefined, undefined, undefined, undefined, "A school")) ? { schoolField: true } : {}),
+        ...(!!download && acceptsDeclaredArguments(download.inputSchema, createSchoolDownloadArguments(COMPATIBILITY_DOI, "output", strategy, undefined, undefined, undefined, undefined, undefined, undefined, undefined, COMPATIBILITY_DOI))
+            ? { doiField: true } : {}),
+        ...(tools.filter((tool) => tool.name === CNKI_SEARCH_TOOL).length === 1 ? { cnkiSearchTool: true } : {}),
+        ...(tools.filter((tool) => tool.name === CNKI_SEARCH_TOOL && Object.hasOwn(tool.inputSchema.properties ?? {}, "kind")).length === 1
+            ? { cnkiKindField: true } : {}),
+        ...(tools.filter((tool) => tool.name === CNKI_SEARCH_TOOL && Object.hasOwn(tool.inputSchema.properties ?? {}, "conditions")).length === 1
+            ? { cnkiConditionsField: true } : {}),
         ...(keepBrowser ? { keepBrowser: true } : {}),
         ...(progress.length === 1 && Object.hasOwn(progress[0].inputSchema.properties ?? {}, "results")
             ? { progressResults: true } : {}),

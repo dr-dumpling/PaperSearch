@@ -82,6 +82,11 @@ export interface DownloadWithFallbackOptions {
   shortUserWait?: boolean;
   /** Another saved school for this download alone, as the user asked; the configured one stays. */
   school?: string;
+  /**
+   * The journal and date the paper is named with, when the caller has them (a CNKI search's records): no
+   * metadata lookup then, whose sources do not know CNKI's articles. Used only with a journal.
+   */
+  outputMetadata?: import("./outputLayout.js").OutputMetadata;
   /** Called after every stage (run ledger). */
   onStage?: (record: DownloadStageRecord) => void;
   /**

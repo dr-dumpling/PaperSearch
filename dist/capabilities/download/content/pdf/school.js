@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { isValidPdfFile } from "../../../../infrastructure/pdf/PdfDownload.js";
 import { verifyPdfIdentity } from "../../../../infrastructure/pdf/PdfIdentity.js";
 import { identityRejection } from "./identity.js";
-import { schoolAttemptDetails } from "../../../../infrastructure/school/index.js";
+import { isCnkiId, schoolAttemptDetails } from "../../../../infrastructure/school/index.js";
 const BACKEND_UNAVAILABLE_MESSAGE = "Entitled access backend unavailable.";
 /** The URL the backend took the PDF from, from its run record: evidence for a scan without text. */
 function recordPdfUrl(record) {
@@ -34,9 +34,13 @@ async function tryEntitledAccess(context, backend) {
     if (!backend) {
         return { status: "skipped", message: BACKEND_UNAVAILABLE_MESSAGE };
     }
+    // A CNKI article goes by CNKI's own id, its DOI beside it (infrastructure/school/cnki.ts): CNKI's DOIs lead
+    // nowhere through doi.org.
+    const cnki = isCnkiId(context.paperId);
     try {
         const outcome = await backend.downloadLegalDoi({
-            identifier: context.doi || context.paperId,
+            identifier: cnki ? context.paperId.trim() : context.doi || context.paperId,
+            ...(cnki && context.doi ? { doi: context.doi } : {}),
             outputDir: context.savePath,
             ...(context.diagnosticsDir ? { diagnosticsDir: context.diagnosticsDir } : {}),
             ...(context.title ? { title: context.title } : {}),
@@ -83,11 +87,19 @@ async function tryEntitledAccess(context, backend) {
                 ...supplements,
             };
         }
-        const identity = await verifyPdfIdentity(outcome.path, context.doi || context.paperId, context.title, recordPdfUrl(outcome.trace?.record));
-        trace.identity = identity;
-        const rejection = identityRejection(identity, outcome.path);
-        if (rejection)
-            return { ...rejection, trace, ...supplements };
+        if (cnki) {
+            // CNKI's articles are not checked here (user, 2026-12-06): the PDF is the one CNKI's own page for the article
+            // gave, and pdf-parse reads no Han characters from CNKI's PDFs (a title gone, a DOI printed by another body
+            // left: an article taken for another one's).
+            trace.identity = "not_checked";
+        }
+        else {
+            const identity = await verifyPdfIdentity(outcome.path, context.doi || context.paperId, context.title, recordPdfUrl(outcome.trace?.record));
+            trace.identity = identity;
+            const rejection = identityRejection(identity, outcome.path);
+            if (rejection)
+                return { ...rejection, trace, ...supplements };
+        }
         return {
             status: "ok",
             path: outcome.path,

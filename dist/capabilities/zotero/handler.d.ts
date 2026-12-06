@@ -1,5 +1,6 @@
 import { type PaperToSave } from "./save.js";
 import { type EditOptions } from "./edit.js";
+import type { CnkiRecord } from "../../infrastructure/school/index.js";
 export declare function handleZoteroItems(args: {
     collection?: string;
     subcollections?: boolean;
@@ -57,11 +58,14 @@ export declare function handleZoteroSave(args: {
     folder?: string;
     dois?: string[];
     pmids?: string[];
-    papers?: Array<Omit<PaperToSave, "supplements"> & {
+    papers?: Array<Omit<PaperToSave, "supplements" | "record"> & {
         supplements?: Array<string | {
             file: string;
             label?: string;
         }>;
+        cnki?: CnkiRecord & {
+            published?: string;
+        };
     }>;
     collection?: string;
     tags?: string[];

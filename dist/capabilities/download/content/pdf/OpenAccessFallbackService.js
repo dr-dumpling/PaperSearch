@@ -78,7 +78,9 @@ export async function downloadWithFallback(searchers, options, tiers = createDef
     let supplements;
     let fulltextPage;
     await prepareArxiv(context);
-    context.outputMetadata = context.arxivOnly ? context.arxivPaper || {} : await lookupOutputMetadata(searchers, context.doi ? "crossref" : context.source, context.doi || context.paperId);
+    context.outputMetadata = context.arxivOnly ? context.arxivPaper || {}
+        : options.outputMetadata?.journal ? { ...options.outputMetadata }
+            : await lookupOutputMetadata(searchers, context.doi ? "crossref" : context.source, context.doi || context.paperId);
     context.title ||= context.outputMetadata.title;
     context.titleLookedUp = true;
     // The main text lies in the download folder; with supplementary files saved, in the paper's folder (user, 2026-11-11).

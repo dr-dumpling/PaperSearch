@@ -7,6 +7,8 @@ export type OutputMetadata = Partial<Pick<Paper, 'title' | 'journal' | 'year' | 
     issued?: string;
     /** The journal's ISSNs, for NLM's abbreviation. */
     issn?: string[];
+    /** The kind of literature the progress window says before the journal (a CNKI record's 期刊, 博士论文…); never in names. */
+    kind?: string;
 };
 /**
  * Where one paper's files go (user, 2026-11-11): main texts lie side by side in the download

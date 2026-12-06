@@ -664,6 +664,14 @@ def _cmd_settings(args: argparse.Namespace) -> int:
     except (OSError, RuntimeError) as exc:
         print(json.dumps({"ok": False, "error": f"设置窗口没能打开：{exc}；也可以在终端运行 {terminal}"}, ensure_ascii=False))
         return 1
+    if window == "opened" and not progress_reporter.settings_shown():
+        progress_reporter.close_unshown_window()
+        command = "paper-search settings" + (f" {target}" if target != "home" else "")
+        print(json.dumps({"ok": False, "error": (
+            f"设置窗口启动了，但页面 {progress_reporter.SETTINGS_SHOWN_SECONDS} 秒内没有加载出来，已关掉这个窗口。"
+            "在 AI 工具里打开时常见（它的沙箱让窗口一片空白）：请用户在系统终端（Windows 的 PowerShell、Mac 的“终端”）"
+            f"运行 {command}，或运行 {terminal}；不要改用别的办法打开窗口或修改配置文件")}, ensure_ascii=False))
+        return 1
     reply = {"ok": True, "window": window, "page": page, **({"service": service} if service else {})}
     if os.environ.get("SSH_CONNECTION"):
         reply["note"] = f"窗口开在这台电脑自己的屏幕上；远程连接、看不到这块屏幕时，请在终端运行 {terminal}"
@@ -808,6 +816,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "config" and args.action != "list" and not args.key:
         parser.error("config get/set needs KEY")
+    from .config import DATA_DIR
+    from .data_home import misplaced
+
+    problem = misplaced(DATA_DIR)
+    if problem:
+        print(json.dumps({"ok": False, "error": problem}, ensure_ascii=False))
+        return 2
     return args.func(args)
 
 

@@ -14,6 +14,7 @@ import { paperSearchVersion, resolveRunLogRoot } from "../../../infrastructure/r
 import { SCHOOL_UPDATE_NEEDED } from "../../../infrastructure/school/index.js";
 import { markdownPro } from "../content/markdown/pro.js";
 import { RUN_FOLDER } from "./batchFolder.js";
+import { namingOf, readCnkiRecords } from "../../cnki/records.js";
 /**
  * Why a paper not saved is not downloaded again: another try would end the same (user, 2026-11-24, after Nature Digest's
  * natureasia.com). Its site offers no school login (网站不提供学校登录), or no PDF (网站没有 PDF, CAA Reviews); the DOI
@@ -28,6 +29,8 @@ function notAgain(paper, otherSchool) {
         return "网站不提供学校登录";
     if (code === "pdf_not_offered")
         return "网站没有 PDF";
+    if (code === "cnki_caj_only")
+        return "只有 CAJ 格式";
     if (code === "doi_not_registered")
         return "DOI 从没登记";
     const kind = code ? classifyFailureCode(code) : undefined;
@@ -225,8 +228,11 @@ export function planResume(which, env = process.env, options = {}) {
     const batchSchool = [...chain].reverse().map(({ run }) => run.school).find((name) => typeof name === "string" && !!name.trim());
     // Another saved school named for this run: the papers without access go to it.
     const otherSchool = !!options.school?.trim() && options.school.trim() !== batchSchool?.trim();
+    // A CNKI batch's records (cnki/records.ts): its papers named by their journal and date again.
+    const cnki = readCnkiRecords(folder);
     const item = (paper) => ({
         ...(paper.doi ? { doi: paper.doi } : {}), paperId: paper.paperId, ...(paper.title ? { title: paper.title } : {}),
+        ...(cnki.has(paper.paperId) ? { source: "cnki", ...namingOf(cnki.get(paper.paperId)) } : {}),
     });
     for (const paper of [...papers.values()].sort((a, b) => a.index - b.index)) {
         if (paper.status !== "ok") {

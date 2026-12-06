@@ -677,7 +677,10 @@ def view(state: dict[str, Any] | None, now: float) -> dict[str, Any]:
         "stopped": stopped,
         "part": part, "publisher": publisher,
         # A journal named as its publisher (Science, JAMA, BMJ, PNAS) once (user, 2026-11-23).
-        "where": " · ".join(v for v in (journal, "" if publisher.casefold() == journal.casefold() else publisher) if v),
+        # A paper named otherwise than by a DOI (CNKI's cnki:<export id>): its kind and journal as the batch's list gave
+        # them ("博士论文 · 青木兰大学"), not the site (user, 2026-12-06).
+        "where": journal if journal and current and not DOI.fullmatch(current)
+                 else " · ".join(v for v in (journal, "" if publisher.casefold() == journal.casefold() else publisher) if v),
         "title": title, "current": current,
         "run_id": str(state.get("run_id") or ""),
         "step": step, "steps": list(steps), "line": line,

@@ -169,7 +169,11 @@ def _window_up() -> bool | None:
         return None
 
 
+_SPAWNED: Any = None  # the window this process started last (close_unshown_window)
+
+
 def _spawn_window() -> bool:
+    global _SPAWNED
     try:
         import subprocess
         import sys
@@ -177,7 +181,7 @@ def _spawn_window() -> bool:
         kwargs = {"creationflags": 0x08000000} if os.name == "nt" else {}
         env = {**os.environ, "SCHOOL_PROGRESS_BAR_CHILD": "1"}
         command = [sys.executable, "-m", "paper_search_school.progress_capsule"]
-        subprocess.Popen(
+        _SPAWNED = subprocess.Popen(
             command,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
             env=env, start_new_session=(os.name != "nt"), **kwargs,
@@ -218,6 +222,47 @@ def open_settings(page: str = "home", service: str = "") -> str:
         path.unlink(missing_ok=True)
         raise RuntimeError("进度窗口没能启动")
     return "opened"
+
+
+#: A window started for the settings takes them within this, once its page has loaded (it asks every second).
+SETTINGS_SHOWN_SECONDS = 20
+
+
+def settings_shown(timeout: float = SETTINGS_SHOWN_SECONDS) -> bool:
+    """Whether the window's page took the settings request (take_settings_request) within ``timeout``. A page that
+    never loaded never asks: an AI tool's sandbox left the window blank, its web engine kept from running
+    (WorkBuddy on Windows, 2026-12-05)."""
+    path = _settings_request_path()
+    deadline = time.monotonic() + timeout
+    while path.exists():
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.2)
+    return True
+
+
+def close_unshown_window() -> None:
+    """Close the window whose page never took the settings, and drop its request: opened from the user's own
+    terminal next, the settings then start a window that works instead of going to this blank one."""
+    import signal
+
+    _settings_request_path().unlink(missing_ok=True)
+    try:
+        pid = int((_progress_dir() / "bar.pid").read_text(encoding="utf-8").strip() or 0)
+    except (OSError, ValueError):
+        pid = 0
+    # The window's own process (it writes bar.pid before its page loads); on Windows os.kill ends it at once.
+    if pid > 0 and _pid_alive(pid):
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    # And the process started for it, when that is another (a launcher), or bar.pid was not written yet.
+    if _SPAWNED is not None and _SPAWNED.poll() is None:
+        try:
+            _SPAWNED.terminate()
+        except OSError:
+            pass
 
 
 def take_settings_request() -> dict[str, Any] | None:
@@ -777,7 +822,7 @@ def hourly_limit_now(publisher: str, limit: int, until: float) -> bool:
 
 @contextmanager
 def tracked_download(current: str, output_dir: Any = None, batch: BatchContext | None = None,
-                     content: str = "main", markdown: bool = False):
+                     content: str = "main", markdown: bool = False, title: str = ""):
     """One institutional download as a reported task (progress window + live preview).
 
     Every single-paper entry point (MCP tool, ``publisher-check``) runs inside
@@ -818,7 +863,7 @@ def tracked_download(current: str, output_dir: Any = None, batch: BatchContext |
                 _write_state()
     if output_dir:
         set_output_dir(output_dir)
-    name_journal(current)
+    name_journal(current, title=title)
     outcome: dict[str, Any] = {}
     try:
         yield outcome
@@ -894,7 +939,8 @@ def _finish_download(outcome: dict[str, Any], current: str, batch: BatchContext 
         finish()
 
 
-def name_journal(current: str, look_up: Callable[[str], dict[str, Any]] | None = None) -> threading.Thread | None:
+def name_journal(current: str, look_up: Callable[[str], dict[str, Any]] | None = None,
+                 title: str = "") -> threading.Thread | None:
     """The paper's journal on the card, where PaperSearch gave none (a list of DOIs; user, 2026-11-21: the card said
     Elsevier, the publisher, for a paper of Metabolism): looked up beside the download (Crossref, kept by
     entitlements.journal_identity), said once known, while the card is still on that paper."""
@@ -907,10 +953,16 @@ def name_journal(current: str, look_up: Callable[[str], dict[str, Any]] | None =
                 return None
         elif not _STATE or _STATE.get("journal") or str(_STATE.get("current") or "") != current or not current:
             return None
+        # The title the download was given (the card shows it only once the article's page is open, 2026-12-06).
+        title = str(title or (paper if paper is not None else _STATE).get("title") or "").strip()
 
     def look() -> None:
         try:
-            if look_up is None:
+            if not _DOI_NAME.match(current):
+                # Named otherwise (CNKI's cnki:<export id>): no lookup knows it; the batch's list gave its journal
+                # (or its university), by the paper's title (2026-12-06).
+                name = _listed_journal(title)
+            elif look_up is None:
                 from .entitlements import journal_identity
 
                 name = str(journal_identity(current).get("journal") or "").strip()
@@ -935,6 +987,18 @@ def name_journal(current: str, look_up: Callable[[str], dict[str, Any]] | None =
     thread = threading.Thread(target=look, name="journal-name", daemon=True)
     thread.start()
     return thread
+
+
+_DOI_NAME = re.compile(r"10\.\d{4,9}/")
+
+
+def _listed_journal(title: str) -> str:
+    """The journal the batch's list (``read_papers``) gives the paper of this title; "" when none."""
+    listed = read_papers() or {}
+    for paper in (listed.get("papers") or {}).values():
+        if isinstance(paper, dict) and title and str(paper.get("title") or "").strip() == title:
+            return str(paper.get("journal") or "").strip()
+    return ""
 
 
 def _write_state() -> None:

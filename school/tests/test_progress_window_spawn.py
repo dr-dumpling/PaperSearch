@@ -77,6 +77,27 @@ class ProgressWindowSpawnTests(unittest.TestCase):
                 pr.open_settings("home", "")
             self.assertIsNone(pr.take_settings_request())
 
+    def test_a_request_the_page_takes_counts_as_shown_and_one_left_lying_does_not(self):
+        with patch.dict(os.environ, self.env), patch("subprocess.Popen"):
+            pr.open_settings("keys", "")
+            self.assertFalse(pr.settings_shown(0.3))
+            pr.take_settings_request()
+            self.assertTrue(pr.settings_shown(0.3))
+
+    def test_a_window_whose_page_never_loaded_is_closed_with_its_request(self):
+        import signal
+        self.lock.parent.mkdir(parents=True)
+        spawned = Mock()
+        spawned.poll.return_value = None
+        with patch.dict(os.environ, self.env), patch("subprocess.Popen", return_value=spawned):
+            pr.open_settings("home", "")
+            self.lock.write_text("4321")
+            with patch.object(pr, "_pid_alive", return_value=True), patch.object(pr.os, "kill") as kill:
+                pr.close_unshown_window()
+            self.assertIsNone(pr.take_settings_request())
+        kill.assert_called_once_with(4321, signal.SIGTERM)
+        spawned.terminate.assert_called_once_with()
+
     def test_window_module_imports_without_opening_a_window(self):
         import importlib
         module = importlib.import_module("paper_search_school.progress_capsule")

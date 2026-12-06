@@ -44,7 +44,7 @@ One paper: `paper-search download` or `paper-search run download_with_fallback`;
 - The gear (settings) at the top right: type the longest waits (seconds) for the school login page and for other pages, the reminder time for a page with no progress (default 30 seconds), and the maximum downloads per publisher per hour; once saved, they apply to later papers. The small switch "马上生效" (Apply now) next to the limit (off by default), when on, makes papers waiting at the limit go on at once under the new limit; when off, the new limit applies after this hour; the "系统通知" (Notifications) switch saves on click and can be turned on or off at any time; when off, the capsule still changes color and breathes, and clicking the reminder still brings back the browser.
 - "跳过" (Skip): ends only the current paper, taking effect within 1–2 seconds of the click. The download itself decides whether the school has access; nothing needs marking in the progress window; "⋯" opens "报告问题" (Report issue).
 - "报告问题" (Report issue) under "⋯": after the user picks the problem they see, the backend takes a screenshot of the page and handles it (reading an already opened PDF, going back to the article, reloading, stopping the automatic school selection), and the window shows the outcome.
-- When starting a school download, also listen for the user's reports (with the same `SCHOOL_DATA_DIR` as the download):
+- When starting a school download, also listen for the user's reports:
   - When you can run commands in the background and get notified when they end: run `paper-search-school issues watch --since <timestamp when the download started>` in the background; when the user reports, it returns the report JSON (URL, title, text snippet, screenshot path, outcome) and exits.
   - When you can only run commands one at a time: during the download, run `paper-search-school issues watch --since <timestamp> --timeout 30` periodically; with no new report it returns `{"timeout": true}` (exit code 3).
   - When a report arrives, look at the screenshot at once (when you cannot read images, look at the URL, title and text snippet), and tell the user where the page stopped, what the problem is and what they can do now. To keep listening, use the returned `reported_ts` as the next `--since`.
@@ -54,8 +54,8 @@ One paper: `paper-search download` or `paper-search run download_with_fallback`;
 Reads the same status as the progress window, without starting a window, a browser or a new download:
 
 ```bash
-SCHOOL_DATA_DIR="<data directory>" paper-search-school progress --json
-SCHOOL_DATA_DIR="<data directory>" paper-search-school progress --json --watch \
+paper-search-school progress --json
+paper-search-school progress --json --watch \
   --run-id "<this run's run_id>" --identifier "<target DOI>" --timeout 30
 ```
 
@@ -74,7 +74,7 @@ Read it once before starting the download and note the old `run_id`; after start
 Latest screenshot of the download browser (read-only):
 
 ```bash
-SCHOOL_DATA_DIR="<data directory>" paper-search-school preview --run-id "<this run's run_id>" --doi "<target DOI>"
+paper-search-school preview --run-id "<this run's run_id>" --doi "<target DOI>"
 ```
 
 Returns JSON with the screenshot path. The screenshot may be a few seconds old; judge the current state by the progress; school selection, sign-in and verification still happen in the actual download window.

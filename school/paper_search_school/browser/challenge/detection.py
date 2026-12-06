@@ -44,8 +44,14 @@ def looks_like_challenge(url: str, title: str) -> bool:
 
 
 def is_challenge_path(url: str) -> bool:
-    """Verification routes, excluding links in queries and article topic paths."""
-    path = urlparse(url).path.lower()
+    """Verification routes, excluding links in queries and article topic paths. CNKI's "安全验证"
+    page, ``kns.cnki.net/verify/home?captchaType=…`` (AJ-Captcha: a puzzle to slide or words to
+    click), on any of its hosts (2026-12-06)."""
+    parsed = urlparse(url)
+    path = parsed.path.lower()
+    host = (parsed.hostname or "").lower()
+    if (host == "cnki.net" or host.endswith(".cnki.net")) and path.startswith("/verify/"):
+        return True
     return "/crawlprevention/" in path or path == "/captcha" or path.startswith("/captcha/")
 
 

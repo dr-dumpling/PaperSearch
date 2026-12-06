@@ -22,6 +22,12 @@ export interface ConfigEntry {
 }
 export declare function getConfigPath(): string;
 export declare function readUserConfig(): Record<string, string>;
+/**
+ * Keys in the config file in the school backend's style (lower case, browser_backend, school_name): never
+ * PaperSearch's, whose keys are upper case. They are there when the backend was run with SCHOOL_DATA_DIR at this
+ * folder (2026-12-05); PaperSearch ignores them, and its next write of the file leaves them out.
+ */
+export declare function foreignUserConfigKeys(): string[];
 export declare function isConfigTrue(key: ConfigKey): boolean;
 export declare function getConfigValue(key: ConfigKey): string;
 /** Resolve once at task start; GUI edits share the CLI config, not a second preference. */

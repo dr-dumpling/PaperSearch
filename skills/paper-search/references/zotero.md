@@ -48,7 +48,7 @@ Without a batch folder, name the papers: `"dois":[…]` or `"pmids":[…]` make 
 
 ## The journal's impact factor and the citations
 
-When the user turned it on (the settings window's Zotero page, or `paper-search config set PAPER_SEARCH_ZOTERO_METRICS true`), `zotero_save` also writes the journal's impact factor and zone and the paper's citations into each journal article, in the fields the user chose: by default Library Catalog (`9.2 (Q1)`), Call Number (the zone, `1` or `Q1`, with ` (CCF B)` for a journal CCF ranks) and Loc. in Archive (`95616 citation(s)`), as the Zotero One plugin writes them; `0` when EasyScholar does not know the journal. Only empty fields are filled. When the user asks for it on one save while the switch is off, pass `"metrics":true`.
+When the user turned it on (the settings window's Zotero page, or `paper-search config set PAPER_SEARCH_ZOTERO_METRICS true`), `zotero_save` also writes the journal's impact factor and zone and the paper's citations into each journal article, in the fields the user chose: by default Library Catalog (`9.2 (Q1)`), Call Number (the zone, `1` or `Q1`, with ` (CCF B)` for a journal CCF ranks) and Loc. in Archive (`95616 citation(s)`), as the Zotero One plugin writes them; `0` when EasyScholar does not know the journal. A journal named in Chinese has no impact factor or zone: neither is written (no `0`), and the zone's field gets the Chinese core lists it is in (`北大核心；CSSCI；CSCD；科技核心`); a CNKI article's citations are CNKI's count. Only empty fields are filled. When the user asks for it on one save while the switch is off, pass `"metrics":true`.
 
 To write them anew over what is there (citations change), list first and then write, with the user's yes:
 

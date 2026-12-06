@@ -17,6 +17,12 @@ export interface DownloadBatchItem {
     savePath?: string;
     /** Going on with a batch (resume.ts): the paper's main text saved earlier, its files go beside it. */
     mainPath?: string;
+    /** The journal the paper is named with, when the caller has it (a CNKI search's record): no lookup then. */
+    journal?: string;
+    /** When it came out ("2026-11-20", "2026-11", "2026"), named with the journal. */
+    published?: string;
+    /** Its kind, said before the journal in the window (a CNKI record's 期刊, 博士论文…; records.ts). */
+    kind?: string;
 }
 /**
  * two_phase (default): every item first tries the open stages; the items they

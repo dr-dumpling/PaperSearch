@@ -1,12 +1,17 @@
 {
   "name": "papersearch",
-  "version": "0.8.5",
+  "version": "0.9.0",
   "description": "PaperSearch: an agent-friendly command for searching and downloading academic papers from multiple sources.",
   "main": "dist/cli.js",
   "type": "module",
   "paperSearch": {
     "proFeatures": false,
     "releaseSummaries": {
+      "0.9.0": {
+        "zh": "本版新增知网的检索和下载，程序处理不了的验证会及时请你处理。",
+        "zh-Hant": "本版新增知網的檢索和下載，程式處理不了的驗證會及時請你處理。",
+        "en": "This release adds CNKI search and download, and promptly hands you the verifications the program cannot pass."
+      },
       "0.8.5": {
         "zh": "本版新增学校订阅可通过 Microsoft Edge 下载，修复并行下载时同一网站多篇文章的人机验证问题，修改为只在有新版本时显示“更新内容”。",
         "zh-Hant": "本版新增學校訂閱可通過 Microsoft Edge 下載，修復平行下載時同一網站多篇文章的人機驗證問題，修改為只在有新版本時顯示「更新內容」。",
@@ -51,11 +56,6 @@
         "zh": "本版修复学校订阅下载的四个问题：下载浏览器的语言设置使部分出版社的访问检查一直不放行，学校要求二次验证时下载提前结束，出版社的机构搜索结果未加载完时误判未收录学校，以及读取部分 PDF 时出现编码错误。",
         "zh-Hant": "本版修復學校訂閱下載的四個問題：下載瀏覽器的語言設定使部分出版社的訪問檢查一直不放行，學校要求二次驗證時下載提前結束，出版社的機構搜尋結果未載入完時誤判未收錄學校，以及讀取部分 PDF 時出現編碼錯誤。",
         "en": "This release fixes four problems in school subscription downloads: the download browser's language settings kept some publishers' access checks from letting it through, a school asking for a second factor ended the download early, an institution search still loading was taken for a list without the school, and an encoding error occurred when reading some PDFs."
-      },
-      "0.7.0": {
-        "zh": "本版将下载内容改为 PDF 和补充材料两种、可单独或同时获取，支持保存多所学校并为批量下载指定学校，批量下载可以命名文件夹、生成结果清单且不再限制篇数，学校登录可保存 30 天，许可证改为 AGPL-3.0，并改进学校登录、PDF 身份核对和大文件下载的可靠性。",
-        "zh-Hant": "本版將下載內容改為 PDF 和補充材料兩種、可單獨或同時獲取，支援儲存多所學校並為批次下載指定學校，批次下載可以命名資料夾、生成結果清單且不再限制篇數，學校登入可儲存 30 天，許可證改為 AGPL-3.0，並改進學校登入、PDF 身份核對和大檔案下載的可靠性。",
-        "en": "This release splits download content into PDFs and supplementary materials that can be requested separately or together, saves several schools and lets a batch use a chosen one, lets batch downloads be named, list their results and run without a paper limit, keeps the school login for 30 days, changes the license to AGPL-3.0, and makes school logins, PDF identity checks and large downloads more reliable."
       }
     }
   },
@@ -76,7 +76,7 @@
   "files": [
     "dist/",
     "README.md",
-    "README.zh.md",
+    "README.en.md",
     "README.zh-Hant.md",
     "README.ja.md",
     "README.ko.md",
@@ -96,6 +96,7 @@
     "school/LICENSE-scansci-pdf",
     "school/NOTICE",
     "school/paper_search_school/",
+    "school/vendor/",
     "!**/__pycache__/**"
   ],
   "keywords": [
@@ -155,7 +156,8 @@
       "^.+\\.tsx?$": [
         "ts-jest",
         {
-          "useESM": true
+          "useESM": true,
+          "tsconfig": "tsconfig.test.json"
         }
       ]
     },

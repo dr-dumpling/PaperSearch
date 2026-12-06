@@ -590,6 +590,8 @@ class LoginPromptGraceTests(Isolated):
             setattr(d, name, Mock(return_value=False))
         d._page_wait_over = Mock(side_effect=lambda page, since: (clock[0] - 1000.0 > 60, since))
         d._users_login_step = Mock(side_effect=lambda page: user_step(clock[0] - 1000.0))
+        # Off the user's step, the publisher's pages (a page the wait does not know is asked of the user).
+        d._login_wait_page = Mock(side_effect=lambda page: "school_login" if user_step(clock[0] - 1000.0) else "publisher")
         d._title = Mock(return_value="Sign in")
         d._login_block_reason = Mock(return_value="")
         d._stuck_on_school_site = Mock(return_value="")

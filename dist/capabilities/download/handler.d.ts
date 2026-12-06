@@ -41,7 +41,9 @@ export declare function handleDownloadBatch(args: DownloadBatchOptions & {
     resume?: string;
     folderName?: string;
     markdownAgain?: "possibly_short";
-}, searchers: Searchers, schoolBackend?: SchoolBackend): Promise<{
+}, searchers: Searchers, schoolBackend?: SchoolBackend, 
+/** Its folder when the caller has put something there first (download_cnki's records). */
+folder?: string): Promise<{
     content: {
         type: "text";
         text: string;

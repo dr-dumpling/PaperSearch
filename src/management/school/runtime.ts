@@ -93,6 +93,9 @@ export interface RuntimePaths {
   /** uv's download cache, kept here so uninstalling removes it too. */
   uvCache: string;
   venv: string;
+  /** The backend's wheel, packed from the package for each install and update (wheel.ts). */
+  wheels: string;
+  /** Until 2026-12-05, the backend's sources the install built it from; left in place. */
   src: string;
   venvPython: string;
   executable: string;
@@ -110,6 +113,7 @@ export function runtimePaths(root: string, platform: NodeJS.Platform): RuntimePa
     python: join(root, "python"),
     uvCache: join(root, "uv-cache"),
     venv,
+    wheels: join(root, "wheels"),
     src: join(root, "src"),
     venvPython: join(scripts, windows ? "python.exe" : "python"),
     // pip writes this launcher from pyproject's [project.scripts]; on Windows an .exe.

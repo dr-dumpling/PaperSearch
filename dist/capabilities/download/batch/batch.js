@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { RunLedger } from "../../../infrastructure/runlog/RunLedger.js";
 import { classifyFailureCode, FAILURE_CLASS_NAMES, } from "../../../infrastructure/runlog/failureClass.js";
 import { createDefaultDownloadTiers, downloadWithFallback, } from "../content/pdf/OpenAccessFallbackService.js";
-import { blockedBySite, schoolAttemptDetails, schoolShortReason } from "../../../infrastructure/school/index.js";
+import { blockedBySite, isCnkiId, schoolAttemptDetails, schoolShortReason } from "../../../infrastructure/school/index.js";
 import { journalOfDoi, takeNext } from "./journalKey.js";
 import { downloadSupplementsOnly, filesPastNetworkLoss } from "../content/supplements/fetch.js";
 import { supplementShortfall } from "../content/supplements/shortfall.js";
@@ -22,6 +22,16 @@ export const OPEN_PROGRESS_MIN_ITEMS = 5;
 export const OPEN_AT_ONCE = 3;
 /** Every source that needs no browser: open access, publisher APIs, Sci-Hub when on (the guide's 开放下载). */
 const OPEN_CHANNEL = "开放下载";
+/** An item's own journal and date as the paper's naming metadata (``outputMetadata``); undefined without a journal. */
+function itemMetadata(item) {
+    const journal = item.journal?.trim();
+    if (!journal)
+        return undefined;
+    const date = /^(\d{4})(?:-(\d{2}))?/.exec(item.published?.trim() ?? "");
+    return { journal, ...(item.title?.trim() ? { title: item.title.trim() } : {}),
+        ...(date ? { year: Number(date[1]), issued: date[2] ? `${date[1]}-${date[2]}` : date[1] } : {}),
+        ...(item.kind?.trim() ? { kind: item.kind.trim() } : {}) };
+}
 /**
  * One item of a serial batch. When the item reaches the entitled-access
  * backend, the backend records it in its progress window itself; items that
@@ -72,6 +82,7 @@ function itemOptions(item, options) {
         ...(options.fulltext ? { fulltext: true } : {}),
         ...(options.fulltext && options.mode === "entitled_only" ? { fulltextPageOnly: true } : {}),
         ...(options.school?.trim() ? { school: options.school.trim() } : {}),
+        ...(itemMetadata(item) ? { outputMetadata: itemMetadata(item) } : {}),
     };
 }
 /**
@@ -1179,8 +1190,12 @@ async function downloadTwoPhase(searchers, options, backend, log, createTiers, m
     const prefixOf = (offset) => (/^10\.\d{4,9}\//.exec(requests[offset].doi.toLowerCase()) ?? [""])[0];
     /** Each paper's publisher as its own school visit named it. */
     const paperPublishers = new Map();
-    /** A paper's publisher: its own visit's, else its DOI prefix's as learned so far, else the prefix. */
-    const publisherOf = (offset) => paperPublishers.get(offset) ?? publishers.get(prefixOf(offset)) ?? prefixOf(offset);
+    /**
+     * A paper's publisher: its own visit's, else CNKI for a CNKI article (its site's verification holds all of them, whatever
+     * their DOI: user, 2026-12-06), else its DOI prefix's as learned so far, else the prefix.
+     */
+    const publisherOf = (offset) => paperPublishers.get(offset)
+        ?? (isCnkiId(requests[offset].paperId) ? "CNKI" : undefined) ?? publishers.get(prefixOf(offset)) ?? prefixOf(offset);
     const learnPublisher = (offset, name) => {
         if (typeof name !== "string" || !name)
             return;
@@ -1837,7 +1852,11 @@ async function downloadTwoPhase(searchers, options, backend, log, createTiers, m
         const said = backend?.parallelSetting ? await backend.parallelSetting().catch(() => undefined) : undefined;
         if (said === undefined)
             return;
-        parallel = isParallel(said) ? said : null;
+        // CNKI's articles one after another whatever the setting: it blocks a school's network for bulk downloading.
+        const cnki = requests.some((request) => isCnkiId(request.paperId));
+        parallel = isParallel(said) && !cnki ? said : null;
+        if (cnki && isParallel(said))
+            log("[批量] 知网的文章一篇接一篇下载，不同时下载");
         if (parallel) {
             log(`[批量] 同时下载：不同出版社 ${parallel.publishers} 家 × 同一出版社 ${parallel.perPublisher} 篇`);
             ledger?.phase(`同时下载：${parallel.publishers} 家 × ${parallel.perPublisher} 篇`);

@@ -176,7 +176,7 @@ export function zoteroStateText(state: ZoteroState): string {
   if (state.library) lines.push(`我的文库：${state.library.items} 条，${state.library.collections} 个分类`);
   if (state.metrics.on) {
     const into = (name: MetricName) => FIELD_NAMES[state.metrics.fields[name]];
-    lines.push(`写入影响因子和被引次数：开（影响因子写到${into("impact")}；${ZONE_NAMES[state.metrics.zone ?? "jcr"]}写到${into("zone")}；被引次数写到${into("citations")}`
+    lines.push(`影响因子、中文核心和被引次数：开（影响因子写到${into("impact")}；${ZONE_NAMES[state.metrics.zone ?? "jcr"]}和中文核心写到${into("zone")}；被引次数写到${into("citations")}`
       + `${state.easyscholar ? "" : "；没填 EasyScholar key，只写被引次数"}）`);
   }
   return lines.join("\n");

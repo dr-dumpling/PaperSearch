@@ -7,7 +7,7 @@
 <p align="center"><b>가볍고 완전 자동인 AI 문헌 올인원 도구</b><br>
 한 문장이면 AI가 문헌 검색, 확인, 전문과 보충 자료 다운로드를 백그라운드에서 자동으로 끝냅니다.</p>
 
-<p align="center"><a href="README.md">English</a> | <a href="README.zh.md">简体中文</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | 한국어 | <a href="README.fr.md">Français</a></p>
+<p align="center"><a href="README.md">简体中文</a> | <a href="README.en.md">English</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | 한국어 | <a href="README.fr.md">Français</a></p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/papersearch"><img src="https://badgen.net/npm/v/papersearch?style=flat" alt="npm"></a>
@@ -32,6 +32,7 @@ PaperSearch는 `paper-search` 명령과 Skill 하나를 함께 제공합니다. 
   - OA 논문: 바로 다운로드합니다.
   - 비 OA 논문: ‘[학교 구독 다운로드](#1-데스크톱-확장)’(추천)나 [API key](#2-api-key)를 설정해 받습니다.
 - **Zotero에 저장**: 다운로드한 논문을 보충 자료와 함께 내 컴퓨터의 Zotero에 저장합니다. 저장하기 전에 라이브러리를 먼저 확인하므로 중복 저장하지 않습니다. PDF가 없는 항목을 찾아 채우고, 태그와 컬렉션을 정리하고, 참고문헌을 내보낼 수도 있습니다. 플러그인도 계정도 필요 없이 모두 내 컴퓨터에서 처리됩니다.
+- **CNKI(중국지망) 검색과 다운로드**: CNKI를 지정하거나 중국어 문헌을 찾을 때 CNKI를 검색합니다. 여러 조건 조합, 출판 연도 지정, 박사 또는 석사 학위논문만 검색할 수 있고, 학교 구독으로 PDF를 다운로드합니다([데스크톱 확장](#1-데스크톱-확장) 필요). 사용하기 전에 [CNKI 이용 고지](#cnki-이용-고지)를 읽어 주세요.
 
 <p align="center"><img src="assets/images/01-overview.en.png" width="840" alt="PaperSearch로 할 수 있는 일: 논문 검색, 본문 구절 검색, 저널 IF와 분위 조회, 인용 문헌과 참고문헌 조회, 전문과 보충 자료 다운로드, Zotero에 저장"></p>
 
@@ -296,6 +297,10 @@ Zotero에서 한 번씩, 두 가지만 하면 됩니다:
 2. **논문 검색과 본문 구절 검색 개선**: 비슷한 도구의 방식을 참고해 논문 검색과 본문 구절 검색의 효과를 더 높입니다.
 
 전체 계획은 [로드맵](docs/ROADMAP.md)(영어), 원리와 코드 구조는 [아키텍처 설명](docs/ARCHITECTURE.md)(영어)을 참고하세요. 원하는 기능이 있으면 [이슈](https://github.com/dr-dumpling/PaperSearch/issues/new/choose)와 PR을 환영합니다. 다운로드 실패나 특정 출판사 지원 요청은 해당 이슈 템플릿을 쓰고, 출판사 규칙을 직접 추가하려면 [school/CONTRIBUTING.md](school/CONTRIBUTING.md)를 참고하세요.
+
+## CNKI 이용 고지
+
+PaperSearch는 사용자가 CNKI 웹페이지에서 하는 검색과 다운로드를 자동화할 뿐이며, 사용자 본인의 컴퓨터 브라우저에서 사용자 본인 또는 소속 기관의 정식 구독을 통해 CNKI에 접속합니다. 이 프로젝트는 CNKI에서의 일괄 다운로드를 권장하지 않으며 지원하지도 않습니다. CNKI가 요구하는 보안 인증은 사용자 본인이 완료합니다. CNKI 이용 약관과 소속 기관의 규정을 지키고, 다운로드한 문헌은 개인 학습과 연구에만 사용하십시오. 규정을 위반한 사용의 결과는 사용자 본인이 책임집니다.
 
 ## 감사의 말
 

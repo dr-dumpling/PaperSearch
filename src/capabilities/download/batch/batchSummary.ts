@@ -194,7 +194,11 @@ export function batchPaper(
   content: DownloadBatchResult["content"],
   mainPath?: string,
 ): Omit<SchoolBatchPaper, "index"> {
-  const paper = { doi: item?.doi ?? request.doi ?? "", title: item?.title ?? request.title ?? "", journal: item?.journal ?? "" };
+  // The journal the item was named with while it waits too, after its kind where it has one (a CNKI paper's: 博士论文 · its university).
+  const journal = item?.journal ?? request.outputMetadata?.journal ?? "";
+  const kind = request.outputMetadata?.kind ?? "";
+  const paper = { doi: item?.doi ?? request.doi ?? "", title: item?.title ?? request.title ?? "",
+    journal: kind && journal ? `${kind} · ${journal}` : journal };
   if (waiting || !item) return { ...paper, state: waiting ?? "open" };
   // Left undone by the stop: listed apart, not with the failed (user, 2026-11-16).
   if (stoppedItem(item)) return { ...paper, state: "stopped" };

@@ -46,6 +46,11 @@ SIGN_IN_UNTRUSTED = "学校登录页的证书有问题（过期或不受信任�
 SIGN_IN_HOURLY = "这所学校一小时内自动填写的次数已满，这次没有填写：请在浏览器窗口完成机构登录"
 #: A sign-in page with no form read for this long is said to have none (a page still being drawn is not).
 NO_FORM_NOTE_SEC = 8.0
+#: A page the login wait does not know (not the school's sign-in, a chooser or the publisher's), standing
+#: ``browser_stall_notify_after``: the user is asked; still loading or changing then, at the latest halfway to the page
+#: wait's end (user, 2026-12-06: what the program cannot do is the user's).
+UNKNOWN_PAGE_PROMPT = "没认出当前页面，请在浏览器窗口检查并完成机构登录"
+UNKNOWN_PAGE_KINDS = ("authentication_redirect", "other")
 #: The note naming the check the school's page asks for (Pro's school sign-in tells which, 2026-11-19).
 SIGN_IN_ASKS = {
     "image_code": "学校登录页要输入图片验证码，请在浏览器窗口完成",
@@ -772,12 +777,21 @@ class LoginMixin:
             returned = False  # back on the publisher's site after such a page: try the PDF
             last_probe = time.time()
             step_since = 0.0  # since when the page has been the user's step (the reminder's grace)
+            unknown_since = 0.0  # since when the page has been one this wait does not know (UNKNOWN_PAGE_KINDS)
+            asked_at = 0.0  # when that page was asked of the user: so it stays, whatever they do on it
             while True:
                 self._check_user_decision(result, page)
                 if self._ended_on_personal_sign_in(page, result):
                     return False
                 user_step = self._users_login_step(page)
-                wait.observe(page, user_step)
+                unknown_since = self._unknown_login_page_since(page, user_step, unknown_since)
+                if not unknown_since:
+                    asked_at = 0.0
+                elif not asked_at and self._unknown_page_asked(page, unknown_since):
+                    asked_at = time.time()
+                # Asked of the user: the page counts as their step, its time stopping while they act.
+                asked = bool(asked_at)
+                wait.observe(page, user_step or asked)
                 deadline = wait.deadline
                 if time.time() >= deadline:
                     break
@@ -792,6 +806,10 @@ class LoginMixin:
                     self._event(result, result.reason, "the school is not in the publisher's institution list")
                     return False
                 over, outside_since = self._page_wait_over(page, outside_since)
+                if over and unknown_since and (wait.paused or time.time() - unknown_since < self.page_wait_sec):
+                    # A page the wait does not know has a page wait of its own, from when it came: it is asked of
+                    # the user within it (_unknown_page_asked), and it holds while they act.
+                    over = False
                 if over:
                     # Off the school's login page for a whole page wait (a publisher
                     # page, a chooser, a redirect that goes nowhere): nobody is typing.
@@ -811,7 +829,7 @@ class LoginMixin:
                 # Navigation and auto-submit can finish during the preceding
                 # wait. Never publish the classification of the old document.
                 user_step = self._users_login_step(page)
-                wait.observe(page, user_step)
+                wait.observe(page, user_step or asked)
                 deadline = wait.deadline
                 if self._past_school_certificate_warning(page, result):
                     continue  # the school's login page, its certificate the one surveyed: the next pass fills it
@@ -838,6 +856,9 @@ class LoginMixin:
                     kind = self._login_wait_page(page)
                     message = ("请在浏览器窗口选择学校并完成机构登录" if kind in {"school_choice", "institution_chooser"}
                                else getattr(result, "_sign_in_note", "") or "请在浏览器窗口完成机构登录")
+                elif asked and not user_step:
+                    message = UNKNOWN_PAGE_PROMPT
+                    deadline = min(deadline, unknown_since + self.page_wait_sec)  # the page's own wait, unless they act
                 self._set_login_attention(result, message, deadline, page=page)
                 marker = f"{self._title(page)} | {getattr(page, 'url', '')[:160]}"
                 here = urlparse(str(getattr(page, "url", "") or ""))
@@ -2430,6 +2451,39 @@ class LoginMixin:
                 or self._is_federation_chooser(url) or self._school_login_done()):
             return
         self._article_host = host
+
+    def _unknown_login_page_since(self, page: Any, user_step: bool, since: float) -> float:
+        """Since when the login wait has stood on a page it does not know (UNKNOWN_PAGE_KINDS); 0 on any other."""
+        if user_step:
+            return 0.0
+        try:
+            kind = self._login_wait_page(page)
+        except Exception as exc:
+            if not _is_navigation_cut(exc):
+                raise
+            return since  # the page went on: the next pass reads the new one
+        if kind not in UNKNOWN_PAGE_KINDS:
+            return 0.0
+        if not since:
+            from ..browser.challenge.local import interaction as challenge_interaction
+
+            challenge_interaction.page_still_for(page)  # its changes counted from now (still_working)
+        return since or time.time()
+
+    def _unknown_page_asked(self, page: Any, since: float) -> bool:
+        """A page the wait does not know, standing ``browser_stall_notify_after`` (30 s), is the user's; still loading or
+        changing then, at the latest halfway to the end of its page wait."""
+        if not since:
+            return False
+        after = float((getattr(self, "config", None) or {}).get("browser_stall_notify_after", 30))
+        stood = time.time() - since
+        if stood < after:
+            return False
+        if stood >= after + max(0.0, self.page_wait_sec - after) / 2:
+            return True
+        from ..browser.challenge.local import interaction as challenge_interaction
+
+        return not challenge_interaction.still_working(page)
 
     def _page_wait_over(self, page: Any, outside_since: float) -> tuple[bool, float]:
         """Whether a login wait has been off the user's own login step for a whole

@@ -46,8 +46,10 @@ def download_institutional(
     fulltext: bool | str | None = None,
     school: str | None = None,
     fresh: bool = False,
+    article_doi: str | None = None,
 ) -> dict[str, Any]:
-    """Download one DOI through institutional access only.
+    """Download one DOI through institutional access only, or one CNKI article named
+    ``cnki:<export id>`` (cnki.py: found by ``title``, or opened by its DOI ``article_doi`` in China).
 
     ``fresh`` (the settings' 测试登录, school_test.py): neither from the cache nor into it: the download itself is
     what is tested.
@@ -68,8 +70,18 @@ def download_institutional(
         return fail(key, f"unsupported strategy: {strategy}", error_type="source_exception", action="review_strategy")
     if is_arxiv_identifier(key):
         return fail(key, "arXiv identifiers have no institutional route", error_type="not_found")
-    doi = normalize_doi(key)
-    if not doi or normalize_doi_unicode(doi) is None:
+    from .cnki import is_cnki_id
+
+    cnki_doi = ""
+    if is_cnki_id(key):
+        # A CNKI article: found on CNKI by its title (its DOI, when it has one, opens it in China).
+        cnki_doi = normalize_doi(article_doi or "") or ""
+        if not (title and title.strip()) and not cnki_doi:
+            return fail(key, "a CNKI article is found by its title", error_type="not_found", action="give_title")
+        doi = key
+    else:
+        doi = normalize_doi(key)
+    if not doi or (not is_cnki_id(doi) and normalize_doi_unicode(doi) is None):
         # Only DOI-shaped identifiers reach a route; the browser must not be
         # opened for arbitrary text.
         return fail(key, "invalid identifier", error_type="not_found")
@@ -103,6 +115,8 @@ def download_institutional(
             extra["school"] = school.strip()
         if fresh:
             extra["fresh"] = True
+        if cnki_doi:
+            extra["cnki_doi"] = cnki_doi
         return _download_impl(doi, output_dir, **extra)
     finally:
         with _INFLIGHT_LOCK:
@@ -113,8 +127,11 @@ def _download_impl(doi: str, output_dir: str | Path | None, *,
                    supplements: str | None = None, user_wait: str | None = None,
                    diagnostics_dir: str | None = None, title: str | None = None,
                    login_only: bool = False, login_wait: int | None = None,
-                   fulltext: str | None = None, school: str | None = None, fresh: bool = False) -> dict[str, Any]:
+                   fulltext: str | None = None, school: str | None = None, fresh: bool = False,
+                   cnki_doi: str = "") -> dict[str, Any]:
     config = load_config()
+    if cnki_doi:
+        config["cnki_doi"] = cnki_doi  # cnki.py: the article's fixed link in China
     from . import school_switch
     from .schools import saved as saved_schools
 
@@ -155,7 +172,7 @@ def _download_impl(doi: str, output_dir: str | Path | None, *,
     set_output_dir(target_dir)
     if diagnostics_dir:
         config["diagnostics_dir"] = str(Path(diagnostics_dir).resolve())
-    output_path = target_dir / f"{safe_filename(doi)}.pdf"
+    output_path = target_dir / f"{safe_filename(cnki_doi or doi)}.pdf"
 
     cached = None if login_only or fresh else cache_get(doi, config)
     if cached and cached.get("success"):

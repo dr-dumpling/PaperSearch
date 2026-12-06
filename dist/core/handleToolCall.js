@@ -5,6 +5,7 @@ import { handleSemanticSnippets } from "../capabilities/body-snippet-search/hand
 import { handleGetPaperCitations, handleGetPaperReferences, } from "../capabilities/citation-expansion/handler.js";
 import { handleGenericSearch, handleGetPaperByDoi, handleSearchPapers, } from "../capabilities/metadata-search/handler.js";
 import { handleJournalMetrics } from "../capabilities/journal-metrics/handler.js";
+import { handleDownloadCnki, handleSearchCnki } from "../capabilities/cnki/handler.js";
 import { handleZoteroDuplicates, handleZoteroEdit, handleZoteroExport, handleZoteroItem, handleZoteroItems, handleZoteroSave } from "../capabilities/zotero/handler.js";
 import { handleDownloadBatch, handleDownloadPaper, handleDownloadWithFallback, } from "../capabilities/download/handler.js";
 import { getGenericSearchToolPlatform, isPlatformAlias, } from "../registry/platformMetadata.js";
@@ -115,6 +116,8 @@ const TOOL_HANDLERS = {
     download_with_fallback: async (args, searchers, dependencies) => handleDownloadWithFallback(args, searchers, dependencies.schoolBackend),
     download_batch: async (args, searchers, dependencies) => handleDownloadBatch(args, searchers, dependencies.schoolBackend),
     query_journal_metrics: async (args) => handleJournalMetrics(args),
+    search_cnki: async (args, _searchers, dependencies) => handleSearchCnki(args, dependencies.schoolBackend),
+    download_cnki: async (args, searchers, dependencies) => handleDownloadCnki(args, searchers, dependencies.schoolBackend),
     zotero_items: async (args) => handleZoteroItems(args),
     zotero_item: async (args) => handleZoteroItem(args),
     zotero_duplicates: async (args) => handleZoteroDuplicates(args),

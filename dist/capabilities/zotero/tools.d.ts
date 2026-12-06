@@ -206,6 +206,10 @@ export declare const ZOTERO_SAVE_TOOL: {
                                 type: string;
                             };
                         };
+                        cnki: {
+                            type: string;
+                            description: string;
+                        };
                     };
                 };
             };

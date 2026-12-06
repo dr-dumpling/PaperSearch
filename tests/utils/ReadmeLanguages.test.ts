@@ -8,10 +8,11 @@ import { describe, expect, it } from "@jest/globals";
  * PaperSearch Pro marks as the original, its in-page links reach its own headings, it links to the guide and the README
  * of its own language, and the README's top line switches to all the others.
  */
-const ROOT = join(__dirname, "..", "..");
+// The repository, where jest runs (no __dirname in an ES module).
+const ROOT = process.cwd();
 const LANGUAGES = ["zh", "zh-Hant", "en", "ja", "ko", "fr"] as const;
-// English is the home page (README.md, user 2026-11-30); the original in Simplified Chinese is README.zh.md.
-const readme = (lang: string) => (lang === "en" ? "README.md" : `README.${lang}.md`);
+// Simplified Chinese, the original, is the home page (README.md, user 2026-12-07); English is README.en.md.
+const readme = (lang: string) => (lang === "zh" ? "README.md" : `README.${lang}.md`);
 const guide = (lang: string) => `docs/guide.${lang}.md`;
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 

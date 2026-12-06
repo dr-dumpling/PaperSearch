@@ -2,9 +2,9 @@
 name: paper-search
 description: |
   Literature work with the paper-search command: search papers, verify DOI/PMID, full-text snippets, journal IF and quartiles, citations and references, download full texts and supplements, save to Zotero.
-  Also for "start setup" and Chinese requests (找文献、查期刊、下载论文、请开始配置).
+  Also for "start setup" and Chinese requests (找文献、知网、查期刊、下载论文、请开始配置).
 metadata:
-  version: "0.8.5"
+  version: "0.9.0"
 ---
 
 # Literature search and download (paper-search)
@@ -117,6 +117,8 @@ This Skill has five literature capabilities, and `zotero`, which reads and write
 | Download the PDF of a confirmed paper | `pdf_discovery` | `paper-search download` / `paper-search run download_with_fallback` | Verify the paper's identity first; by default only open download is used; with the desktop extension installed, the school's access comes last |
 | Batch-download a set of confirmed papers (dozens or more, no upper limit) | `pdf_discovery` | `paper-search run download_batch` | One call; do not loop over single downloads yourself; when the school's access is used, read `references/browser-download.md` |
 | Download supplementary files (appendices, Supporting Information) | `pdf_discovery` | `supplements` in the `content` of `download_with_fallback` / `download_batch` | Only the school download can fetch them; only some publishers have rules, see `references/publisher-support.md` |
+| Search Chinese literature on CNKI (知网) | `metadata_search` | `paper-search cnki search <words>` / `paper-search run search_cnki` | Only when the user names CNKI/知网 or asks for Chinese-language literature (中文文献); the other searches never reach CNKI. Several conditions (a university's or a journal's, an author's, words left out), years or a degree: one combined search (`conditions`, `yearFrom`/`yearTo`, `degree`; CLI `--where`, `--from`/`--to`, `--degree`, examples in `references/cli-contract.md`). Needs the desktop extension; runs in its download browser, about half a minute a page of 20; results are named `cnki:<id>` |
+| Download CNKI articles found by `search_cnki` | `pdf_discovery` | `paper-search run download_cnki` (each result's `id`, `title`, and `doi`, `journal`, `published` when it has them) / `paper-search cnki download --items <results.json>` | Through the school download only, one article after another, at most 50 an hour (fixed); CAJ-only articles are not downloaded. Give `folderName` as for `download_batch`; `zotero_save` of its folder makes the items from the search's records |
 | Find Methods, parameters and phrasing in body snippets | `body_snippet_search` | `paper-search run search_semantic_snippets` | Searches the Semantic Scholar open-access snippet index; needs `SEMANTIC_SCHOLAR_API_KEY`; not full-text parsing |
 | Put downloaded papers into Zotero; get the PDFs that the items of a Zotero collection lack | `zotero` | `paper-search run zotero_save` / `paper-search run zotero_items` | The Zotero on this computer, through its own local interface: no account, no key. List first with `dryRun`, write only after the user agrees; see `references/zotero.md` |
 | What is in the user's Zotero library: search, one item's files and notes, export, duplicates; change tags, notes, collections | `zotero` | `paper-search run zotero_items` / `zotero_item` / `zotero_export` / `zotero_duplicates` / `zotero_edit` | Needs Zotero 10 or later (tell the user only that), Zotero's option ticked once and the user's "Always Allow" in Zotero's own dialog; nothing is deleted for good; `paper-search zotero --format text` says what is missing |
@@ -124,6 +126,12 @@ This Skill has five literature capabilities, and `zotero`, which reads and write
 ## Two ways to download
 
 Open download works as soon as `paper-search` is installed. The school download comes with the desktop extension, which is what `paper-search school install` installs: school subscription downloads, supplementary files, the progress capsule and the settings window. Call it the desktop extension (桌面扩展) when talking to the user; the downloading it does is school subscription downloads (学校订阅下载). It is installed only after the user agrees: once you have asked as `references/setup.md` says and the user agrees, run `paper-search school install --yes --skip-school`; when this computer has neither Google Chrome nor Microsoft Edge, install Chrome first (say so when you ask). When it finishes, the settings window opens on its first page; ask the user to enter keys and change the download folder in the window (see `references/school-setup.md`). On a server without a graphical interface, do not install it and do not ask.
+
+Install, update and uninstall the extension only with `paper-search school install`, `update` and `uninstall`, and check it with `paper-search school status`:
+
+- When one of them fails, tell the user its `error` and do what its `hint` says. Do not work around a failure: never write or edit `install.json` or a config file by hand, never install the backend yourself (pip, uv, copied files), and never set `SCHOOL_DATA_DIR`.
+- When writing or deleting files is blocked, or a window opens blank, ask the user to run the same command in their system terminal (PowerShell on Windows, Terminal on macOS). Uninstalling is always done there: ask the user to run `paper-search school uninstall` (or `paper-search uninstall` for all of PaperSearch).
+- When `school status` or `doctor` says to run `paper-search school install --force`, ask the user first, then run it with `--yes --skip-school`; when `school status` then shows no school, set it as `references/school-setup.md` says.
 
 In two cases, do not install it or bring it up; install it only when the user asks:
 - The user said no: `paper-search config get PAPER_SEARCH_SCHOOL_DECLINED` is `true`. When the user says no, run `paper-search config set PAPER_SEARCH_SCHOOL_DECLINED true` to record it.

@@ -161,7 +161,11 @@ def load_config(*, strict: bool = False) -> dict[str, Any]:
 
 def save_config(config: dict[str, Any]) -> None:
     from .cli_config import write_private_json
+    from .data_home import misplaced
 
+    problem = misplaced(DATA_DIR)
+    if problem:
+        raise ValueError(problem)
     write_private_json(CONFIG_FILE.resolve(), config)
 
 

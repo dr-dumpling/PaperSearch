@@ -166,7 +166,10 @@ _WIDGET_ELEMENTS = (
     (FRIENDLY_CAPTCHA, ".frc-captcha"),
     ("GeeTest", ".geetest_holder, .geetest_panel, .geetest_box, .geetest_captcha"),
     ("Aliyun", "[id^='aliyunCaptcha-'], #nc_1_wrapper"),
-    ("Tencent", "#tcaptcha_iframe, #tcaptcha_transform"),
+    # Tencent's box in a frame, or drawn into the page ("dy": CNKI's download server, 2026-12-06).
+    ("Tencent", "#tcaptcha_iframe, #tcaptcha_transform, #tcaptcha_iframe_dy, #tcaptcha_transform_dy, #tCaptchaDyMainWrap"),
+    # AJ-Captcha's slider or click-word (CNKI's search, its /verify/home page).
+    ("AJ-Captcha", ".verifybox, .verify-img-panel, .verify-bar-area"),
     ("PerimeterX", "#px-captcha"),
 )
 # Longer than this, the page is more than a verification interstitial.
@@ -175,14 +178,56 @@ _WIDGET_PAGE_JS = r"""([groups, longest, friendlyCaptcha]) => {
     if (document.querySelector('meta[name="citation_doi"], meta[name="citation_title"]')) return '#page';
     const text = (document.body?.innerText || '').trim();
     if (text.length > longest) return '#page';
+    // On the page: a box parked off it is not shown (Tencent's waits at top -1000000 px on CNKI's search page).
     const shown = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el);
-        return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+        return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'
+            && r.bottom + scrollY > 0 && r.right + scrollX > 0; };
     if (/^verification required!?$/im.test(text) && /\bfriendly captcha\b/i.test(text)) return friendlyCaptcha;
     for (const [name, selector] of groups)
         if ([...document.querySelectorAll(selector)].some(shown)) return name;
     if ([...document.scripts].some(s => /^https:\/\/[^/]*\.captcha\.awswaf\.com\//.test(s.src || ''))) return 'AWS WAF';
     return '';
 }"""
+
+
+#: Changed within this many seconds, a page is still loading or changing: working by itself (user, 2026-12-06).
+WORKING_SEC = 3.0
+# How long the page has been still: loaded, no resource answered and nothing in it changed since. Its changes are
+# counted from the first look on (a counter left on the page), its resources from its loading. Nothing typed is read.
+_PAGE_STILL_JS = r"""() => {
+    const key = Symbol.for('paper-search:page-changes'), now = performance.now();
+    if (!window[key]) {
+        const state = window[key] = {last: now};
+        new MutationObserver(() => { state.last = performance.now(); }).observe(document.documentElement || document,
+            {subtree: true, childList: true, characterData: true, attributes: true});
+    }
+    if (document.readyState !== 'complete') return 0;
+    const answered = performance.getEntriesByType('resource').reduce((at, r) => Math.max(at, r.responseEnd || r.startTime), 0);
+    return Math.max(0, now - Math.max(window[key].last, answered)) / 1000;
+}"""
+
+
+def page_still_for(page: Any) -> float | None:
+    """Seconds the page has been still; None when it could not be read. The first look starts its counter of changes."""
+    from ...driver import Error
+    from ...watchdog import CallAbandoned, call_limit
+
+    try:
+        with call_limit(READ_LIMIT_SEC):
+            still = page.evaluate(_PAGE_STILL_JS)
+    except CallAbandoned:
+        return None
+    except Error as exc:
+        if any(text in str(exc).lower() for text in _NAVIGATED):
+            return 0.0  # the page went on: a new one, loading
+        raise
+    return float(still) if isinstance(still, (int, float)) and not isinstance(still, bool) else None
+
+
+def still_working(page: Any) -> bool:
+    """The page is still loading or changing (within WORKING_SEC). Unread, it is not: what cannot be told is the user's."""
+    still = page_still_for(page)
+    return still is not None and still < WORKING_SEC
 
 
 def verification_widget(page: Any, *, manual_only: bool = False) -> str:

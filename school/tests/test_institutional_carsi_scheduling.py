@@ -86,7 +86,7 @@ class CARSISchedulingTests(unittest.TestCase):
 
     def test_a_doi_leading_to_no_site_is_unsupported_without_any_browser(self):
         for landing in (None, "https://journals.unprofiled.example/content/article.pdf",
-                        "https://chooser.crossref.org/?doi=10.99999%2Fexample", "https://kns.cnki.net/kcms/detail"):
+                        "https://chooser.crossref.org/?doi=10.99999%2Fexample", "https://www.cqvip.com/x"):
             with self.subTest(landing=landing):
                 result, factory, _ = self.no_profile_run(landing)
                 factory.assert_not_called()

@@ -22,6 +22,22 @@ export function withCliSchoolProgress(backend: SchoolBackend): SchoolBackend {
     schoolSwitch: async (signal) => backend.schoolSwitch?.(signal),
     holdSupported: async () => (await backend.holdSupported?.()) ?? false,
     takeBatchRequests: (batchId) => backend.takeBatchRequests?.(batchId) ?? { resume: [], stop: false },
+    cnkiSearch: async (request) => {
+      if (!backend.cnkiSearch) return { kind: "update_needed" };
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      process.once("SIGINT", cancel);
+      process.once("SIGTERM", cancel);
+      if (process.stderr.isTTY) {
+        process.stderr.write("正在下载浏览器里检索知网；若出现安全验证，请在窗口中完成。\n");
+      }
+      try {
+        return await backend.cnkiSearch({ ...request, signal: request.signal ?? controller.signal });
+      } finally {
+        process.removeListener("SIGINT", cancel);
+        process.removeListener("SIGTERM", cancel);
+      }
+    },
     downloadLegalDoi: async (request) => {
       const controller = new AbortController();
       const cancel = () => controller.abort();

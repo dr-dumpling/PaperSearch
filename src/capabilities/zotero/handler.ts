@@ -4,6 +4,8 @@ import { exportItems, findDuplicates, itemDetails, listCollections, listItems, l
 import { saveToZotero, type PaperToSave } from "./save.js";
 import { editZotero, type EditOptions } from "./edit.js";
 import { metricSettings } from "./metrics.js";
+import { cnkiCited, cnkiItemData } from "../cnki/records.js";
+import type { CnkiRecord } from "../../infrastructure/school/index.js";
 
 function answer(message: string, data: unknown, isError = false) {
   return { content: [{ type: "text" as const, text: `${message}\n\n${JSON.stringify(data, null, 2)}` }], ...(isError ? { isError: true } : {}) };
@@ -66,11 +68,16 @@ export function handleZoteroExport(args: { items?: string[]; collection?: string
 
 export function handleZoteroSave(args: {
   folder?: string; dois?: string[]; pmids?: string[];
-  papers?: Array<Omit<PaperToSave, "supplements"> & { supplements?: Array<string | { file: string; label?: string }> }>;
+  papers?: Array<Omit<PaperToSave, "supplements" | "record"> & { supplements?: Array<string | { file: string; label?: string }>;
+    cnki?: CnkiRecord & { published?: string } }>;
   collection?: string; tags?: string[]; supplements?: boolean; existingPdf?: "skip" | "add"; metrics?: boolean; dryRun?: boolean;
 }) {
   return withZotero(async (client) => {
-    const papers = args.papers?.map((paper) => ({ ...paper, supplements: paper.supplements?.map((each) => (typeof each === "string" ? { file: each } : each)) }));
+    const papers = args.papers?.map(({ cnki, ...paper }) => ({ ...paper,
+      // A CNKI article given with its search result: its item from that, its title and year to find it in the library.
+      ...(cnki ? { record: cnkiItemData(cnki), citedBy: cnkiCited(cnki), title: paper.title || cnki.title, doi: paper.doi || cnki.doi,
+        year: paper.year || String(cnki.year || cnki.published || "").slice(0, 4) || undefined } : {}),
+      supplements: paper.supplements?.map((each) => (typeof each === "string" ? { file: each } : each)) }));
     const result = await saveToZotero(client, { ...args, papers, supplements: args.supplements ?? supplementsOn(), metrics: args.metrics ?? metricSettings().on });
     const said = result.dryRun ? `${result.summary.join(" ")} Nothing was written (dryRun).`
       : `${result.summary.join(" ")} Written: ${result.written?.created ?? 0} new item(s), ${result.written?.files ?? 0} file(s)${result.written?.metrics !== undefined ? `, metrics into ${result.written.metrics} item(s)` : ""}; ${result.written?.failed ?? 0} failed.`;

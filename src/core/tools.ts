@@ -13,6 +13,7 @@ import {
 } from '../capabilities/download/tools.js';
 import { proFeatures } from '../config/edition.js';
 import { ZOTERO_TOOLS } from '../capabilities/zotero/tools.js';
+import { DOWNLOAD_CNKI_TOOL, SEARCH_CNKI_TOOL } from '../capabilities/cnki/tools.js';
 import {
   GET_PAPER_BY_DOI_TOOL,
   SEARCH_PAPERS_TOOL
@@ -545,7 +546,7 @@ function createRegistrySearchTools(): CliTool[] {
   return tools;
 }
 
-const ALL_TOOLS: CliTool[] = [...BASE_TOOLS, ...createRegistrySearchTools(), ...ZOTERO_TOOLS];
+const ALL_TOOLS: CliTool[] = [...BASE_TOOLS, ...createRegistrySearchTools(), ...ZOTERO_TOOLS, SEARCH_CNKI_TOOL, DOWNLOAD_CNKI_TOOL];
 
 /** The tools as this edition offers them: without PaperSearch Pro's features (config/edition.ts), no Markdown. */
 export function toolList(pro: boolean = proFeatures()): CliTool[] {

@@ -38,6 +38,17 @@ PAGES = {
                                       f'<p>Abstract</p><iframe src="{RECAPTCHA}" style="width:304px;height:78px"></iframe>',
     "https://journal.example/long": '<title>Sign in</title>' + '<p>' + 'Institutional access options. ' * 120 + '</p>'
                                    f'<iframe src="{RECAPTCHA}" style="width:304px;height:78px"></iframe>',
+    "https://journal.example/tencent-dy": "<title>拼图校验-中国知网</title>"
+                                          '<div id="tCaptchaDyMainWrap" style="width:340px;height:330px">请依次点击</div>',
+    "https://journal.example/aj": "<title>安全验证</title>"
+                                  '<div class="verifybox"><div class="verify-img-panel" style="width:310px;height:155px">'
+                                  '</div><div class="verify-bar-area" style="height:40px">向右滑动完成验证</div></div>',
+    "https://journal.example/parked": SHORT + '<div id="tcaptcha_transform_dy" '
+                                              'style="position:absolute;top:-1000000px;width:340px;height:330px"></div>',
+    "https://journal.example/still": SHORT + "<button>Continue</button>",
+    "https://journal.example/blank": SHORT,
+    "https://journal.example/busy": SHORT + '<button>Continue</button><p id="t">0</p>'
+                                     "<script>setInterval(() => t.textContent = Date.now(), 200)</script>",
     "https://journal.example/hidden": SHORT + '<div class="geetest_box" style="display:none;width:300px;height:200px"></div>',
     "https://journal.example/badge": SHORT + f'<iframe src="{BADGE}" style="width:256px;height:60px"></iframe>',
     "https://idp.example.edu.cn/idp/login": '<title>统一身份认证</title><input name="user"><input type="password">'
@@ -68,7 +79,7 @@ def browser_page(tmp_path, monkeypatch):
 @pytest.mark.parametrize("path,name", [
     ("recaptcha", "reCAPTCHA"), ("hcaptcha", "hCaptcha"), ("datadome", "DataDome"), ("geetest", "GeeTest"),
     ("aliyun", "Aliyun"), ("px", "PerimeterX"), ("awswaf", "AWS WAF"),
-    ("friendly", "Friendly Captcha"),
+    ("friendly", "Friendly Captcha"), ("tencent-dy", "Tencent"), ("aj", "AJ-Captcha"),
 ])
 def test_a_page_made_of_a_widget_is_a_verification_left_to_the_user(browser_page, path, name):
     page = browser_page
@@ -87,6 +98,7 @@ def test_a_page_made_of_a_widget_is_a_verification_left_to_the_user(browser_page
     "https://journal.example/article",   # an article whose form carries a widget
     "https://journal.example/long",      # a widget among other forms of a long page
     "https://journal.example/hidden",    # not shown
+    "https://journal.example/parked",    # parked off the page (Tencent's box on CNKI's search page)
     "https://journal.example/verify",    # an ordinary confirmation page
     "https://journal.example/friendly-article",  # a widget on an article page
     "https://journal.example/badge",     # reCAPTCHA v3's badge
@@ -97,3 +109,17 @@ def test_widgets_that_are_not_a_verification_page(browser_page, url):
     page.goto(url)
     d = PublisherBatchDownloader({"publisher_institution_federation": "carsi"})
     assert not d._is_challenge_page(page)
+
+
+def test_how_long_a_page_has_been_still(browser_page):
+    """page_still_for: a page standing as it is, and one whose text changes all the time (still_working)."""
+    page = browser_page
+    seen = {}
+    for path in ("still", "blank", "busy"):
+        page.goto(f"https://journal.example/{path}")
+        challenge_interaction.page_still_for(page)  # its first look starts the counter of changes
+        page.wait_for_timeout(1500)
+        seen[path] = challenge_interaction.page_still_for(page)
+    assert seen["still"] >= 1.2 and seen["blank"] >= 1.2
+    assert seen["busy"] < 0.5
+    assert challenge_interaction.still_working(page)

@@ -59,7 +59,7 @@ class SiteProfileTests(unittest.TestCase):
                     "https://doi.org/10.1017/x", "https://chooser.crossref.org/?doi=10.1017%2Fx",
                     "https://hdl.handle.net/10.1017/x",
                     "https://www.clinicalkey.com/#!/content/journal/1-s2.0-S0", "https://www.clinicalkey.com.au/x",
-                    "https://kns.cnki.net/kcms/detail", "https://www.wanfangdata.com.cn/details", "https://www.cqvip.com/x"):
+                    "https://www.wanfangdata.com.cn/details", "https://www.cqvip.com/x"):
             with self.subTest(url=url):
                 self.assertIsNone(site_profile(DOI, url))
         for doi in ("", "10.1017", "doi:10.1017/x", "11.1017/x", "10.12/x"):

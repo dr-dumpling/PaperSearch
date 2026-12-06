@@ -28,6 +28,8 @@ export const ZoteroSaveSchema = z.object({
     doi: z.string().optional(), pmid: z.string().optional(), title: z.string().optional(), year: z.string().optional(),
     pdf: z.string().optional(),
     supplements: z.array(z.union([z.string(), z.object({ file: z.string(), label: z.string().optional() })])).optional(),
+    // A CNKI article: search_cnki's result for it, which makes its item.
+    cnki: z.object({ id: z.string(), title: z.string() }).passthrough().optional(),
   })).optional(),
   collection: z.string().min(1).optional(),
   tags: list.optional(),

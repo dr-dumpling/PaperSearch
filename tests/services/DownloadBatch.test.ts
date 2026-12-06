@@ -403,6 +403,35 @@ describe("a publisher whose site blocks the batch (被网站拦截)", () => {
     });
   }
 
+  it("holds all of CNKI's articles when its site blocks one, whatever their DOI (user, 2026-12-06)", async () => {
+    // CNKI's click-word after a few downloads in a row: the conference papers and newspapers after it, each of its own
+    // DOI prefix or none, were tried at once and asked for it again (2026-12-06).
+    const calls: string[] = [];
+    const clock = clockFor();
+    const window = windowFor();
+    const clears = clock.at() + 5 * 60_000;
+    const cnki = (n: number, doi?: string) => ({ source: "cnki", paperId: `cnki:Cepas2vDv1UfxKriHl${n}`, ...(doi ? { doi } : {}) });
+    const items = [cnki(1, "10.26914/c.cnkihy.2019.019067"), cnki(2, "10.13703/j.0255-2930.2024.01"), { doi: wiley(3) },
+      cnki(4)];
+    const tiers = (): DownloadTier[] => [
+      { id: "entitled_access", stage: "entitled_access", run: async (context) => {
+        const id = context.paperId.startsWith("cnki:") ? context.paperId : context.doi!;
+        calls.push(id);
+        const blocked = id.endsWith("Hl1") && clock.now() < clears;
+        const trace = { publisher: id.startsWith("cnki:") ? "CNKI" : "Wiley",
+          ...(blocked ? { state: "challenge_or_viewer_timeout" } : {}) };
+        return blocked ? { status: "error", code: "captcha_required", message: "captcha_required", trace }
+          : { status: "ok", verified: true, path: `/tmp/${id.replace(/[:/]/g, "_")}.pdf`, message: "saved", trace };
+      } },
+    ];
+    const result = await downloadBatch({} as never, { items, savePath: "/tmp/out", mode: "entitled_only" }, window.backend,
+      () => {}, tiers, clock.pause, async () => true, clock.now);
+    // 2 and 4 wait with 1 (CNKI's), the other publisher goes on; then the three once more.
+    expect(calls).toEqual(["cnki:Cepas2vDv1UfxKriHl1", wiley(3), "cnki:Cepas2vDv1UfxKriHl1", "cnki:Cepas2vDv1UfxKriHl2",
+      "cnki:Cepas2vDv1UfxKriHl4"]);
+    expect(result.items.map((item) => item.status)).toEqual(["ok", "ok", "ok", "ok"]);
+  });
+
   for (const mode of ["entitled_only", "two_phase"] as const) {
     it(`pauses the publisher's papers while the others go on, then tries them once more (${mode})`, async () => {
       const calls: string[] = [];

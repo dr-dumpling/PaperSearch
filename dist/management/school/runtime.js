@@ -89,6 +89,7 @@ export function runtimePaths(root, platform) {
         python: join(root, "python"),
         uvCache: join(root, "uv-cache"),
         venv,
+        wheels: join(root, "wheels"),
         src: join(root, "src"),
         venvPython: join(scripts, windows ? "python.exe" : "python"),
         // pip writes this launcher from pyproject's [project.scripts]; on Windows an .exe.

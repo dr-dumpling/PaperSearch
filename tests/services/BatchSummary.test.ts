@@ -168,6 +168,9 @@ describe("main text and supplementary files apart", () => {
   });
 
   it("lists a batch of the files alone by what each got, at its PDF saved before", () => {
+    // A CNKI paper waiting: its kind before the journal it is named with (user, 2026-12-06).
+    const cnki = { outputMetadata: { journal: "青木兰大学", kind: "博士论文" }, title: "某病的研究" } as Parameters<typeof batchPaper>[0];
+    expect(batchPaper(cnki, undefined, "school", "main")).toMatchObject({ journal: "博士论文 · 青木兰大学", state: "school" });
     const request = { doi: "10.1000/1" } as Parameters<typeof batchPaper>[0];
     const none = item(1, { path: undefined, supplements: [] });
     expect(batchPaper(request, none, undefined, "supplements", "/out/1.pdf"))

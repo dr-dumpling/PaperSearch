@@ -6,7 +6,7 @@ import type { JournalMetricsRow } from "../../src/capabilities/journal-metrics/t
 import { ZoteroClient } from "../../src/capabilities/zotero/ZoteroClient.js";
 import { zoteroState, zoteroStateText } from "../../src/capabilities/zotero/app.js";
 import { editZotero } from "../../src/capabilities/zotero/edit.js";
-import { applyMetrics, impactText, lookMetrics, metricPatch, metricSettings, zoneText, type MetricSettings, type MetricSources } from "../../src/capabilities/zotero/metrics.js";
+import { applyMetrics, chineseCoreText, impactText, lookMetrics, metricPatch, metricSettings, zoneText, type MetricSettings, type MetricSources } from "../../src/capabilities/zotero/metrics.js";
 import { saveToZotero } from "../../src/capabilities/zotero/save.js";
 import { startFakeZotero, type FakeZotero } from "../helpers/fakeZotero.js";
 
@@ -22,6 +22,10 @@ const ROWS: Record<string, JournalMetricsRow["core"]> = {
   "genome biology": { impact_factor: "9.2", jcr_quartile: "Q1", cas_upgraded: "生物学1区", cas_base: "生物1区", xr: "生物学1区" },
   "plos computational biology": { impact_factor: "3.6", jcr_quartile: "Q1", cas_upgraded: "生物学2区", cas_base: "生物2区", xr: "生物学2区", ccf: "B" },
   "physical therapy": { impact_factor: "3.3", jcr_quartile: "Q1", cas_upgraded: "医学3区", cas_base: "医学3区", xr: "医学2区" },
+  // Chinese journals as EasyScholar answered for them on 2026-12-06: their core lists, no impact factor or zone.
+  "中药新药与临床药理": { pku: "1", cscd: "核心库", china_st_core: "中国科技核心期刊" },
+  "心理学报": { pku: "1", cssci: "CSSCI", cscd: "核心库", china_st_core: "中国科技核心期刊" },
+  "中国医药": { china_st_core: "中国科技核心期刊" },
 };
 const asked: string[][] = [];
 const SOURCES: MetricSources = {
@@ -97,6 +101,38 @@ describe("a journal's metrics in Zotero One's words", () => {
     expect(keyless.get(unknown)).toEqual({});
   });
 
+  it("writes a Chinese journal's core lists in the zone's place, and never a 0 for it", async () => {
+    expect(chineseCoreText(ROWS["心理学报"])).toBe("北大核心；CSSCI；CSCD；科技核心");
+    expect(chineseCoreText({ pku: "1", cscd: "扩展库", cssci: "CSSCI扩展版" })).toBe("北大核心；CSSCI（扩展版）；CSCD（扩展库）");
+    expect(chineseCoreText({ impact_factor: "3.1" })).toBe("");
+    const tcm = article("独活寄生汤", "中药新药与临床药理", "10.19378/x");
+    const general = article("温补法", "中国医药", "");
+    const none = article("线粒体", "甘肃科技", "");
+    const items = await Promise.all([tcm, general, none].map((key) => client.readJson<{ key: string; version: number; data: Record<string, unknown> }>(`/items/${key}`)));
+    // A CNKI article's citations as CNKI counted them: no Crossref asked for it.
+    const values = await lookMetrics(items as never, SETTINGS, SOURCES, new Map([[tcm, 3], [general, 0]]));
+    expect(values.get(tcm)).toEqual({ zone: "北大核心；CSCD；科技核心", chineseCore: true, citations: "3 citation(s)" });
+    expect(values.get(general)).toEqual({ zone: "科技核心", chineseCore: true, citations: "0 citation(s)" });
+    // Known to no list: nothing at all, not the 0 an English journal EasyScholar does not know gets.
+    expect(values.get(none)).toEqual({});
+    expect(metricPatch({}, values.get(tcm)!, SETTINGS, false)).toEqual({ callNumber: "北大核心；CSCD；科技核心", archiveLocation: "3 citation(s)" });
+    const intoExtra: MetricSettings = { ...SETTINGS, fields: { impact: "libraryCatalog", zone: "extra", citations: "archiveLocation" } };
+    expect(metricPatch({}, values.get(tcm)!, intoExtra, false).extra).toBe("Chinese core: 北大核心；CSCD；科技核心");
+  });
+
+  it("never puts Crossref's count over a CNKI article's: 更新指标 has no CNKI count to give, so it leaves it", async () => {
+    const fromCnki = article("独活寄生汤", "中药新药与临床药理", "10.19378/a", { url: "https://link.cnki.net/doi/10.19378/a" });
+    const byDoi = article("另一篇", "中药新药与临床药理", "10.19378/b", { url: "https://doi.org/10.19378/b" });
+    const items = await Promise.all([fromCnki, byDoi].map((key) => client.readJson<{ key: string; version: number; data: Record<string, unknown> }>(`/items/${key}`)));
+    const crossref: string[] = [];
+    const values = await lookMetrics(items as never, SETTINGS, { ...SOURCES, citations: async (doi) => { crossref.push(doi); return 7; } });
+    expect(crossref).toEqual(["10.19378/b"]);
+    expect(values.get(fromCnki)).toEqual({ zone: "北大核心；CSCD；科技核心", chineseCore: true });
+    expect(values.get(byDoi)).toEqual({ zone: "北大核心；CSCD；科技核心", chineseCore: true, citations: "7 citation(s)" });
+    // Saved from a CNKI search, its count is CNKI's.
+    expect((await lookMetrics(items as never, SETTINGS, SOURCES, new Map([[fromCnki, 4]]))).get(fromCnki)?.citations).toBe("4 citation(s)");
+  });
+
   it("takes the user's choice from the config, the usual fields when two share one", () => {
     expect(metricSettings()).toEqual({ on: false, zone: "jcr", zoneSet: false, fields: { impact: "libraryCatalog", zone: "callNumber", citations: "archiveLocation" } });
     process.env.PAPER_SEARCH_ZOTERO_METRICS = "true";
@@ -117,7 +153,7 @@ describe("a journal's metrics in Zotero One's words", () => {
     process.env.PAPER_SEARCH_ZOTERO_ZONE = "cas_upgraded";
     const state = await zoteroState();
     expect(state).toMatchObject({ easyscholar: false, metrics: { on: true, zone: "cas_upgraded" } });
-    expect(zoteroStateText(state)).toContain("写入影响因子和被引次数：开（影响因子写到文库编目；中科院升级版写到索书号；被引次数写到档案编号；没填 EasyScholar key，只写被引次数）");
+    expect(zoteroStateText(state)).toContain("影响因子、中文核心和被引次数：开（影响因子写到文库编目；中科院升级版和中文核心写到索书号；被引次数写到档案编号；没填 EasyScholar key，只写被引次数）");
     process.env.EASYSCHOLAR_KEY = "test-key";
     expect((await zoteroState()).easyscholar).toBe(true);
   });

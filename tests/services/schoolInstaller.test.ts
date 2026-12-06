@@ -2,6 +2,7 @@ import { NO_SCREEN, chromeCandidates, hasScreen } from "../../src/management/sch
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "@jest/globals";
 import {
   InstallError,
@@ -56,10 +57,15 @@ function fakeMachine(overrides: {
   const packageRoot = join(base, "package");
   mkdirSync(join(packageRoot, "school", "paper_search_school", "__pycache__"), { recursive: true });
   mkdirSync(join(packageRoot, "school", "tests"), { recursive: true });
-  writeFileSync(join(packageRoot, "school", "pyproject.toml"), "[project]\nname = 'paper-search-school'\n");
+  mkdirSync(join(packageRoot, "school", "vendor"), { recursive: true });
+  writeFileSync(join(packageRoot, "school", "pyproject.toml"), [
+    "[project]", 'name = "paper-search-school"', 'version = "0.1.0"', "[project.scripts]",
+    'paper-search-school = "paper_search_school.cli:main"', "[tool.setuptools.packages.find]", 'where = ["."]',
+    'include = ["paper_search_school*"]', ""].join("\n"));
   writeFileSync(join(packageRoot, "school", "paper_search_school", "__init__.py"), "");
   writeFileSync(join(packageRoot, "school", "paper_search_school", "__pycache__", "x.pyc"), "");
   writeFileSync(join(packageRoot, "school", "tests", "test_x.py"), "");
+  writeFileSync(join(packageRoot, "school", "vendor", "proxy_tools-0.1.0-py3-none-any.whl"), "wheel");
   const root = join(data, "paper-search-cli", "school-runtime");
   const chrome = join(home, "Applications", "Google Chrome.app", "Contents", "MacOS", "Google Chrome");
   mkdirSync(join(chrome, ".."), { recursive: true });
@@ -78,9 +84,15 @@ function fakeMachine(overrides: {
       // The installer joins paths the way the machine running the test does ("\\" on Windows):
       // the calls are kept with "/", as on the Mac this fakes.
       const name = command.split(/[\\/]/).pop()!;
-      calls.push(`${name} ${args.join(" ")}`.replace(root, "<root>").replace(root, "<root>").replaceAll(sep, "/"));
+      calls.push(`${name} ${args.join(" ")}`.replaceAll(pathToFileURL(root).href, "file://<root>")
+        .replaceAll(pathToFileURL(packageRoot).href, "file://<package>").replaceAll(root, "<root>").replaceAll(sep, "/"));
       const custom = overrides.respond?.(name, args);
       if (custom) return custom;
+      if (name === "paper-search-school" && args.slice(0, 2).join(" ") === "config set") {
+        // The backend's config, in its data directory (status checks it is there).
+        mkdirSync(join(data, "paper-search-cli", "school"), { recursive: true });
+        writeFileSync(join(data, "paper-search-cli", "school", "config.json"), "{}");
+      }
       if (name === "paper-search-school" && args.join(" ") === "config get progress_notify") {
         return { code: 0, stdout: JSON.stringify({ progress_notify: overrides.notifications ?? false }), stderr: "" };
       }
@@ -137,6 +149,11 @@ function fakeMachine(overrides: {
 }
 
 const YES: InstallOptions = { browser: "chrome", yes: true, force: false, skipSchool: false };
+/** The backend as the wheel packed from the package, with the package's prebuilt wheels; nothing built (--no-build). */
+const WHEELS = "paper-search-school[ego] @ file://<root>/wheels/paper_search_school-0.1.0-py3-none-any.whl " +
+  "proxy-tools @ file://<package>/school/vendor/proxy_tools-0.1.0-py3-none-any.whl";
+const PIP_INSTALL = `uv pip install --python <root>/venv/bin/python --no-build ${WHEELS}`;
+const PIP_UPDATE = `uv pip install --python <root>/venv/bin/python --no-build --reinstall-package paper-search-school --exact ${WHEELS}`;
 /** Started after a yes already given (setup's question): the questions after the start are still asked. */
 const CONFIRMED: InstallOptions = { ...YES, yes: false, confirmed: true };
 
@@ -234,7 +251,7 @@ describe("paper-search school install", () => {
       "uv python install 3.12",
       "uv venv <root>/venv --python 3.12",
       "python --version",
-      "uv pip install --python <root>/venv/bin/python <root>/src[ego]",
+      PIP_INSTALL,
       expect.stringMatching(/^python -c import importlib\.metadata/),
       expect.stringMatching(/^python -c import json\nfrom paper_search_school\.browser/),
       "paper-search-school config set browser_backend chrome",
@@ -255,10 +272,9 @@ describe("paper-search school install", () => {
       PAPER_SEARCH_SCHOOL_EXECUTABLE: join(m.root, "venv", "bin", "paper-search-school"),
       PAPER_SEARCH_SCHOOL_ENABLED: "true",
     });
-    // The backend is built from a copy, without caches or tests.
-    expect(existsSync(join(m.root, "src", "pyproject.toml"))).toBe(true);
-    expect(existsSync(join(m.root, "src", "tests"))).toBe(false);
-    expect(existsSync(join(m.root, "src", "paper_search_school", "__pycache__"))).toBe(false);
+    // The backend goes in as the wheel packed from the package; no copy of its sources is built.
+    expect(readdirSync(join(m.root, "wheels"))).toEqual(["paper_search_school-0.1.0-py3-none-any.whl"]);
+    expect(existsSync(join(m.root, "src"))).toBe(false);
     expect(existsSync(join(m.root, "bin", "uv-aarch64-apple-darwin.tar.gz"))).toBe(false);
     expect(readFileSync(join(m.root, "install.log"), "utf8")).toContain("uv python install 3.12\n");
     // Installed: a second run changes nothing.
@@ -293,7 +309,7 @@ describe("paper-search school install", () => {
     failing = false;
     m.calls.length = 0;
     expect((await installSchool(m.host, YES, m.context)).status).toBe("installed");
-    expect(m.calls[0]).toBe("uv pip install --python <root>/venv/bin/python <root>/src[ego]");
+    expect(m.calls[0]).toBe(PIP_INSTALL);
     expect(m.calls).not.toContain("uv python install 3.12");
   });
 
@@ -373,7 +389,7 @@ describe("paper-search school install", () => {
     mkdirSync(join(mac.host.home, "Applications", "ego lite.app"), { recursive: true });
     mac.calls.length = 0;
     expect((await installSchool(mac.host, { ...YES, browser: "ego" }, mac.context)).status).toBe("installed");
-    expect(mac.calls).toContain("uv pip install --python <root>/venv/bin/python <root>/src[ego]");
+    expect(mac.calls).toContain(PIP_INSTALL);
     expect(mac.logs).toContain("== 检测 ego lite");
     expect(mac.calls).toContain("paper-search-school config set browser_backend ego");
     expect(renderStatusText(await schoolStatus(mac.host, mac.context))).toContain("  浏览器：ego lite");
@@ -394,6 +410,45 @@ describe("paper-search school install", () => {
     const text = renderStatusText(await schoolStatus(m.host, m.context));
     expect(text).toContain("  学校：红木兰大学");
     expect(text).not.toContain("还没有配置学校");
+  });
+
+  it("says when the install is not what its record says, and what repairs it", async () => {
+    // An AI tool, its install stopped by its sandbox, wrote install.json by hand and ran the backend with
+    // SCHOOL_DATA_DIR at PaperSearch's config folder (Windows, 2026-12-05).
+    const m = fakeMachine();
+    await installSchool(m.host, YES, m.context);
+    expect((await schoolStatus(m.host, m.context)).notes).toEqual([]);
+    rmSync(join(m.context.dataDir, "config.json"));
+    m.context.foreignConfigKeys = () => ["browser_backend", "school_name"];
+    m.context.configFile = "/u/.config/paper-search-cli/config.json";
+    m.host.env = { ...m.host.env, SCHOOL_DATA_DIR: "/u/.config/paper-search-cli" };
+    const notes = (await schoolStatus(m.host, m.context)).notes;
+    expect(notes).toEqual([
+      expect.stringContaining("桌面扩展的设置不在它的数据目录里"),
+      expect.stringContaining("（/u/.config/paper-search-cli/config.json）里有桌面扩展的设置项（browser_backend、school_name）"),
+      expect.stringContaining("环境变量 SCHOOL_DATA_DIR 指向 /u/.config/paper-search-cli"),
+    ]);
+    expect(notes.slice(0, 2).every((note) => note.includes("运行 paper-search school install --force"))).toBe(true);
+    const run = m.host.run;
+    m.host.run = async (command, args, options) => (args[1]?.includes("browser_check")
+      ? { code: 1, stdout: "", stderr: "ModuleNotFoundError" } : run(command, args, options));
+    expect((await schoolStatus(m.host, m.context)).notes[0]).toMatch(/^后端运行不起来.*paper-search school install --force 重装$/);
+  });
+
+  it("takes the configured backend for this install's on Windows whatever its slashes and letter case", async () => {
+    const m = fakeMachine({ platform: "win32" });
+    const scripts = join(m.root, "venv", "Scripts");
+    mkdirSync(scripts, { recursive: true });
+    for (const file of ["python.exe", "paper-search-school.exe"]) writeFileSync(join(scripts, file), "");
+    writeFileSync(join(m.root, "install.json"), JSON.stringify({ schema: 1, paperSearchVersion: "0.3.4", browser: "chrome",
+      startedAt: "2026-11-01T10:00:00.000Z", finishedAt: "2026-11-01T10:30:00.000Z", steps: {} }));
+    mkdirSync(m.context.dataDir, { recursive: true });
+    writeFileSync(join(m.context.dataDir, "config.json"), "{}");
+    m.config.PAPER_SEARCH_SCHOOL_EXECUTABLE = join(scripts, "paper-search-school.exe").replaceAll("/", "\\").toUpperCase();
+    m.config.PAPER_SEARCH_SCHOOL_ENABLED = "true";
+    const status = await schoolStatus(m.host, m.context);
+    expect(status.usesThisInstall).toBe(true);
+    expect(status.notes).toEqual([]);
   });
 
   it("asks before replacing another configured backend", async () => {
@@ -493,7 +548,7 @@ describe("paper-search school install", () => {
     const outcome = await updateSchool(m.host, { force: false }, m.context);
     expect(outcome.status).toBe("updated");
     expect(m.calls).toEqual([
-      "uv pip install --python <root>/venv/bin/python --reinstall-package paper-search-school --exact <root>/src[ego]",
+      PIP_UPDATE,
       expect.stringMatching(/^python -c import importlib\.metadata/),
       expect.stringMatching(/^python -c import json\nfrom paper_search_school\.browser/),
     ]);
@@ -589,7 +644,7 @@ describe("paper-search school install", () => {
       "uv python install 3.12",
       "uv venv <root>/venv --python 3.12",
       "python --version",
-      "uv pip install --python <root>/venv/bin/python --reinstall-package paper-search-school --exact <root>/src[ego]",
+      PIP_UPDATE,
       expect.stringMatching(/^python -c import importlib\.metadata/),
       expect.stringMatching(/^python -c import json\nfrom paper_search_school\.browser/),
     ]);
@@ -669,7 +724,7 @@ describe("updating the extension after a PaperSearch upgrade", () => {
     const l = lock();
     expect(await autoUpdateSchool(m.host, m.context, l.take)).toBe("updated");
     expect(l.events).toEqual(["taken", "released"]);
-    expect(m.calls[0]).toBe("uv pip install --python <root>/venv/bin/python --reinstall-package paper-search-school --exact <root>/src[ego]");
+    expect(m.calls[0]).toBe(PIP_UPDATE);
     expect(m.logs[0]).toBe("桌面扩展是 PaperSearch 0.3.4 时装的，先更新到 0.3.5 再下载" +
       "（不想自动更新：paper-search config set PAPER_SEARCH_SCHOOL_AUTO_UPDATE false）。");
     expect(m.logs.at(-1)).toBe("扩展已更新，继续下载。");

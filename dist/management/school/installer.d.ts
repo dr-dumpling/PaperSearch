@@ -52,6 +52,9 @@ export interface InstallContext {
     paperSearchVersion: string;
     /** The backend's data directory (school, logins), as PaperSearch passes it. */
     dataDir: string;
+    /** PaperSearch's own config file and the keys in it that are not PaperSearch's (status names them). */
+    configFile?: string;
+    foreignConfigKeys?(): string[];
     getConfig(key: "PAPER_SEARCH_SCHOOL_ENABLED" | "PAPER_SEARCH_SCHOOL_EXECUTABLE" | "PAPER_SEARCH_SCHOOL_AUTO_UPDATE"): string;
     setConfig(key: "PAPER_SEARCH_SCHOOL_ENABLED" | "PAPER_SEARCH_SCHOOL_EXECUTABLE", value: string): void;
     unsetConfig(key: "PAPER_SEARCH_SCHOOL_ENABLED" | "PAPER_SEARCH_SCHOOL_EXECUTABLE"): void;

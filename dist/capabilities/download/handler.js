@@ -202,11 +202,12 @@ function batchOutcome(result, folder, content) {
         ...(supplementsMissing ? { supplementsMissing } : {}),
     };
 }
-export async function handleDownloadBatch(args, searchers, schoolBackend) {
+export async function handleDownloadBatch(args, searchers, schoolBackend, 
+/** Its folder when the caller has put something there first (download_cnki's records). */
+folder = batchSaveFolder(args)) {
     if (args.resume?.trim())
         return resumeBatch(args, args.resume.trim(), searchers, schoolBackend);
     const { folderName: _name, markdownAgain: _again, ...batch } = args;
-    const folder = batchSaveFolder(args);
     const result = await downloadBatch(searchers, { ...batch, savePath: folder }, schoolBackend);
     // The kinds as the caller named them (pdf, supplements, markdown).
     const shown = batchOutcome(result, folder, contentKinds(result.content, args.fulltext));

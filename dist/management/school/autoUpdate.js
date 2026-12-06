@@ -117,6 +117,13 @@ export function withAutoUpdate(backend, update) {
                     return inner.holdSupported();
                 } }
             : {}),
+        // It starts the backend as a download does: the update first.
+        ...(inner.cnkiSearch
+            ? { cnkiSearch: async (request) => {
+                    await ready();
+                    return inner.cnkiSearch(request);
+                } }
+            : {}),
         // What its reports' answers brought: nothing to update for.
         ...(inner.takeBatchRequests ? { takeBatchRequests: (batchId) => inner.takeBatchRequests(batchId) } : {}),
     });

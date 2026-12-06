@@ -13,6 +13,7 @@ the same article again.
 """
 from __future__ import annotations
 
+import random
 import threading
 import time
 from pathlib import Path
@@ -80,6 +81,19 @@ def _record(key: str, now: float) -> None:
     _write_json(ledger_path(), kept)
 
 
+def limit_for(publisher: str, config: dict) -> int:
+    """``publisher``'s hourly limit: the user's setting (0 = none), never above the publisher's own fixed cap, its
+    adapter's ``hourly_limit_cap``, which no setting raises (CNKI's 50: the user, 2026-12-06, for fear of CNKI's
+    complaints to the school)."""
+    limit = int(config.get("publisher_hourly_limit", DEFAULT_LIMIT) or 0)
+    from .adapters import adapter_class
+
+    cap = adapter_class(publisher or "").hourly_limit_cap
+    if cap:
+        limit = cap if limit <= 0 else min(limit, cap)
+    return limit
+
+
 def take(key: str, limit: int, now: float | None = None) -> int:
     """Open one more article on ``key``'s site if its hour allows: 0, and it is counted; else the seconds to wait
     (``wait_seconds``), nothing counted. One step, so that windows opening articles at once never pass the limit."""
@@ -93,3 +107,36 @@ def take(key: str, limit: int, now: float | None = None) -> int:
             else:
                 record(key, now)
         return wait
+
+
+# --- The gap between one article and the next on a publisher's site ---------------------------------------------
+
+def gap_path() -> Path:
+    return _data_dir() / "publisher_gap.json"
+
+
+def gap_wait(key: str, gap: tuple[float, float] | None, now: float | None = None) -> float:
+    """Seconds until ``key``'s next article may open: its adapter's ``article_gap_sec`` after the last one ended, drawn
+    within it when that one ended (``note_end``). 0 with no gap or no article before. CNKI's 10 to 20 s (user,
+    2026-12-06): CNKI asked for its click-word on each download after a few in a row."""
+    if not gap or not key:
+        return 0.0
+    now = time.time() if now is None else now
+    entry = _read_json(gap_path()).get(key)
+    if not isinstance(entry, dict):
+        return 0.0
+    end, drawn = entry.get("end"), entry.get("gap")
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (end, drawn)):
+        return 0.0
+    return max(0.0, min(float(drawn), float(end) + float(drawn) - now))
+
+
+def note_end(key: str, gap: tuple[float, float] | None, now: float | None = None) -> None:
+    """An article on ``key``'s site ended: when, and the gap the next one waits, drawn within ``gap``."""
+    if not gap or not key:
+        return
+    with _LOCK:
+        data = _read_json(gap_path())
+        data = data if isinstance(data, dict) else {}
+        data[key] = {"end": time.time() if now is None else now, "gap": round(random.uniform(*gap), 1)}
+        _write_json(gap_path(), data)

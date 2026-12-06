@@ -50,6 +50,10 @@ const MESSAGES = {
     suspicious_pdf: "后端未确认取得有效全文，请核查下载结果。",
     pdf_wrong_article: "捕获到的 PDF 首页印着另一篇文章的 DOI（常见于阅读器残留上一篇或出版社返回说明文档），已丢弃，未保存。请检查后端运行记录。",
     invalid_download_result: "下载后端返回的结果无法使用，请检查后端版本兼容性。",
+    cnki_article_not_found: "在知网按题名检索没有找到这一篇（题名有改动，或知网已下架），本次未取得 PDF；可以在知网重新检索后再下载。这不代表没有权限。",
+    cnki_caj_only: "这篇在知网只提供 CAJ 格式，没有 PDF，未下载；需要时请在知网下载 CAJ，用 CAJViewer 打开。这不代表没有权限。",
+    cnki_overseas_site: "知网把当前网络转到了国际版，PaperSearch 只支持国内站。请换成中国大陆网络再试，开着代理的话关掉全局模式。",
+    cnki_verification_repeated: "知网短时间内又一次要求安全验证。为免知网封禁学校的网络，知网的检索和下载已停下，没有继续自动通过验证；请过 10 分钟以上再试。",
     download_failed: "未取得可用 PDF；后端未提供可识别的失败分类。",
 };
 /**
@@ -73,6 +77,7 @@ const SHORT_REASONS = {
     login_credentials_rejected: "密码被学校拒绝",
     idp_account_locked: "账号被锁或密码过期",
     idp_password_expired: "账号被锁或密码过期",
+    cnki_overseas_site: "换成中国大陆网络再试",
     // 外部原因 (external)
     access_blocked: "被网站拦截",
     cloudflare_blocked: "被网站拦截",
@@ -83,6 +88,7 @@ const SHORT_REASONS = {
     figshare_http_403: "被网站拦截",
     challenge_timeout: "被网站拦截",
     publisher_access_blocked: "被网站拦截",
+    cnki_verification_repeated: "被网站拦截",
     publisher_content_error: "出版社网站出错",
     publisher_unreachable: "出版社网站出错",
     http_404: "出版社网站出错",
@@ -94,6 +100,8 @@ const SHORT_REASONS = {
     article_not_yet_published: "全文还没上线",
     doi_not_resolved: "DOI 查不到",
     doi_not_registered: "DOI 查不到",
+    cnki_article_not_found: "知网里没检索到",
+    cnki_caj_only: "只有 CAJ 格式",
     no_institution_entry: "网站不提供学校登录",
     pdf_not_offered: "网站没有 PDF",
     // 待适配 (unsupported)
@@ -156,6 +164,7 @@ export const CHALLENGE_TYPE_LABELS = {
     perimeterx: "PerimeterX",
     aliyun: "阿里云验证码",
     tencent: "腾讯验证码",
+    aj_captcha: "AJ-Captcha（知网安全验证）",
     other: "其他验证（未分出类型）",
 };
 export function schoolAttemptDetails(code, trace) {

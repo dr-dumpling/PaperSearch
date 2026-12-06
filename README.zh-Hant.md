@@ -7,7 +7,7 @@
 <p align="center"><b>輕量、全自動的 AI 文獻全能工具</b><br>
 一句話讓AI完成文獻檢索、核對、下載全文和補充材料，後台自動完成。</p>
 
-<p align="center"><a href="README.md">English</a> | <a href="README.zh.md">简体中文</a> | 繁體中文 | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.fr.md">Français</a></p>
+<p align="center"><a href="README.md">简体中文</a> | <a href="README.en.md">English</a> | 繁體中文 | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.fr.md">Français</a></p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/papersearch"><img src="https://badgen.net/npm/v/papersearch?style=flat" alt="npm"></a>
@@ -32,6 +32,7 @@ PaperSearch 提供 `paper-search` 命令和一份隨包 Skill。裝好後，Clau
   - OA 文章：直接下載。
   - 非 OA 文章：通過「[學校訂閱下載](#1-桌面擴展)」（推薦）或 [API key](#2-api-key) 配置。
 - **存進 Zotero**：把下好的論文連同補充材料存進你電腦上的 Zotero，存之前先查庫、不重複存；也能找出缺 PDF 的條目下載補上、整理標籤和分類、匯出參考文獻。不用裝外掛、不登入帳號，全在本機完成。
+- **檢索和下載知網文獻**：點名知網或找中文文獻時檢索知網，可組合多個條件、限定年份、只要博士或碩士論文；再透過學校訂閱下載 PDF，需要[桌面擴展](#1-桌面擴展)。使用前請閱讀[知網使用聲明](#知網使用聲明)。
 
 <p align="center"><img src="assets/images/01-overview.en.png" width="840" alt="PaperSearch 能做的事：檢索論文、搜正文片段、查期刊 IF 與分區、查引文和參考文獻、下載全文和補充材料、存進 Zotero"></p>
 
@@ -296,6 +297,10 @@ Zotero 10 版本新增功能，允許其他軟體控制 Zotero 進行通訊，�
 2. **檢索論文、搜正文片段再優化**：參考同類工具的做法，進一步提升檢索論文和搜正文片段的效果。
 
 完整計劃見 [路線圖](docs/ROADMAP.md)（英文），原理和程式碼結構見 [架構說明](docs/ARCHITECTURE.md)（英文）。還想要什麼功能，歡迎提 [Issue](https://github.com/dr-dumpling/PaperSearch/issues/new/choose) 和 PR；下載失敗或想支援某家出版社，請用對應的 Issue 模板，想自己加出版社規則見 [school/CONTRIBUTING.md](school/CONTRIBUTING.md)。
+
+## 知網使用聲明
+
+PaperSearch 只是把使用者在知網網頁上的檢索和下載操作自動化，在使用者本機的瀏覽器中、透過使用者本人或所屬機構的合法訂閱存取知網。本專案不贊成、也不支援對知網進行批次下載，知網要求的安全驗證由使用者本人完成。請遵守知網的使用條款和所屬機構的規定，下載的文獻僅限個人學習和研究使用；違反規定使用的後果由使用者自行承擔。
 
 ## 致謝
 

@@ -16,6 +16,7 @@ import { SCHOOL_UPDATE_NEEDED } from "../../../infrastructure/school/index.js";
 import { markdownPro } from "../content/markdown/pro.js";
 import { RUN_FOLDER } from "./batchFolder.js";
 import type { SupplementFile } from "../types.js";
+import { namingOf, readCnkiRecords } from "../../cnki/records.js";
 
 /** The content kinds a batch asked for, as the ledger keeps them. */
 export type ResumeContent = "main" | "supplements" | "both" | "markdown";
@@ -83,6 +84,7 @@ function notAgain(paper: LedgerPaper, otherSchool: boolean): string | undefined 
   const code = paper.reason ?? "";
   if (code === "no_institution_entry") return "网站不提供学校登录";
   if (code === "pdf_not_offered") return "网站没有 PDF";
+  if (code === "cnki_caj_only") return "只有 CAJ 格式";
   if (code === "doi_not_registered") return "DOI 从没登记";
   const kind = code ? classifyFailureCode(code) : undefined;
   if (kind === "no_access" && !otherSchool) return "没权限";
@@ -279,8 +281,11 @@ export function planResume(which: string, env: Record<string, string | undefined
   const batchSchool = [...chain].reverse().map(({ run }) => run.school).find((name): name is string => typeof name === "string" && !!name.trim());
   // Another saved school named for this run: the papers without access go to it.
   const otherSchool = !!options.school?.trim() && options.school.trim() !== batchSchool?.trim();
+  // A CNKI batch's records (cnki/records.ts): its papers named by their journal and date again.
+  const cnki = readCnkiRecords(folder);
   const item = (paper: LedgerPaper): DownloadBatchItem => ({
     ...(paper.doi ? { doi: paper.doi } : {}), paperId: paper.paperId, ...(paper.title ? { title: paper.title } : {}),
+    ...(cnki.has(paper.paperId) ? { source: "cnki", ...namingOf(cnki.get(paper.paperId)) } : {}),
   });
   for (const paper of [...papers.values()].sort((a, b) => a.index - b.index)) {
     if (paper.status !== "ok") {

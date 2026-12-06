@@ -30,6 +30,9 @@ export interface RuntimePaths {
     /** uv's download cache, kept here so uninstalling removes it too. */
     uvCache: string;
     venv: string;
+    /** The backend's wheel, packed from the package for each install and update (wheel.ts). */
+    wheels: string;
+    /** Until 2026-12-05, the backend's sources the install built it from; left in place. */
     src: string;
     venvPython: string;
     executable: string;

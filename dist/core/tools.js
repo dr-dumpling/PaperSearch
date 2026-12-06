@@ -5,6 +5,7 @@ import { QUERY_JOURNAL_METRICS_TOOL } from '../capabilities/journal-metrics/tool
 import { DOWNLOAD_BATCH_TOOL, DOWNLOAD_PAPER_TOOL, DOWNLOAD_WITH_FALLBACK_TOOL, downloadTools } from '../capabilities/download/tools.js';
 import { proFeatures } from '../config/edition.js';
 import { ZOTERO_TOOLS } from '../capabilities/zotero/tools.js';
+import { DOWNLOAD_CNKI_TOOL, SEARCH_CNKI_TOOL } from '../capabilities/cnki/tools.js';
 import { GET_PAPER_BY_DOI_TOOL, SEARCH_PAPERS_TOOL } from '../capabilities/metadata-search/tools.js';
 const BASE_TOOLS = [
     SEARCH_PAPERS_TOOL,
@@ -517,7 +518,7 @@ function createRegistrySearchTools() {
     });
     return tools;
 }
-const ALL_TOOLS = [...BASE_TOOLS, ...createRegistrySearchTools(), ...ZOTERO_TOOLS];
+const ALL_TOOLS = [...BASE_TOOLS, ...createRegistrySearchTools(), ...ZOTERO_TOOLS, SEARCH_CNKI_TOOL, DOWNLOAD_CNKI_TOOL];
 /** The tools as this edition offers them: without PaperSearch Pro's features (config/edition.ts), no Markdown. */
 export function toolList(pro = proFeatures()) {
     const download = new Map(downloadTools(pro).map((tool) => [tool.name, tool]));

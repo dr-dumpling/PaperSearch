@@ -17,6 +17,13 @@ export interface PaperToSave {
     }>;
     /** It comes from a download's records: with no file saved, there is nothing of it to put into Zotero. */
     fromDownload?: boolean;
+    /** Its item as made already (a CNKI article's, from its search record): no metadata lookup. */
+    record?: Record<string, unknown> & {
+        itemType: string;
+        title: string;
+    };
+    /** How many cite it, as its source counts them (CNKI's 被引): its citations, without Crossref. */
+    citedBy?: number;
 }
 export interface SaveOptions {
     /** A download_batch folder: its records say each paper's DOI, PDF and supplementary files. */

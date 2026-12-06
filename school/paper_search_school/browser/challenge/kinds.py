@@ -36,6 +36,7 @@ LABELS: dict[str, str] = {
     "perimeterx": "PerimeterX",
     "aliyun": "阿里云验证码",
     "tencent": "腾讯验证码",
+    "aj_captcha": "AJ-Captcha（知网安全验证）",
     "other": "其他验证（未分出类型）",
 }
 
@@ -78,7 +79,8 @@ _READ_JS = r"""() => {
     friendly_captcha: any('.frc-captcha'),
     geetest: any('.geetest_holder, .geetest_panel, .geetest_box, .geetest_captcha'),
     aliyun: any("[id^='aliyunCaptcha-'], #nc_1_wrapper"),
-    tencent: any('#tcaptcha_iframe, #tcaptcha_transform'),
+    tencent: any('#tcaptcha_iframe, #tcaptcha_transform, #tcaptcha_transform_dy, #tCaptchaDyMainWrap'),
+    aj_captcha: any('.verify-bar-area, .verify-img-panel, .verifybox'),
     perimeterx: any('#px-captcha'),
   };
 }"""
@@ -150,6 +152,9 @@ def classify(seen: dict[str, Any]) -> str:
         return "cloudflare"
     if any(_turnstile_frame(src) for src in shown):
         return "turnstile"
+    if seen.get("aj_captcha") or (urlsplit(url).path.lower().startswith("/verify/")
+                                  and re.search(r"[?&]captchatype=", url, re.I)):
+        return "aj_captcha"  # CNKI's 安全验证 page: a puzzle to slide (blockPuzzle) or words to click (clickWord)
     if seen.get("image_code"):
         return "image_code"
     for key in ("friendly_captcha", "geetest", "aliyun", "tencent", "perimeterx"):

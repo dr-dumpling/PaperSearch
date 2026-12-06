@@ -1,4 +1,4 @@
-import { deflateRawSync } from "node:zlib";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 
 /** A zip archive of ``entries`` (deflated, or stored with ``stored``), as a wheel is: enough for extractZipEntry. */
 export function zipOf(entries: Array<{ name: string; data: string | Buffer; stored?: boolean }>): Buffer {
@@ -37,4 +37,27 @@ export function zipOf(entries: Array<{ name: string; data: string | Buffer; stor
   end.writeUInt32LE(directory.length, 12);
   end.writeUInt32LE(offset, 16);
   return Buffer.concat([...locals, directory, end]);
+}
+
+/** Every entry of a zip archive (stored or deflated), by name, with its Unix permissions. */
+export function zipEntries(zip: Buffer): Map<string, { data: Buffer; mode: number }> {
+  const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  const count = zip.readUInt16LE(end + 10);
+  let at = zip.readUInt32LE(end + 16);
+  const entries = new Map<string, { data: Buffer; mode: number }>();
+  for (let n = 0; n < count; n++) {
+    const method = zip.readUInt16LE(at + 10);
+    const size = zip.readUInt32LE(at + 20);
+    const nameLength = zip.readUInt16LE(at + 28);
+    const extra = zip.readUInt16LE(at + 30);
+    const comment = zip.readUInt16LE(at + 32);
+    const mode = zip.readUInt32LE(at + 38) >>> 16;
+    const local = zip.readUInt32LE(at + 42);
+    const name = zip.subarray(at + 46, at + 46 + nameLength).toString("utf8");
+    const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+    const body = zip.subarray(start, start + size);
+    entries.set(name, { data: method === 8 ? inflateRawSync(body) : Buffer.from(body), mode });
+    at += 46 + nameLength + extra + comment;
+  }
+  return entries;
 }

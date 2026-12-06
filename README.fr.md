@@ -7,7 +7,7 @@
 <p align="center"><b>L'outil bibliographique tout-en-un pour l'IA, léger et entièrement automatique</b><br>
 Une phrase suffit : l'IA cherche et vérifie la littérature, télécharge les textes intégraux et les annexes, le tout en arrière-plan.</p>
 
-<p align="center"><a href="README.md">English</a> | <a href="README.zh.md">简体中文</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | Français</p>
+<p align="center"><a href="README.md">简体中文</a> | <a href="README.en.md">English</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | Français</p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/papersearch"><img src="https://badgen.net/npm/v/papersearch?style=flat" alt="npm"></a>
@@ -32,6 +32,7 @@ PaperSearch comprend la commande `paper-search` et un Skill inclus dans le paque
   - Articles en accès ouvert (OA) : téléchargés directement.
   - Articles non OA : configurez le « [téléchargement via l'établissement](#1-extension-de-bureau) » (recommandé) ou des [clés API](#2-clés-api).
 - **Enregistrer dans Zotero** : enregistre les articles téléchargés, avec leurs annexes, dans le Zotero de votre ordinateur, en vérifiant d'abord la bibliothèque pour ne rien enregistrer deux fois ; retrouve aussi les documents sans PDF pour les compléter, range marqueurs et collections, exporte les références. Ni module ni compte : tout se passe sur votre ordinateur.
+- **Rechercher et télécharger sur CNKI** : quand vous citez CNKI ou cherchez de la littérature en chinois, recherche sur CNKI avec des conditions combinées, une période de publication ou les seules thèses de doctorat ou de master, et télécharge les PDF via l'abonnement de votre établissement, ce qui demande l'[extension de bureau](#1-extension-de-bureau). Lisez la [déclaration sur l'utilisation de CNKI](#déclaration-sur-lutilisation-de-cnki) avant de l'utiliser.
 
 <p align="center"><img src="assets/images/01-overview.en.png" width="840" alt="Ce que fait PaperSearch : chercher des articles, rechercher des extraits de texte, facteur d'impact et rang des revues, citations et références, télécharger le texte intégral et les annexes, enregistrer dans Zotero"></p>
 
@@ -296,6 +297,10 @@ Prochaines étapes prévues :
 2. **Recherche d'articles et d'extraits de texte encore améliorée** : s'inspirer des outils similaires pour améliorer encore la recherche d'articles et d'extraits de texte.
 
 Le plan complet est dans la [feuille de route](docs/ROADMAP.md) (en anglais), le principe et la structure du code dans la [présentation de l'architecture](docs/ARCHITECTURE.md) (en anglais). Pour toute autre fonction souhaitée, [tickets](https://github.com/dr-dumpling/PaperSearch/issues/new/choose) et PR sont les bienvenus ; pour un échec de téléchargement ou un éditeur à ajouter, utilisez le modèle de ticket correspondant ; pour ajouter vous-même des règles d'éditeur, voir [school/CONTRIBUTING.md](school/CONTRIBUTING.md).
+
+## Déclaration sur l'utilisation de CNKI
+
+PaperSearch ne fait qu'automatiser les recherches et les téléchargements qu'un utilisateur effectuerait sur les pages web de CNKI, en accédant à CNKI depuis le navigateur de son propre ordinateur, au moyen de son abonnement légitime ou de celui de son établissement. Ce projet n'approuve ni ne prend en charge le téléchargement en masse depuis CNKI, et toute vérification de sécurité demandée par CNKI est effectuée par l'utilisateur lui-même. Veuillez respecter les conditions d'utilisation de CNKI et les règles de votre établissement, et n'utiliser les documents téléchargés que pour l'étude et la recherche personnelles ; les conséquences de toute utilisation contraire incombent à l'utilisateur.
 
 ## Remerciements
 

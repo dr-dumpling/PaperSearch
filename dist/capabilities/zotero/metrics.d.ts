@@ -25,11 +25,15 @@ export declare const DEFAULT_METRIC_FIELDS: Readonly<Record<MetricName, MetricFi
 export declare function metricSettings(): MetricSettings & {
     zoneSet: boolean;
 };
+/** ``chineseCore``: the zone's value is a Chinese journal's core lists (its line of Extra is named so). */
 export interface MetricValues {
     impact?: string;
     zone?: string;
     citations?: string;
+    chineseCore?: boolean;
 }
+/** The Chinese core lists EasyScholar names a journal in, in their usual order: "北大核心；CSSCI；CSCD；科技核心"; "" for none. */
+export declare function chineseCoreText(core: JournalMetricsRow["core"]): string;
 export interface MetricSources {
     /** EasyScholar's rows for these journals; undefined when it cannot be asked (no key). */
     journals?: (names: string[]) => Promise<JournalMetricsRow[] | undefined>;
@@ -40,8 +44,11 @@ export interface MetricSources {
 export declare function impactText(core: JournalMetricsRow["core"]): string;
 /** "Q1" of JCR; "1" of a Chinese table, "2 (CCF B)" for a journal CCF ranks too; "0" when the table has no zone for it. */
 export declare function zoneText(core: JournalMetricsRow["core"], table: ZoneTable): string;
-/** What each journal article would get: the values that could be found (a lookup that failed gives nothing, not "0"). */
-export declare function lookMetrics(items: ZoteroObject[], settings: MetricSettings, sources?: MetricSources): Promise<Map<string, MetricValues>>;
+/**
+ * What each journal article would get: the values that could be found (a lookup that failed gives nothing, not "0").
+ * ``citedBy``: citations known already, by item key (a CNKI article's, from its search record): no Crossref for those.
+ */
+export declare function lookMetrics(items: ZoteroObject[], settings: MetricSettings, sources?: MetricSources, citedBy?: ReadonlyMap<string, number>): Promise<Map<string, MetricValues>>;
 /** The fields to write: into empty ones only, or over what is there (overwrite); a line of Extra by its label. */
 export declare function metricPatch(data: Record<string, unknown>, values: MetricValues, settings: MetricSettings, overwrite: boolean): Record<string, string>;
 /**

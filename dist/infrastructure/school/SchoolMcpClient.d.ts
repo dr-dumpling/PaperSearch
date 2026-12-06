@@ -1,3 +1,4 @@
+import { type CnkiSearchOutcome, type CnkiSearchRequest } from "./cnki.js";
 import type { SchoolBatchPapers, SchoolBatchUpdate, SchoolBatchRequests, SchoolDownloadRequest, SchoolBackend, SchoolInvocationOutcome, SchoolMcpClientOptions, SchoolReadiness, SchoolTurn, SchoolParallel } from "./types.js";
 export declare const SCHOOL_STARTUP_TIMEOUT_MS = 15000;
 export declare const SCHOOL_TOOL_TIMEOUT_MS = 15000;
@@ -37,6 +38,11 @@ export declare class SchoolMcpClient implements SchoolBackend {
     probe(signal?: AbortSignal): Promise<SchoolReadiness>;
     downloadLegalDoi(request: SchoolDownloadRequest): Promise<SchoolInvocationOutcome>;
     private download;
+    /**
+     * CNKI's search (school_cnki_search) in the download browser: on the batch's backend when one is open, else on one
+     * of its own that holds the profile's lock as a download does and closes after it.
+     */
+    cnkiSearch(request: CnkiSearchRequest): Promise<CnkiSearchOutcome>;
     /** A download's backend closed after it (not reused), and the profile's lock let go. */
     private closeAfterDownload;
     /**

@@ -7,7 +7,7 @@
 <p align="center"><b>軽量・全自動の AI 文献オールインワンツール</b><br>
 ひと言伝えるだけで、文献の検索・確認から全文と補足資料のダウンロードまで、AI がバックグラウンドで自動で済ませます。</p>
 
-<p align="center"><a href="README.md">English</a> | <a href="README.zh.md">简体中文</a> | <a href="README.zh-Hant.md">繁體中文</a> | 日本語 | <a href="README.ko.md">한국어</a> | <a href="README.fr.md">Français</a></p>
+<p align="center"><a href="README.md">简体中文</a> | <a href="README.en.md">English</a> | <a href="README.zh-Hant.md">繁體中文</a> | 日本語 | <a href="README.ko.md">한국어</a> | <a href="README.fr.md">Français</a></p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/papersearch"><img src="https://badgen.net/npm/v/papersearch?style=flat" alt="npm"></a>
@@ -32,6 +32,7 @@ PaperSearch は `paper-search` コマンドと同梱の Skill を提供します
   - OA 論文：そのままダウンロードします。
   - 非 OA 論文：「[学校購読ダウンロード](#1-デスクトップ拡張機能)」（推奨）か [API キー](#2-api-キー) を設定して使います。
 - **Zotero に保存**：ダウンロードした論文を補足資料ごと、パソコンの Zotero に保存します。保存前にライブラリを確認するので二重には保存しません。PDF のないアイテムを探して補う、タグやコレクションを整理する、参考文献を書き出すこともできます。プラグインもアカウントも不要で、すべてパソコンの中で完結します。
+- **CNKI（中国知網）の検索とダウンロード**：CNKI を指定したときや中国語の文献を探すときに CNKI を検索します。複数の条件の組み合わせ、出版年の指定、博士論文または修士論文だけの検索ができ、学校の購読契約で PDF をダウンロードします（[デスクトップ拡張機能](#1-デスクトップ拡張機能)が必要）。使う前に [CNKI 利用に関する声明](#cnki-利用に関する声明)をお読みください。
 
 <p align="center"><img src="assets/images/01-overview.en.png" width="840" alt="PaperSearch でできること：論文検索、本文スニペット検索、雑誌の IF と四分位、被引用と参考文献、全文と補足資料のダウンロード、Zotero への保存"></p>
 
@@ -296,6 +297,10 @@ Zotero で一度ずつ、2 つの操作が必要です：
 2. **論文検索と本文スニペット検索のさらなる改善**：同種のツールのやり方を参考に、論文検索と本文スニペット検索の精度をさらに高めます。
 
 計画の全体は [ロードマップ](docs/ROADMAP.md)（英語）、仕組みとコード構成は [アーキテクチャ](docs/ARCHITECTURE.md)（英語）を参照してください。ほしい機能があれば [Issue](https://github.com/dr-dumpling/PaperSearch/issues/new/choose) や PR をお寄せください。ダウンロードの失敗や出版社への対応の要望は対応する Issue テンプレートを使ってください。出版社のルールを自分で追加する方法は [school/CONTRIBUTING.md](school/CONTRIBUTING.md) にあります。
+
+## CNKI 利用に関する声明
+
+PaperSearch は、ユーザーが CNKI のウェブページで行う検索とダウンロードを自動化するだけで、ユーザー自身のパソコンのブラウザから、ユーザー本人または所属機関の正規の購読契約を通じて CNKI にアクセスします。本プロジェクトは CNKI からの一括ダウンロードを推奨せず、サポートもしません。CNKI が求めるセキュリティ認証はユーザー本人が行います。CNKI の利用規約と所属機関の規定を守り、ダウンロードした文献は個人の学習と研究にのみ使用してください。規定に反する利用の結果は利用者自身が負うものとします。
 
 ## 謝辞
 

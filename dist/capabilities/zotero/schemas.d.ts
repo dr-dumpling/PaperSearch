@@ -59,6 +59,16 @@ export declare const ZoteroSaveSchema: z.ZodObject<{
             file: string;
             label?: string | undefined;
         }>]>, "many">>;
+        cnki: z.ZodOptional<z.ZodObject<{
+            id: z.ZodString;
+            title: z.ZodString;
+        }, "passthrough", z.ZodTypeAny, z.objectOutputType<{
+            id: z.ZodString;
+            title: z.ZodString;
+        }, z.ZodTypeAny, "passthrough">, z.objectInputType<{
+            id: z.ZodString;
+            title: z.ZodString;
+        }, z.ZodTypeAny, "passthrough">>>;
     }, "strip", z.ZodTypeAny, {
         title?: string | undefined;
         doi?: string | undefined;
@@ -69,6 +79,10 @@ export declare const ZoteroSaveSchema: z.ZodObject<{
             file: string;
             label?: string | undefined;
         })[] | undefined;
+        cnki?: z.objectOutputType<{
+            id: z.ZodString;
+            title: z.ZodString;
+        }, z.ZodTypeAny, "passthrough"> | undefined;
     }, {
         title?: string | undefined;
         doi?: string | undefined;
@@ -79,6 +93,10 @@ export declare const ZoteroSaveSchema: z.ZodObject<{
             file: string;
             label?: string | undefined;
         })[] | undefined;
+        cnki?: z.objectInputType<{
+            id: z.ZodString;
+            title: z.ZodString;
+        }, z.ZodTypeAny, "passthrough"> | undefined;
     }>, "many">>;
     collection: z.ZodOptional<z.ZodString>;
     tags: z.ZodOptional<z.ZodEffects<z.ZodArray<z.ZodString, "many">, string[], unknown>>;
@@ -100,6 +118,10 @@ export declare const ZoteroSaveSchema: z.ZodObject<{
             file: string;
             label?: string | undefined;
         })[] | undefined;
+        cnki?: z.objectOutputType<{
+            id: z.ZodString;
+            title: z.ZodString;
+        }, z.ZodTypeAny, "passthrough"> | undefined;
     }[] | undefined;
     dois?: string[] | undefined;
     collection?: string | undefined;
@@ -121,6 +143,10 @@ export declare const ZoteroSaveSchema: z.ZodObject<{
             file: string;
             label?: string | undefined;
         })[] | undefined;
+        cnki?: z.objectInputType<{
+            id: z.ZodString;
+            title: z.ZodString;
+        }, z.ZodTypeAny, "passthrough"> | undefined;
     }[] | undefined;
     dois?: unknown;
     collection?: string | undefined;

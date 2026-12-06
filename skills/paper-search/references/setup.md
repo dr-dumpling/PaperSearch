@@ -28,18 +28,19 @@ A. With the desktop extension
 
    > 设置窗口已打开，首页有四页设置：
    > - API key：建议把“推荐配置”里的 5 项都填上：YesCaptcha（网站验证时使用）、EasyScholar（查影响因子和分区）、Semantic Scholar（搜正文片段）、Unpaywall 邮箱（找免费全文）、Crossref 邮箱（核对 DOI）。
+   >   如果只用知网，只需要配置 EasyScholar（查中文核心），其他都不需要配置。
    > - 下载：下载文件夹位置、并行还是串行下载。
    > - 等待和提醒：等你登录学校的时间、系统通知。
    > - Zotero：要把论文存进 Zotero 的，需要在这里配置。
    >
    > 除了 API key，其他几页不改也能用。填完关掉窗口告诉我。
 
-   In another language, name the pages and the group as the settings window shows them in it (in English: API key, Recommended, Downloads, Waits & alerts, Zotero). When the window did not open, or the extension was installed long ago, run `paper-search settings` first. Do not ask for keys or the folder in the chat.
+   The line on CNKI (知网) only to a user writing in Chinese. In another language, name the pages and the group as the settings window shows them in it (in English: API key, Recommended, Downloads, Waits & alerts, Zotero). When the window did not open, or the extension was installed long ago, run `paper-search settings` first. Do not ask for keys or the folder in the chat.
 3. When the user says they are done, run `paper-search doctor --format text` and say "配置好了，可以开始找文献、下载论文了。", adding only what is still missing, if anything.
 
 B. Without the desktop extension
 
-1. Say: "建议填 4 项：EasyScholar（查影响因子）、Semantic Scholar（搜正文片段），以及 Unpaywall 和 Crossref 的联系邮箱（填常用邮箱，不用申请）。在终端运行 `paper-search setup --skip-school` 填写，填完告诉我。" Mention other keys only when the user asks; when they need none of these, go to step 3.
+1. Say: "建议填 4 项：EasyScholar（查影响因子）、Semantic Scholar（搜正文片段），以及 Unpaywall 和 Crossref 的联系邮箱（填常用邮箱，不用申请）。在终端运行 `paper-search setup --skip-school` 填写，填完告诉我。" To a user writing in Chinese, add after its first sentence: "如果只用知网，只需要配置 EasyScholar（查中文核心），其他都不需要配置。" Mention other keys only when the user asks; when they need none of these, go to step 3.
 2. When the user says they are done, run `paper-search config test <KEY>` for each key they entered to confirm it works.
 3. Ask: "下载的论文默认放哪个文件夹？" and save it (see "Default download folder" below).
 4. Run `paper-search doctor --format text` and say "配置好了，可以开始找文献、下载论文了。"

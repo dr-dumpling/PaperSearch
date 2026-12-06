@@ -12,7 +12,7 @@ import { diagnoseError, diagnoseToolResult, diagnosticContextFromCli, getRequire
 import { buildCapabilityProfile } from "./management/capability-profile/index.js";
 import { resolveSchoolReadiness } from "./management/capability-profile/schoolReadiness.js";
 import { createSchoolBackend, } from "./infrastructure/school/index.js";
-import { CONFIG_KEYS, PROGRAM_KEPT_KEYS, getConfigPath, importEnvFile, initUserConfig, listConfigEntries, loadUserConfigIntoEnv, maskValue, readUserConfig, assertConfigKey, applyLegacyEnvironment, canonicalConfigKey, getConfigValue, migrateLegacyConfigFile, setUserConfigValue, isConfigTrue, resolveDownloadPath, unsetUserConfigValue, } from "./management/config/index.js";
+import { CONFIG_KEYS, PROGRAM_KEPT_KEYS, foreignUserConfigKeys, getConfigPath, importEnvFile, initUserConfig, listConfigEntries, loadUserConfigIntoEnv, maskValue, readUserConfig, assertConfigKey, applyLegacyEnvironment, canonicalConfigKey, getConfigValue, migrateLegacyConfigFile, setUserConfigValue, isConfigTrue, resolveDownloadPath, unsetUserConfigValue, } from "./management/config/index.js";
 import { apiKeySignupUrl } from "./config/apiKeySignup.js";
 import { openZotero, zoteroClient, zoteroProblem, zoteroReady, zoteroState, zoteroStateText } from "./capabilities/zotero/app.js";
 import { ZoteroError } from "./capabilities/zotero/ZoteroClient.js";
@@ -146,6 +146,10 @@ Usage:
   paper-search search <query> [--sources crossref,openalex,pmc] [--max-results 10]
   paper-search search <query> [--sources no-key] [--max-results 10]
   paper-search journal-metrics <journal...> [--include-raw]
+  paper-search cnki search [<query>] [--field SU|TI|KY|AU|DOI|…] [--where "[AND|OR|NOT ]FIELD=value[|value…]"]…
+                           [--from YEAR] [--to YEAR] [--degree doctoral|master] [--type journal|thesis|conference|newspaper] [--pages 1-5]
+  paper-search cnki download <cnki:id> --title <title> [--doi <DOI>] [--journal <name>] [--published <date>] [--folder-name <name>]
+  paper-search cnki download --items <results.json> [--folder-name <name>]
   paper-search zotero [open|allow] [--format text]
   paper-search run <tool-name> --json-args '{"query":"machine learning","maxResults":5}'
   paper-search update check [--format text]
@@ -220,9 +224,10 @@ function parseCli(argv) {
                 value = rest[i + 1];
                 i += 1;
             }
-            if (key === "arg") {
-                const existing = flags.arg;
-                flags.arg = Array.isArray(existing)
+            if (key === "arg" || key === "where") {
+                // Repeated, in order (`cnki search`'s --where: each a condition).
+                const existing = flags[key];
+                flags[key] = Array.isArray(existing)
                     ? [...existing, String(value)]
                     : [String(value)];
             }
@@ -424,7 +429,10 @@ async function callTool(tool, args, flags) {
 function schoolBackendForToolCall(tool, args) {
     const isDownloadTool = tool === "download_paper" ||
         tool === "download_with_fallback" ||
-        tool === "download_batch";
+        tool === "download_batch" ||
+        // CNKI: its search and download run in the desktop extension's download browser.
+        tool === "search_cnki" ||
+        tool === "download_cnki";
     if (!isDownloadTool ||
         args.useEntitledAccess === false ||
         !isConfigTrue("PAPER_SEARCH_SCHOOL_ENABLED")) {
@@ -526,8 +534,12 @@ async function run(parsed) {
     // "carsi": the command's name before 0.6.1, still taken from older Skills and scripts.
     // PaperSearch Pro's school sign-in for the backend these commands may start (markdown/pro.ts).
     if (["school", "carsi", "settings", "download"].includes(command)
+        || (command === "cnki" && positionals[0] === "download")
         || (command === "run" && /^download/.test(String(positionals[0] ?? "")))) {
         await prepareProSchoolLogin().catch((error) => process.stderr.write(`[学校订阅] PaperSearch Pro 的自动登录没有准备好：${error instanceof Error ? error.message : String(error)}\n`));
+    }
+    if (command === "cnki") {
+        return handleCnkiCommand(positionals, flags);
     }
     if (command === "school" || command === "carsi") {
         return handleSchoolCommand(positionals, flags);
@@ -606,6 +618,72 @@ async function run(parsed) {
         return callTool(tool, args, flags);
     }
     throw new CliError(`Unknown command: ${command}`, "UNKNOWN_COMMAND");
+}
+/**
+ * One `--where` of `cnki search`: "[AND|OR|NOT ]FIELD=value[|value…]", e.g. "NOT TI=综述", "LY=中华骨科杂志|中国骨伤".
+ */
+function cnkiCondition(text) {
+    const match = /^\s*(?:(AND|OR|NOT)\s+)?([A-Za-z]{2,3})\s*=\s*(.+)$/i.exec(text);
+    if (!match)
+        throw new CliError(`--where ${JSON.stringify(text)}: "[AND|OR|NOT ]FIELD=value[|value…]"`, "INVALID_WHERE");
+    const values = match[3].split("|").map((value) => value.trim()).filter(Boolean);
+    return { field: match[2].toUpperCase(), values, ...(match[1] ? { op: match[1].toUpperCase() } : {}) };
+}
+/**
+ * `paper-search cnki`: CNKI's search (search_cnki) and the download of what it found (download_cnki), both in the
+ * desktop extension's download browser. ``download`` takes one article (its id, title and what else the search
+ * gave) or ``--items``: a file holding search_cnki's results (its JSON, or the list alone).
+ */
+async function handleCnkiCommand(positionals, flags) {
+    const subcommand = positionals[0];
+    const text = (value) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
+    if (subcommand === "search") {
+        const query = text(flags.query) ?? positionals.slice(1).join(" ").trim();
+        const where = (Array.isArray(flags.where) ? flags.where : typeof flags.where === "string" ? [flags.where] : [])
+            .map(cnkiCondition);
+        if (!query && !where.length)
+            throw new CliError("Missing search query (or --where)", "MISSING_QUERY");
+        return callTool("search_cnki", {
+            ...(query ? { query } : {}),
+            ...(text(flags.field) ? { field: text(flags.field).toUpperCase() } : {}),
+            ...(text(flags.type) ? { type: text(flags.type).toLowerCase() } : {}),
+            ...(text(flags.pages) ? { pages: Number(flags.pages) } : {}),
+            ...(where.length ? { conditions: where } : {}),
+            ...(text(flags.from) ? { yearFrom: Number(flags.from) } : {}),
+            ...(text(flags.to) ? { yearTo: Number(flags.to) } : {}),
+            ...(text(flags.degree) ? { degree: text(flags.degree).toLowerCase() } : {}),
+        }, flags);
+    }
+    if (subcommand === "download") {
+        let items;
+        const file = text(flags.items);
+        if (file) {
+            const read = JSON.parse(readFileSync(file, "utf8"));
+            const listed = Array.isArray(read) ? read
+                : read?.results ?? read?.data?.results;
+            if (!Array.isArray(listed))
+                throw new CliError("--items: a file with search_cnki's results", "INVALID_ITEMS");
+            items = listed;
+        }
+        else {
+            const id = positionals[1];
+            if (!id)
+                throw new CliError("Missing the article's cnki: id, or --items", "MISSING_PAPER_ID");
+            const title = text(flags.title);
+            if (!title)
+                throw new CliError("Missing --title: a CNKI article is found by its title", "MISSING_TITLE");
+            items = [{ id, title, ...(text(flags.doi) ? { doi: text(flags.doi) } : {}),
+                    ...(text(flags.journal) ? { journal: text(flags.journal) } : {}),
+                    ...(text(flags.published) ? { published: text(flags.published) } : {}) }];
+        }
+        return callTool("download_cnki", {
+            items,
+            ...(text(flags.savePath) ? { savePath: text(flags.savePath) } : {}),
+            ...(text(flags.folderName) ? { folderName: text(flags.folderName) } : {}),
+            ...(text(flags.school) ? { school: text(flags.school) } : {}),
+        }, flags);
+    }
+    throw new CliError("Usage: paper-search cnki search <query> | paper-search cnki download <cnki:id> --title <title>", "UNKNOWN_COMMAND");
 }
 /**
  * `paper-search zotero`: what can be done with the Zotero on this computer now; `open` starts it
@@ -912,17 +990,27 @@ async function offerSchoolInstall(session, flags) {
     catch (error) {
         if (!(error instanceof InstallError))
             throw error;
-        return {
-            installed: false, asked: true, error: error.message,
-            hint: "处理后再运行 paper-search school install，会从这一步接着装。",
-        };
+        return { installed: false, asked: true, error: error.message, hint: installFailedHint(error) };
     }
+}
+/**
+ * What an install or update that stopped says to whoever runs it, an AI tool too (user, 2026-12-05: one, its install
+ * stopped by its sandbox, wrote the install record by hand and ran the backend with SCHOOL_DATA_DIR at PaperSearch's
+ * config folder).
+ */
+function installFailedHint(error) {
+    const command = error.step === "update" ? "paper-search school update" : "paper-search school install";
+    return `把上面的原因告诉用户，处理后再运行 ${command}${error.step === "update" ? "" : "，会从停下的这一步接着装"}。` +
+        "不要手动修改安装记录（install.json）或配置文件，不要直接运行后端，也不要设置 SCHOOL_DATA_DIR 来绕过；" +
+        `在 AI 工具里运行时文件的写入或删除被拦截、或窗口一片空白，请用户在系统终端（Windows 的 PowerShell、Mac 的“终端”）运行 ${command}。`;
 }
 function schoolContext() {
     return {
         packageRoot: fileURLToPath(new URL("..", import.meta.url)),
         paperSearchVersion: packageVersion(),
         dataDir: resolveDefaultSchoolProfileDir(),
+        configFile: getConfigPath(),
+        foreignConfigKeys: () => foreignUserConfigKeys(),
         getConfig: (key) => getConfigValue(key),
         setConfig: (key, value) => {
             setUserConfigValue(key, value);
@@ -1079,6 +1167,8 @@ async function handleSchoolCommand(positionals, flags) {
                 });
                 if (opened.ok)
                     host.log("已打开设置窗口：可以在里面填 API key、改下载文件夹；不需要的话点右上角 × 关掉。");
+                else if (typeof opened.error === "string")
+                    host.log(`设置窗口没有打开：${opened.error}`);
                 if (browser === "ego") {
                     host.log("用 ego 前，请在 ego 里打开 chrome://inspect/#remote-debugging，勾选 “Allow remote debugging for this browser instance”。");
                 }
@@ -1132,13 +1222,7 @@ async function handleSchoolCommand(positionals, flags) {
     }
     catch (error) {
         if (error instanceof InstallError) {
-            return {
-                ok: false,
-                step: error.step,
-                error: error.message,
-                log: error.logFile,
-                hint: "处理后再运行 paper-search school install，会从这一步接着装。",
-            };
+            return { ok: false, step: error.step, error: error.message, log: error.logFile, hint: installFailedHint(error) };
         }
         throw error;
     }

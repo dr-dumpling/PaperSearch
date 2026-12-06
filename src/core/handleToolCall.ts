@@ -16,6 +16,7 @@ import {
   handleSearchPapers,
 } from "../capabilities/metadata-search/handler.js";
 import { handleJournalMetrics } from "../capabilities/journal-metrics/handler.js";
+import { handleDownloadCnki, handleSearchCnki } from "../capabilities/cnki/handler.js";
 import { handleZoteroDuplicates, handleZoteroEdit, handleZoteroExport, handleZoteroItem, handleZoteroItems, handleZoteroSave } from "../capabilities/zotero/handler.js";
 import {
   handleDownloadBatch,
@@ -223,6 +224,9 @@ const TOOL_HANDLERS: Record<string, ToolHandler> = {
   download_batch: async (args, searchers, dependencies) =>
     handleDownloadBatch(args, searchers, dependencies.schoolBackend),
   query_journal_metrics: async (args) => handleJournalMetrics(args),
+  search_cnki: async (args, _searchers, dependencies) => handleSearchCnki(args, dependencies.schoolBackend),
+  download_cnki: async (args, searchers, dependencies) =>
+    handleDownloadCnki(args, searchers, dependencies.schoolBackend),
   zotero_items: async (args) => handleZoteroItems(args),
   zotero_item: async (args) => handleZoteroItem(args),
   zotero_duplicates: async (args) => handleZoteroDuplicates(args),

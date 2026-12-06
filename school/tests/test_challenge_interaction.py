@@ -218,7 +218,7 @@ def test_known_manual_widget_preserves_automation_budget_with_delayed_reminder(
                 "suspect_block": "403 https://journal.example/pdf", "bytes": None, "block_reason": None})
         assert passed is (pass_after < 60)
         assert c.clock[0] == 1000 + min(pass_after, 60)
-        assert notified_at == [1030]  # manual classification does not prompt early
+        assert notified_at == [1030]  # manual classification does not prompt early (0.4.6, kept: user 2026-12-06)
         assert watchdog.operation_remaining() >= 59  # waiting is not browser work
     click.assert_not_called()
 
@@ -348,7 +348,9 @@ def test_background_idle_check_waits_for_automatic_handoff(wait_case, monkeypatc
     else:
         assert not c.d._resolve_suspect_block(c.page, c.result, {
             "suspect_block": "403 https://journal.example/pdf", "bytes": None, "block_reason": None})
-    assert notified_at == []  # absence of a widget does not prove a user action
+    # Absence of a widget does not prove a user action: nothing during the automatic part; a page not cleared by itself
+    # by the hand-off time (30 s) is the user's, its reminder from then on (user, 2026-12-06).
+    assert notified_at and min(notified_at) >= 1030
     assert c.clock[0] == 1060
 
 
@@ -419,6 +421,39 @@ def test_a_managed_challenge_is_waited_for_without_repeated_presses(wait_case, m
     assert clicked.call_count == 1  # one look, then the page is simply waited for
     assert any(event["state"] == "challenge_managed" for event in c.result.events)
     assert not any(event["state"] == "challenge_interaction" for event in c.result.events)
+
+
+def test_a_page_not_cleared_by_itself_by_the_hand_off_time_is_the_users(wait_case, monkeypatch):
+    """No widget the program knows, and the page has not cleared by itself within the hand-off time: the user is
+    asked with the rest of the wait. Waited on silently to the end, CNKI's Tencent click-word stood its whole wait
+    with no reminder (user, 2026-12-06)."""
+    c = wait_case
+    monkeypatch.setattr(interaction, "click_checkbox", Mock(return_value="absent"))
+    assert not c.d._wait_for_challenge(c.page, c.result)
+    details = [event.get("detail") for event in c.result.events]
+    states = [event["state"] for event in c.result.events]
+    assert "not cleared by itself: the user is asked" in details
+    assert "challenge_manual_wait" in states
+    assert states.index("challenge_managed") < states.index("challenge_manual_wait")
+    c.attention.assert_called()
+
+
+@pytest.mark.parametrize("still,asked_at", [
+    (lambda now: 12.0, 1030),                         # still at the hand-off time: asked then
+    (lambda now: None, 1030),                         # unread: asked then (what cannot be told is the user's)
+    (lambda now: 0.5, 1045),                          # still changing: asked halfway to the end all the same
+    (lambda now: 0.5 if now < 1036 else 5.0, 1036),   # changing, then still: asked once still
+])
+def test_a_page_no_widget_names_is_asked_at_the_hand_off_time_unless_still_working(wait_case, monkeypatch, still, asked_at):
+    """The reminder's time stays the hand-off time (0.4.6); a page still loading or changing then is given until halfway
+    to the end, and is the user's after that whatever it does (user, 2026-12-06)."""
+    c = wait_case
+    monkeypatch.setattr(interaction, "click_checkbox", Mock(return_value="absent"))
+    monkeypatch.setattr(interaction, "page_still_for", lambda page: still(c.clock[0]))
+    notified_at = []
+    c.attention.side_effect = lambda *args, **kwargs: notified_at.append(c.clock[0])
+    assert not c.d._wait_for_challenge(c.page, c.result)
+    assert asked_at <= min(notified_at) < asked_at + 1.5
 
 
 def test_a_widget_frames_own_target_closing_is_the_frame_gone_while_the_page_stays_open():

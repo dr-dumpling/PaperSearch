@@ -2,12 +2,14 @@ import type { SchoolBatchPosition, SchoolReadiness, SchoolToolDefinition } from 
 export declare const CLOSE_BATCH_BROWSER = "school_close_batch_browser";
 /** 并行下载: a window of a batch whose papers run at once, no longer needed. */
 export declare const CLOSE_WINDOW_TOOL = "school_close_window";
+/** CNKI's search in the download browser (cnki.ts). */
+export declare const CNKI_SEARCH_TOOL = "school_cnki_search";
 /** The MCP server name of the bundled backend (school/). */
 export declare const ACCEPTED_SERVER_NAMES: Set<string>;
 /** Request policy sent to the backend. legal_only is the baseline every backend must accept. */
 export type SchoolDownloadStrategy = "legal_only" | "institutional_only";
 /** The probe and real invocation must validate and send the same policy. */
-export declare function createSchoolDownloadArguments(identifier: string, outputDir: string, strategy?: SchoolDownloadStrategy, batch?: SchoolBatchPosition, supplements?: "with" | "only", userWait?: "short", diagnosticsDir?: string, title?: string, fulltext?: "with" | "only", school?: string): Record<string, string | boolean | number>;
+export declare function createSchoolDownloadArguments(identifier: string, outputDir: string, strategy?: SchoolDownloadStrategy, batch?: SchoolBatchPosition, supplements?: "with" | "only", userWait?: "short", diagnosticsDir?: string, title?: string, fulltext?: "with" | "only", school?: string, doi?: string): Record<string, string | boolean | number>;
 /** Batch progress support advertised by the backend (both optional extensions). */
 export interface SchoolBatchSupport {
     /** The download tool declares and accepts the batch_* fields. */
@@ -25,6 +27,14 @@ export interface SchoolBatchSupport {
     fulltextField?: boolean;
     /** The download tool declares ``school`` (another saved school for this download alone). */
     schoolField?: boolean;
+    /** The download tool declares ``doi`` (a CNKI article's DOI beside its cnki: identifier). */
+    doiField?: boolean;
+    /** school_cnki_search exists (CNKI's search in the download browser, cnki.ts). */
+    cnkiSearchTool?: boolean;
+    /** school_cnki_search declares ``kind`` (one kind of literature: journal, thesis, conference, newspaper). */
+    cnkiKindField?: boolean;
+    /** school_cnki_search declares ``conditions`` (a combined search: conditions, years, degree; 2026-12-06). */
+    cnkiConditionsField?: boolean;
     keepBrowser?: boolean;
     /** school_batch_progress declares ``results`` (the finished window's summary). */
     progressResults?: boolean;

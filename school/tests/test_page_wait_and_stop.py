@@ -109,6 +109,83 @@ class PageWaitTests(unittest.TestCase):
         self.assertIn("page_wait_ended", states)
         self.assertTrue(getattr(result, "_user_wait_expired", False))
 
+    def test_a_page_the_login_wait_does_not_know_is_asked_of_the_user(self):
+        """Not the school's sign-in, a chooser or the publisher's: standing the stall time (30 s), the user is asked, and
+        the page has its own page wait from when it came (user, 2026-12-06: what the program cannot read is theirs)."""
+        d = downloader(browser_stall_notify_after=0)
+        d.PAGE_WAIT_SEC = 0.3
+        result = DownloadResult(doi=DOI, status="failed", article_url="https://doi.org/" + DOI)
+        page = Mock(url="https://sso.example.org/redirect/unknown")
+        page.frames = []
+        page.locator.return_value.first.text_content.return_value = ""
+        page.evaluate.return_value = None  # the page's scripts find nothing to press
+        real_sleep = time.sleep
+        with patch.object(d.adapter, "complete_login", return_value=None), \
+                patch.object(d, "_institution_pdf_entitlement_missing", return_value=False), \
+                patch.object(d, "_dismiss_cookie_banners"), patch.object(d, "_click_sso_entry", return_value=True), \
+                patch.object(d, "_is_human_login_page", return_value=False), \
+                patch.object(d, "_click_openathens_entry", return_value=False), \
+                patch.object(d, "_select_institution", return_value=False), \
+                patch.object(d, "_check_user_decision"), patch.object(d, "_users_login_step", return_value=False), \
+                patch.object(d, "_login_wait_page", return_value="other"), \
+                patch.multiple(d, _is_challenge_page=Mock(return_value=False), _body_text=Mock(return_value=""),
+                               _title=Mock(return_value=""), _login_block_reason=Mock(return_value=""),
+                               _return_to_record_article_if_needed=Mock(return_value=False)), \
+                patch.object(d, "_set_login_attention") as attention, \
+                patch.object(batch_login, "settle"), \
+                patch.object(batch_login.time, "sleep", side_effect=lambda s: real_sleep(0.06)):
+            self.assertFalse(d._complete_login_steps(page, result))
+        messages = [call.args[1] for call in attention.call_args_list]
+        self.assertIn(batch_login.UNKNOWN_PAGE_PROMPT, messages)
+        self.assertIn("page_wait_ended", [e["state"] for e in result.events])
+        # The publisher's own page and the user's own step are not pages the wait does not know.
+        with patch.object(d, "_login_wait_page", return_value="publisher"):
+            self.assertEqual(d._unknown_login_page_since(page, False, 5.0), 0.0)
+        self.assertEqual(d._unknown_login_page_since(page, True, 5.0), 0.0)
+        self.assertFalse(d._unknown_page_asked(page, 0.0))
+
+    def test_a_page_the_login_wait_does_not_know_has_its_own_page_wait(self):
+        """Time spent before on the publisher's pages does not end it before the user is asked (a page wait counted
+        off the user's step from the start ended it unasked)."""
+        d = downloader(browser_stall_notify_after=0.3)
+        d.PAGE_WAIT_SEC = 0.6
+        result = DownloadResult(doi=DOI, status="failed", article_url="https://doi.org/" + DOI)
+        page = Mock(url="https://sso.example.org/redirect/unknown")
+        page.frames = []
+        page.locator.return_value.first.text_content.return_value = ""
+        started = time.time()
+        real_sleep = time.sleep
+        with patch.object(d.adapter, "complete_login", return_value=None), \
+                patch.object(d, "_institution_pdf_entitlement_missing", return_value=False), \
+                patch.object(d, "_dismiss_cookie_banners"), patch.object(d, "_click_sso_entry", return_value=True), \
+                patch.object(d, "_is_human_login_page", return_value=False), \
+                patch.object(d, "_click_openathens_entry", return_value=False), \
+                patch.object(d, "_select_institution", return_value=False), \
+                patch.object(d, "_check_user_decision"), patch.object(d, "_users_login_step", return_value=False), \
+                patch.object(d, "_login_wait_page", side_effect=lambda p: "publisher" if time.time() - started < 0.4 else "other"), \
+                patch.multiple(d, _is_challenge_page=Mock(return_value=False), _body_text=Mock(return_value=""),
+                               _title=Mock(return_value=""), _login_block_reason=Mock(return_value=""),
+                               _return_to_record_article_if_needed=Mock(return_value=False)), \
+                patch.object(d, "_set_login_attention") as attention, \
+                patch.object(batch_login, "settle"), \
+                patch.object(batch_login.time, "sleep", side_effect=lambda s: real_sleep(0.05)):
+            self.assertFalse(d._complete_login_steps(page, result))
+        self.assertIn(batch_login.UNKNOWN_PAGE_PROMPT, [call.args[1] for call in attention.call_args_list])
+
+    def test_a_page_the_login_wait_does_not_know_is_asked_at_30_seconds_unless_still_working(self):
+        """Still (or unread) at 30 s: asked; still loading or changing: at the latest halfway to the page wait's end (45 s)."""
+        from paper_search_school.browser.challenge.local import interaction
+
+        d, page = downloader(), object()
+        for still in (12.0, None):
+            with patch.object(interaction, "page_still_for", return_value=still):
+                self.assertFalse(d._unknown_page_asked(page, time.time() - 20))
+                self.assertTrue(d._unknown_page_asked(page, time.time() - 31))
+        with patch.object(interaction, "page_still_for", return_value=1.0):
+            self.assertFalse(d._unknown_page_asked(page, time.time() - 31))
+            self.assertTrue(d._unknown_page_asked(page, time.time() - 46))
+
+
     def test_a_hung_browser_call_ends_after_90_seconds(self):
         self.assertEqual(watchdog.LIMIT_SEC, 90)
 

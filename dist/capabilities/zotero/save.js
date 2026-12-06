@@ -2,7 +2,8 @@
  * Papers into Zotero: a download folder's papers, or papers named by DOI or PMID, into a
  * collection. Each is looked for in the library first (DOI, PMID, title), so none is saved
  * twice: one that is there is used as it is, its PDF added only when it has none; one that is
- * not is made new from Crossref's or PubMed's record. What will be done is listed before
+ * not is made new from Crossref's or PubMed's record, or a CNKI article from its search record
+ * (cnki/records.ts: none of those sources has CNKI's articles). What will be done is listed before
  * anything is written (dryRun), and what was written is read back.
  *
  * Only additions: new items, new attachments, an item put into a collection. Nothing is
@@ -15,6 +16,7 @@ import { ZoteroError, md5Of } from "./ZoteroClient.js";
 import { bareItem, fitted, paperMetadata } from "./itemData.js";
 import { findCollection, findPaper, isPdf as isPdfChild, listCollections, normalDoi } from "./library.js";
 import { applyMetrics, lookMetrics, metricSettings, metricWords } from "./metrics.js";
+import { cnkiCited, cnkiItemData, readCnkiRecords } from "../cnki/records.js";
 const CONTENT_TYPES = {
     ".pdf": "application/pdf", ".doc": "application/msword", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ".xls": "application/vnd.ms-excel", ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -74,11 +76,16 @@ export function papersOfFolder(folder) {
         const same = names.get(basename(path.replace(/\\/g, "/"))) ?? [];
         return same.length === 1 ? same[0] : undefined;
     };
+    const cnki = readCnkiRecords(folder);
     return recorded.map((paper) => {
         const pdf = paper.status === "ok" && /\.pdf$/i.test(paper.path) ? here(paper.path) : undefined;
         const supplements = (paper.supplements ?? []).filter((file) => file.status === "saved" && file.file)
             .flatMap((file) => { const path = here(file.file); return path ? [{ file: path, label: file.label }] : []; });
-        return { doi: paper.doi, title: paper.title, fromDownload: true, ...(pdf ? { pdf } : {}), ...(supplements.length ? { supplements } : {}) };
+        // A CNKI article: its search record makes its item, and its year helps find it in the library.
+        const found = cnki.get(paper.paperId);
+        const ofCnki = found ? { record: cnkiItemData(found), citedBy: cnkiCited(found),
+            ...(found.year || found.published ? { year: String(found.year || found.published).slice(0, 4) } : {}) } : {};
+        return { doi: paper.doi, title: paper.title, fromDownload: true, ...ofCnki, ...(pdf ? { pdf } : {}), ...(supplements.length ? { supplements } : {}) };
     });
 }
 /** What saving each paper would do, from what the library has now. Reads only. */
@@ -254,11 +261,13 @@ export async function saveToZotero(client, options) {
         const batch = fresh.slice(start, start + 50);
         const items = [];
         for (const { paper, row } of batch) {
-            const record = await metadata({ doi: paper.doi, pmid: paper.pmid, title: paper.title });
+            const record = paper.record ?? await metadata({ doi: paper.doi, pmid: paper.pmid, title: paper.title });
             if (!record)
                 row.notes = [...(row.notes ?? []), "没查到这篇的条目信息，只写了标题和 DOI；可以在 Zotero 里右键“重新抓取元数据”或手动补全。"];
             const item = await fitted(client, { ...(record ?? bareItem(paper)), ...(paper.pmid && !record?.PMID ? { PMID: String(paper.pmid) } : {}) });
-            items.push({ ...item, creators: item.creators ?? [], tags: (options.tags ?? []).map((tag) => ({ tag })), collections: known ? [known.key] : [], relations: {} });
+            // The record's own tags (a CNKI article's keywords) beside the ones asked for.
+            const tags = [...(item.tags ?? []), ...(options.tags ?? []).map((tag) => ({ tag }))];
+            items.push({ ...item, creators: item.creators ?? [], tags, collections: known ? [known.key] : [], relations: {} });
             row.title = row.title || String(item.title ?? "");
         }
         const made = await client.writeJson("POST", "/items", items);
@@ -334,7 +343,9 @@ export async function saveToZotero(client, options) {
         const items = [];
         for (const key of keys)
             items.push(await client.readJson(`/items/${key}`));
-        const values = await lookMetrics(items, metrics, options.metricSources);
+        // Citations its source counted (a CNKI article's), by the item they went into.
+        const citedBy = new Map(giving.flatMap(({ paper, row }) => (row.item && paper.citedBy !== undefined ? [[row.item, paper.citedBy]] : [])));
+        const values = await lookMetrics(items, metrics, options.metricSources, citedBy);
         for (const [key, value] of values) {
             const row = rows.find((each) => each.item === key);
             try {

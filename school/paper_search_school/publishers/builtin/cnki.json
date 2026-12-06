@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "profile": {
+    "name": "CNKI",
+    "doi_prefixes": [],
+    "base_domains": [
+      "cnki.net"
+    ],
+    "article_url_template": "https://link.cnki.net/doi/{doi}",
+    "pdf_url_templates": [],
+    "success_url_markers": [
+      "kns.cnki.net/kcms2/article/abstract",
+      "kns.cnki.net/kcms/detail/"
+    ],
+    "auth_url_markers": [
+      "login.cnki.net/login",
+      "fsso.cnki.net",
+      "/Shibboleth.sso/"
+    ],
+    "sso_text_markers": [
+      "校外访问",
+      "机构登录"
+    ],
+    "pdf_url_markers": [
+      "bar.cnki.net/bar/download/order"
+    ],
+    "pdf_link_text_markers": [
+      "pdf下载"
+    ],
+    "supplementary_url_markers": [],
+    "aliases": [
+      "cnki",
+      "知网",
+      "中国知网"
+    ],
+    "platform": "cnki"
+  }
+}

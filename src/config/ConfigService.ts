@@ -146,6 +146,23 @@ export function readUserConfig(): Record<string, string> {
   return config;
 }
 
+/**
+ * Keys in the config file in the school backend's style (lower case, browser_backend, school_name): never
+ * PaperSearch's, whose keys are upper case. They are there when the backend was run with SCHOOL_DATA_DIR at this
+ * folder (2026-12-05); PaperSearch ignores them, and its next write of the file leaves them out.
+ */
+export function foreignUserConfigKeys(): string[] {
+  const filePath = getConfigPath();
+  if (!existsSync(filePath)) return [];
+  try {
+    const parsed = parseConfigFile(filePath);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return [];
+    return Object.keys(parsed).filter((key) => /^[a-z][a-z0-9_]*$/.test(key));
+  } catch {
+    return []; // a broken file is reported where it is read
+  }
+}
+
 const CONFIG_FIX_HINT =
   'Fix it by hand so it holds one object of "KEY": "value" pairs with nothing after the closing brace, ' +
   "or rename it and run `paper-search setup` to create a new one.";

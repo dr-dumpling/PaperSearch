@@ -1,6 +1,7 @@
 import type { FailureClass } from "../runlog/failureClass.js";
 import type { CapturedFulltextPage } from "../../capabilities/download/types.js";
 import type { SchoolProgressStage } from "./SchoolProgress.js";
+import type { CnkiSearchOutcome, CnkiSearchRequest } from "./cnki.js";
 
 export type SchoolReadinessState = "available" | "absent" | "incompatible";
 
@@ -252,6 +253,11 @@ export interface SchoolDownloadRequest {
   /** Another saved school for this download alone, as the user asked (the configured one stays). */
   school?: string;
   /**
+   * A CNKI article's DOI beside its ``cnki:<export id>`` identifier (cnki.ts): in China it opens the article
+   * without a search. Sent only for a CNKI identifier, to backends whose download schema declares ``doi``.
+   */
+  doi?: string;
+  /**
    * 并行下载 (user, 2026-11-29): a batch downloading several papers at once runs each in a window of its own of the
    * one browser, ``window`` 0, 1, 2 … (0 launches it), each with ``parallel``. The batch's first paper may come as
    * window 0 without ``parallel`` before the batch knows the setting: the backend then decides by its own settings
@@ -431,6 +437,12 @@ export interface SchoolBackend {
    * throws.
    */
   parallelSetting?(signal?: AbortSignal): Promise<SchoolParallel | undefined>;
+  /**
+   * Optional: CNKI's search in the download browser (school_cnki_search, cnki.ts). Starts the backend as a
+   * download does and holds the browser's profile while it runs. ``update_needed`` when the installed
+   * extension has no CNKI search. Never throws.
+   */
+  cnkiSearch?(request: CnkiSearchRequest): Promise<CnkiSearchOutcome>;
 }
 
 export interface SchoolMcpClientOptions {

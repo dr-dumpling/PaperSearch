@@ -2,6 +2,7 @@
 import json
 import os
 import unittest
+from pathlib import Path
 from datetime import datetime, timedelta
 from unittest.mock import patch
 
@@ -559,9 +560,51 @@ class JournalNameTests(unittest.TestCase):
         self.assertEqual(pr.read_state()["journal"], "")
         pr.finish()
 
+    def test_a_cnki_papers_journal_comes_from_the_batchs_list(self):
+        """CNKI's cnki:<export id> is no DOI to look up: the card takes the journal (a thesis's university) the batch's
+        list gave the paper of its title (2026-12-06: the card said only CNKI and the id)."""
+        from unittest.mock import patch
+
+        current = "cnki:eQD7iSfLfq3gVvjewcWhV4dDpABOkPy0aETAVZfz"
+        pr.start_task("机构 PDF 下载", total=2, current=current, phase="")
+        pr.update(publisher="CNKI", title="基于软骨细胞铁死亡探讨电针治疗膝骨关节炎的疗效及机制")
+        listed = {"papers": {"1": {"index": 1, "doi": "10.27044/d.cnki.ggzzu.2024.000040", "state": "school",
+                                   "title": "基于软骨细胞铁死亡探讨电针治疗膝骨关节炎的疗效及机制", "journal": "青木兰大学"}}}
+        asked = []
+        with patch.object(pr, "read_papers", return_value=listed):
+            thread = pr.name_journal(current, look_up=lambda doi: (asked.append(doi), {"journal": "X"})[1])
+            thread.join(2)
+        self.assertEqual(pr.read_state()["journal"], "青木兰大学")
+        self.assertEqual(asked, [])  # no lookup asked for CNKI's id
+        pr.finish()
+        # The card has no title yet when the download starts: the title the download was given (2026-12-06).
+        pr.start_task("机构 PDF 下载", total=2, current=current, phase="")
+        pr.update(publisher="CNKI")
+        with patch.object(pr, "read_papers", return_value=listed):
+            thread = pr.name_journal(current, look_up=lambda doi: {}, title="基于软骨细胞铁死亡探讨电针治疗膝骨关节炎的疗效及机制")
+            thread.join(2)
+        self.assertEqual(pr.read_state()["journal"], "青木兰大学")
+        pr.finish()
+
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CnkiCardTests(unittest.TestCase):
+    def test_a_cnki_paper_says_its_kind_and_journal_not_the_site_and_its_id(self):
+        """User, 2026-12-06: "CNKI · cnki:eQD7…" on the card; its kind and journal (or university) instead."""
+        import time as clock
+        from paper_search_school import progress_view as pv
+
+        base = {"status": "running", "total": 3, "done": 1, "title": "基于软骨细胞铁死亡探讨电针治疗膝骨关节炎的疗效及机制"}
+        cnki = pv.view({**base, "current": "cnki:eQD7iSfLfq3gVvjewcWhV4dDpABOkPy0aETAVZfz", "publisher": "CNKI",
+                        "journal": "博士论文 · 青木兰大学"}, clock.time())
+        self.assertEqual(cnki["where"], "博士论文 · 青木兰大学")
+        doi = pv.view({**base, "current": "10.1000/x", "publisher": "Springer", "journal": "Nature"}, clock.time())
+        self.assertEqual(doi["where"], "Nature · Springer")
+        page = (Path(pv.__file__).parent / "assets/capsule.html").read_text(encoding="utf-8")
+        self.assertIn("const shownId = (id) => !!id && !/^cnki:/i.test(String(id));", page)
 
 
 class TransferTests(unittest.TestCase):

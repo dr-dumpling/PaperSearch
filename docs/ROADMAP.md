@@ -1,6 +1,6 @@
 # PaperSearch roadmap
 
-Updated 2026-12-01. The main line ahead is **making batch downloads and setup easier**. What PaperSearch does today is in the [README](../README.md), how it works in the [architecture notes](./ARCHITECTURE.md), and what each release changed in the [changelog](../CHANGELOG.md) (in Chinese).
+Updated 2026-12-01. The main line ahead is **making batch downloads and setup easier**. What PaperSearch does today is in the [README](../README.en.md), how it works in the [architecture notes](./ARCHITECTURE.md), and what each release changed in the [changelog](../CHANGELOG.md) (in Chinese).
 
 Features you want and problems you meet are welcome in [Issues](https://github.com/dr-dumpling/PaperSearch/issues/new/choose).
 

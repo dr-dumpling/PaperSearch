@@ -9,7 +9,7 @@ import { withCliSchoolProgress } from "../../src/management/school/cliProgress.j
  * until an integration test missed its calls (2026-11-10).
  */
 const METHODS = ["probe", "downloadLegalDoi", "withBatchSession", "reportBatchProgress", "reportBatchPapers", "keepSession",
-  "hourlyWait", "holdSupported", "takeBatchRequests", "schoolSwitch", "closeWindow", "parallelSetting"] as const;
+  "hourlyWait", "holdSupported", "takeBatchRequests", "schoolSwitch", "closeWindow", "parallelSetting", "cnkiSearch"] as const;
 // Fails to compile when SchoolBackend gains a method this list does not name.
 const unlisted: Record<Exclude<keyof SchoolBackend, (typeof METHODS)[number]>, never> = {};
 
@@ -63,6 +63,10 @@ function backend(calls: string[]): SchoolBackend {
       calls.push("parallelSetting");
       return { publishers: 2, perPublisher: 1, prefixes: {} };
     },
+    cnkiSearch: async () => {
+      calls.push("cnkiSearch");
+      return { kind: "results", type: "all", site: "cn", query: "骨关节炎", field: "SU", results: [] };
+    },
   };
 }
 
@@ -82,6 +86,7 @@ async function callEach(wrapped: SchoolBackend, methods: readonly (typeof METHOD
     if (method === "schoolSwitch") await wrapped.schoolSwitch!();
     if (method === "closeWindow") await wrapped.closeWindow!(1);
     if (method === "parallelSetting") await wrapped.parallelSetting!();
+    if (method === "cnkiSearch") await wrapped.cnkiSearch!({ query: "骨关节炎" });
   }
 }
 

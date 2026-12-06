@@ -121,11 +121,12 @@ def _remember_missing_route(publisher: str, config: dict[str, Any], doi: str) ->
     login_routes.remember(publisher, login_routes.school_key(config), doi)
 
 
-def _failure_reason_code(result: Any) -> str:
-    """The reason a failed browser result is reported under (a key of ``_FAILURE_KINDS``)."""
+def _failure_reason_code(result: Any, kinds: dict[str, tuple[str, str]] = _FAILURE_KINDS) -> str:
+    """The reason a failed browser result is reported under (a key of ``kinds``: ``_FAILURE_KINDS`` and the
+    publisher adapter's own)."""
     # Denial must be the terminal state, not a stale reason left on a
     # spinner, login page, or unexpected-error result.
-    reason_code = result.state if result.state in _FAILURE_KINDS else result.reason
+    reason_code = result.state if result.state in kinds else result.reason
     if reason_code == "institution_pdf_entitlement_missing" and result.state != reason_code:
         reason_code = "download_failed"
     wait_page = getattr(result, "login_wait_page", "")
@@ -174,6 +175,11 @@ def try_institutional(
     if not _any_institutional_configured(config):
         log.info("   [Institutional] No institutional access configured, skipping")
         return None
+    from ..adapters.base import publisher_naming
+    owner = publisher_naming(doi)
+    if owner:
+        # An article named the way its publisher names it, with no DOI (adapters' names_identifier).
+        return _try_publisher_identifier(doi, output_path, config, owner)
 
     from ..publishers.profiles import infer_publisher_profile
     profiles = None
@@ -200,6 +206,37 @@ def try_institutional(
     if profiles is not None:
         return _try_builtin_institutional(doi, output_path, config, profile, profiles=profiles)
     return _try_builtin_institutional(doi, output_path, config, profile)
+
+
+def _try_publisher_identifier(identifier: str, output_path: Path, config: dict[str, Any],
+                              publisher: str) -> dict[str, Any] | None:
+    """An article ``identifier`` names the way its ``publisher`` does (CNKI's ``cnki:<export id>``):
+    that publisher's profile and the publisher driver, under the same hourly limit as every
+    publisher, no doi.org."""
+    from .. import progress_reporter, rate_limit
+    from ..publishers.profiles import get_publisher_profile
+
+    profile = get_publisher_profile(publisher)
+    progress_reporter.update(publisher=profile.name)
+    limit = rate_limit.limit_for(profile.name, config)
+    wait = rate_limit.take(profile.name, limit)
+    if wait:
+        log.info("   [Institutional] %s: %d articles this hour, a new hour in %d s", profile.name, limit, wait)
+        return {"success": False, "identifier": identifier, "doi": identifier, "source": "institutional:rate_limit",
+                "error_type": "rate_limited", "reason": "publisher_hourly_limit", "action": "wait",
+                "retry_after_sec": wait, "publisher": profile.name, "limit": limit}
+    from ..adapters import adapter_class
+
+    gap = adapter_class(profile.name).article_gap_sec
+    pause = rate_limit.gap_wait(profile.name, gap)
+    if pause > 0:
+        log.info("   [Institutional] %s: %.0f s after its last article", profile.name, pause)
+        time.sleep(pause)
+    log.info("   [Institutional] %s's own article: publisher driver", profile.name)
+    try:
+        return _try_browser_batch_download(identifier, output_path, config, profile)
+    finally:
+        rate_limit.note_end(profile.name, gap)
 
 
 def _any_institutional_configured(config: dict[str, Any]) -> bool:
@@ -393,7 +430,7 @@ def _try_builtin_institutional(
     # (state L): psc's batch waits the given seconds and tries this one again.
     from .. import rate_limit
     rate_key = publisher_name or (urlparse(resolved_url).hostname or "")
-    limit = int(config.get("publisher_hourly_limit", rate_limit.DEFAULT_LIMIT) or 0)
+    limit = rate_limit.limit_for(rate_key, config)
     wait = rate_limit.take(rate_key, limit)
     if wait:
         log.info("   [Institutional] %s: %d articles this hour, a new hour in %d s", rate_key, limit, wait)
@@ -698,7 +735,11 @@ def _try_browser_batch_download(
     institution_query = schools.name(config) if federations.configured(config) else ""
     login_timeout = config.get("browser_login_timeout", 180)
 
-    downloader = PublisherBatchDownloader(
+    from ..adapters.base import adapter_class_for
+
+    # A publisher with steps of its own has its own driver class (CNKI's home page, search, verification pages).
+    downloader_class = adapter_class_for(profile).downloader_class() or PublisherBatchDownloader
+    downloader = downloader_class(
         config=config,
         profile=profile,
         institution_query=institution_query,
@@ -846,8 +887,12 @@ def _try_browser_batch_download(
                 **({"fulltext_page_not_shown": True} if _page_showed_no_fulltext(result) else {}),
             }
 
-    reason_code = _failure_reason_code(result)
-    error_type, action = _FAILURE_KINDS.get(reason_code, ("download_failed", ""))
+    from ..adapters.base import adapter_class_for as _kinds_of
+
+    # A publisher's own downloader's ends, by their own names (the adapter's failure_kinds).
+    kinds = {**_FAILURE_KINDS, **_kinds_of(profile).failure_kinds}
+    reason_code = _failure_reason_code(result, kinds)
+    error_type, action = kinds.get(reason_code, ("download_failed", ""))
     failure = {"success": False, "identifier": doi, "source": "institutional:browser",
                "error_type": error_type, "reason": error_type, "action": action,
                "artifacts": _browser_artifacts(result, profile)}

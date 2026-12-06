@@ -43,6 +43,8 @@ const CLASS_OF_CODE = {
     cancelled: "user_side",
     batch_stopped: "user_side",
     login_timeout: "user_side",
+    // CNKI sent the network to its overseas site (a proxy's global mode): the user turns it off (cnki.py).
+    cnki_overseas_site: "user_side",
     login_page_closed: "user_side",
     browser_closed: "user_side",
     profile_busy: "user_side",
@@ -89,6 +91,8 @@ const CLASS_OF_CODE = {
     figshare_http_403: "external",
     challenge_timeout: "external",
     publisher_access_blocked: "external",
+    // CNKI asked for a verification again within ten minutes: the backend stopped rather than pass it (cnki.py).
+    cnki_verification_repeated: "external",
     publisher_content_error: "external",
     publisher_unreachable: "external",
     // A supplementary file its page links that the site answers 404 for: the links are the page's
@@ -109,6 +113,10 @@ const CLASS_OF_CODE = {
     article_not_yet_published: "external",
     doi_not_resolved: "external",
     doi_not_registered: "external",
+    // A CNKI article its title no longer finds on CNKI (renamed, withdrawn): the site's, not a lack of access.
+    cnki_article_not_found: "external",
+    // A CNKI article offered as CAJ only: the site's format, not a lack of access (user, 2026-12-06).
+    cnki_caj_only: "external",
     no_institution_entry: "external",
     // An article open to all that its site gives as a web page only: nothing on its page names a PDF
     // (CAA Reviews, 2026-11-24).

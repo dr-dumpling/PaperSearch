@@ -24,6 +24,9 @@ export {
 } from "./SchoolMcpClient.js";
 
 export { blockedBySite, CHALLENGE_TYPE_LABELS, schoolAttemptDetails, schoolShortReason } from "./SchoolAttempt.js";
+export { CNKI_CONDITION_FIELDS, CNKI_DEGREES, CNKI_FIELDS, CNKI_MAX_CONDITIONS, CNKI_MAX_PAGES, CNKI_OPERATORS, CNKI_TYPES,
+  isCnkiId } from "./cnki.js";
+export type { CnkiCondition, CnkiField, CnkiRecord, CnkiSearchOutcome, CnkiSearchRequest, CnkiType } from "./cnki.js";
 export { SCHOOL_UPDATE_NEEDED, SCHOOL_UPDATE_NEEDED_MESSAGE } from "./types.js";
 
 export type {
