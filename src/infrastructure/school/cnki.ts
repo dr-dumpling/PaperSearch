@@ -83,7 +83,8 @@ export type CnkiSearchOutcome =
   | { kind: "results"; site: "cn"; query: string; field: string; type: CnkiType; expression?: string;
       years?: [number, number]; degree?: CnkiDegree; total?: number; results: CnkiRecord[] }
   /** The search did not end: a verification not passed (cnki_verification_repeated), CNKI's overseas site
-   * (cnki_overseas_site: a proxy's global mode; PaperSearch uses the mainland site only), the results never shown… */
+   * (cnki_overseas_site: a proxy's global mode; PaperSearch uses the mainland site only), neither Google Chrome nor
+   * Microsoft Edge (browser_missing), the results never shown… */
   | { kind: "failed"; reason: string; events?: string[] }
   /** The installed extension has no CNKI search: it needs updating. */
   | { kind: "update_needed" }
@@ -91,6 +92,22 @@ export type CnkiSearchOutcome =
 
 const TEXT_FIELDS = ["source", "date", "cited", "downloads", "doi", "journal", "issn", "year", "volume", "issue", "pages",
   "published", "abstract", "affiliations", "reference", "database"] as const;
+
+/**
+ * The backend tool's answer (school_cnki_search's MCP result) as a search outcome. When the tool raised, its own
+ * words go to the AI in ``events`` (a browser that would not start…), not a bare code (2026-12-07).
+ */
+export function cnkiToolOutcome(result: unknown): CnkiSearchOutcome {
+  const content = (result as { content?: unknown })?.content;
+  const block = Array.isArray(content) && content.length === 1 ? content[0] as { type?: unknown; text?: unknown } : undefined;
+  const text = block?.type === "text" && typeof block.text === "string" ? block.text : undefined;
+  if ((result as { isError?: unknown })?.isError === true) {
+    const said = text?.trim().slice(0, 200);
+    return { kind: "failed", reason: "cnki_search_failed", ...(said ? { events: [said] } : {}) };
+  }
+  if (text === undefined) return { kind: "failed", reason: "invalid_search_result" };
+  return cnkiSearchOutcome(JSON.parse(text));
+}
 
 /** The backend's answer as a search outcome: only the fields above, strings of bounded length. */
 export function cnkiSearchOutcome(payload: unknown): CnkiSearchOutcome {

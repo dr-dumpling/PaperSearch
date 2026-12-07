@@ -1016,6 +1016,13 @@ describe("the real machine's commands", () => {
 });
 
 describe("where the desktop extension looks for its browser", () => {
+  it("looks in both Program Files folders when the environment names only one (an MCP client's, 2026-12-07)", () => {
+    const x86 = "D:\\Program Files (x86)";
+    expect(chromeCandidates("win32", "/u", { PROGRAMFILES: "P", SYSTEMDRIVE: "D:" })).toEqual([
+      join("P", "Google", "Chrome", "Application", "chrome.exe"), join(x86, "Google", "Chrome", "Application", "chrome.exe"),
+      join("P", "Microsoft", "Edge", "Application", "msedge.exe"), join(x86, "Microsoft", "Edge", "Application", "msedge.exe")]);
+  });
+
   it("looks for Google Chrome first, then Microsoft Edge (user, 2026-12-05)", () => {
     expect(chromeCandidates("win32", "/u", { PROGRAMFILES: "P", "PROGRAMFILES(X86)": "Q" })).toEqual([
       join("P", "Google", "Chrome", "Application", "chrome.exe"), join("Q", "Google", "Chrome", "Application", "chrome.exe"),

@@ -65,6 +65,8 @@ const CLASS_OF_CODE: Readonly<Record<string, FailureClass>> = {
   login_timeout: "user_side",
   // CNKI sent the network to its overseas site (a proxy's global mode): the user turns it off (cnki.py).
   cnki_overseas_site: "user_side",
+  // Neither Google Chrome nor Microsoft Edge on this computer: the user installs Chrome (browser/backend.py).
+  browser_missing: "user_side",
   login_page_closed: "user_side",
   browser_closed: "user_side",
   profile_busy: "user_side",

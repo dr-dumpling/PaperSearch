@@ -723,6 +723,13 @@ def _try_browser_batch_download(
         # default-backend check skipped every ego download).
         from ..browser.engine import is_available as _browser_backend_available
         if not _browser_backend_available(config):
+            from ..browser.backend import BROWSER_MISSING, browser_missing
+
+            if browser_missing(config):
+                # Neither Chrome nor Edge: the user installs Chrome; not a school login missing (2026-12-07).
+                log.info("   [Institutional] neither Google Chrome nor Microsoft Edge found, no browser download")
+                return {"success": False, "identifier": doi, "doi": doi, "source": "institutional:browser",
+                        "error_type": BROWSER_MISSING, "reason": BROWSER_MISSING, "action": "install_browser"}
             log.info("   [Institutional] no browser backend available, skipping browser download")
             return None
     except ImportError:

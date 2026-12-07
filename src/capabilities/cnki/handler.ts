@@ -14,6 +14,12 @@ const OVERSEAS_ADVICE =
   "CNKI sent this network to its overseas site; PaperSearch uses CNKI's mainland site only. " +
   "Tell the user: 知网转到了国际版，请换成中国大陆网络再试（开着代理的话关掉全局模式）。";
 
+/** Neither Google Chrome nor Microsoft Edge on this computer (browser/backend.py BROWSER_MISSING). */
+const BROWSER_MISSING = "browser_missing";
+const BROWSER_ADVICE =
+  "Neither Google Chrome nor Microsoft Edge was found on this computer; CNKI runs in one of them. " +
+  "Tell the user: 没有找到 Google Chrome 或 Microsoft Edge，请先安装 Chrome（https://www.google.com/chrome/）再试。";
+
 const NO_EXTENSION =
   "CNKI runs in the desktop extension's download browser (学校订阅下载), which is not installed or not enabled here. " +
   "Tell the user it is needed for CNKI (paper-search school status); do not install it on your own.";
@@ -53,7 +59,8 @@ export async function handleSearchCnki(
       ? " The combined search's conditions, years or degree could not be used: see detail, fix them and search again."
       : outcome.reason === "cnki_verification_repeated"
       ? " CNKI asked for a verification twice within ten minutes: stopped so that CNKI does not block the school's network; try again after ten minutes or more."
-      : outcome.reason === OVERSEAS ? ` ${OVERSEAS_ADVICE}` : "";
+      : outcome.reason === OVERSEAS ? ` ${OVERSEAS_ADVICE}`
+      : outcome.reason === BROWSER_MISSING ? ` ${BROWSER_ADVICE}` : "";
     return jsonTextResponse(`CNKI search did not finish: ${outcome.reason}.${why}\n\n${JSON.stringify(outcome, null, 2)}`);
   }
   const shown = outcome.total === undefined ? `${outcome.results.length}` : `${outcome.results.length} of ${outcome.total}`;

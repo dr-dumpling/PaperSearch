@@ -124,7 +124,12 @@ export function chromeCandidates(platform, home = homedir(), env = process.env) 
             ...bases.map((base) => join(base, "Microsoft Edge.app", "Contents", "MacOS", "Microsoft Edge"))];
     }
     if (platform === "win32") {
-        const roots = [env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter((root) => Boolean(root));
+        // Both Program Files folders of the system drive when the environment does not name them: a program started
+        // with part of its parent's environment (an MCP client passes PROGRAMFILES on, not PROGRAMFILES(X86), Edge's).
+        const drive = env.SYSTEMDRIVE || "C:";
+        const roots = [...new Set([env.PROGRAMFILES || `${drive}\\Program Files`,
+                env["PROGRAMFILES(X86)"] || `${drive}\\Program Files (x86)`, env.LOCALAPPDATA])]
+            .filter((root) => Boolean(root));
         return [...roots.map((root) => join(root, "Google", "Chrome", "Application", "chrome.exe")),
             ...roots.map((root) => join(root, "Microsoft", "Edge", "Application", "msedge.exe"))];
     }

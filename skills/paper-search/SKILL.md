@@ -4,7 +4,7 @@ description: |
   Literature work with the paper-search command: search papers, verify DOI/PMID, full-text snippets, journal IF and quartiles, citations and references, download full texts and supplements, save to Zotero.
   Also for "start setup" and Chinese requests (找文献、知网、查期刊、下载论文、请开始配置).
 metadata:
-  version: "0.9.0"
+  version: "0.9.1"
 ---
 
 # Literature search and download (paper-search)
@@ -149,7 +149,7 @@ In two cases, do not install it or bring it up; install it only when the user as
 Both ways use the same download command; no separate calls: open download is tried first; when it gets nothing, the school's access is used only if the school download is enabled, and it is always the last step.
 
 - When delivering, tell the user which way each file came from: open download, Sci-Hub, or the school download.
-- When open download got nothing and the school download is not installed: tell the user the open channels did not find this paper. When you are not to bring up installing it (see above), mention only the publisher API key; otherwise say that if their school subscribes to it, there are two ways: install school subscription downloads (Google Chrome must be installed on this computer first); or, on the campus network, set a publisher API key, which works only for Elsevier (DOI starting with 10.1016) and Springer (10.1007) papers; the sign-up address and the command are in the hint of the `publisher_api` step in the download result. Ask for the user's consent before installing; never install on your own.
+- When open download got nothing and the school download is not installed: tell the user the open channels did not find this paper. When you are not to bring up installing it (see above), mention only the publisher API key; otherwise say that if their school subscribes to it, there are two ways: install school subscription downloads (it needs Google Chrome, or Microsoft Edge, on this computer); or, on the campus network, set a publisher API key, which works only for Elsevier (DOI starting with 10.1016) and Springer (10.1007) papers; the sign-up address and the command are in the hint of the `publisher_api` step in the download result. Ask for the user's consent before installing; never install on your own.
 - Before using the school download, run `paper-search school status --format text` to confirm the extension is usable: it shows installed and enabled, or the "PaperSearch 配置" (PaperSearch config) line shows enabled with a backend path. The latter is a backend the user maintains (a development build, for example); its first line saying "未安装" (not installed) is normal: use it directly; do not install it again or change the path. `entitled_access` as `available` in `paper-search doctor` also means the backend works.
 - The extension's own command `paper-search-school` is usually not on PATH after installation: when `command -v paper-search-school` finds nothing, call it by the full path after "后端" (backend) on the "PaperSearch 配置" line of the `school status` output, for example `<backend path> issues`, `<backend path> progress --json`.
 

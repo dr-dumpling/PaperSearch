@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { cnkiSearchOutcome, isCnkiId } from "../../src/infrastructure/school/cnki.js";
+import { cnkiSearchOutcome, cnkiToolOutcome, isCnkiId } from "../../src/infrastructure/school/cnki.js";
 import { createSchoolDownloadArguments, selectSchoolBatchSupport } from "../../src/infrastructure/school/SchoolReadiness.js";
 import type { SchoolBackend, SchoolDownloadRequest } from "../../src/infrastructure/school/types.js";
 import { createEntitledAccessTier } from "../../src/capabilities/download/content/pdf/school.js";
@@ -60,6 +60,16 @@ describe("CNKI", () => {
     expect(cnkiSearchOutcome({ success: false, reason: "cnki_verification_repeated" })).toEqual(
       { kind: "failed", reason: "cnki_verification_repeated" });
     expect(cnkiSearchOutcome({ success: false, reason: "<script>" })).toEqual({ kind: "failed", reason: "cnki_search_failed" });
+  });
+
+  it("brings the backend tool's own words back when it raised, not a bare code (2026-12-07)", () => {
+    const said = "Error executing tool school_cnki_search: no browser backend available";
+    expect(cnkiToolOutcome({ isError: true, content: [{ type: "text", text: said }] }))
+      .toEqual({ kind: "failed", reason: "cnki_search_failed", events: [said] });
+    expect(cnkiToolOutcome({ isError: true, content: [] })).toEqual({ kind: "failed", reason: "cnki_search_failed" });
+    expect(cnkiToolOutcome({ content: [{ type: "image" }] })).toEqual({ kind: "failed", reason: "invalid_search_result" });
+    expect(cnkiToolOutcome({ content: [{ type: "text", text: JSON.stringify({ success: false, reason: "browser_missing" }) }] }))
+      .toEqual({ kind: "failed", reason: "browser_missing" });
   });
 
   it("sends a CNKI article to the school download by its id, its DOI beside it", async () => {
@@ -132,6 +142,8 @@ describe("CNKI", () => {
       cnkiSearch: async () => ({ kind: "failed", reason: "cnki_verification_repeated" }) })))).toContain("ten minutes");
     expect(text(await handleSearchCnki({ query: "x" }, backend([], {
       cnkiSearch: async () => ({ kind: "failed", reason: "cnki_overseas_site" }) })))).toContain("换成中国大陆网络再试");
+    expect(text(await handleSearchCnki({ query: "x" }, backend([], {
+      cnkiSearch: async () => ({ kind: "failed", reason: "browser_missing" }) })))).toContain("请先安装 Chrome");
   });
 
   it("takes a combined search: conditions joined by AND, OR and NOT, years, a degree (2026-12-06)", async () => {
@@ -246,5 +258,9 @@ describe("CNKI", () => {
     expect(classifyFailureCode("cnki_overseas_site")).toBe("user_side");
     expect(blockedBySite("cnki_overseas_site")).toBe(false);
     expect(schoolShortReason("cnki_overseas_site")).toBe("换成中国大陆网络再试");
+    // Neither Chrome nor Edge (2026-12-07): the user installs Chrome, not a school login missing.
+    expect(classifyFailureCode("browser_missing")).toBe("user_side");
+    expect(blockedBySite("browser_missing")).toBe(false);
+    expect(schoolShortReason("browser_missing")).toBe("安装 Chrome");
   });
 });

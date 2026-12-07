@@ -4,6 +4,14 @@
 
 0.4.0 以前的 npm 包名是 `paper-search-cli`。
 
+## 0.9.1（2026-12-07）
+
+- **检索与核对**
+  - 修复：知网检索在电脑上没有 Chrome 和 Edge 时提示先安装 Chrome；检索出错时带回出错的原因，不再只显示 `invalid_search_result`。
+- **学校订阅下载**
+  - 修复：Windows 上没有 Chrome 时找不到 Microsoft Edge：经 PaperSearch 启动的下载后端拿不到 Edge 所在的 Program Files (x86) 文件夹，下载和知网检索都报找不到浏览器；现在两个 Program Files 文件夹都会查找。
+  - 修复：电脑上没有 Chrome 和 Edge 时，下载失败记为“要你处理 · 安装 Chrome”并写明从哪里安装，原来记为“原因不明 · 没进入学校登录页”。
+
 ## 0.9.0（2026-12-07）
 
 - **安装与配置**

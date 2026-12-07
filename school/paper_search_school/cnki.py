@@ -437,6 +437,11 @@ def search(query: str, *, field: str = "SU", pages_wanted: int = 1, config: dict
         return {"success": False, "query": query, "reason": BAD_CONDITIONS, "detail": str(exc)}
     kind = "thesis" if degree else kind
     config = load_config() if config is None else config
+    from .browser.backend import BROWSER_MISSING, browser_missing
+
+    if browser_missing(config):
+        # Neither Chrome nor Edge: said by name, not as an error the front end cannot read (2026-12-07).
+        return {"success": False, "query": query, "reason": BROWSER_MISSING}
     run_dir = Path(diagnostics_dir or config.get("diagnostics_dir") or Path(config["output_dir"]) / "diagnostics") / (
         "cnki-search-" + uuid4().hex[:8])
     run_dir.mkdir(parents=True, exist_ok=True)

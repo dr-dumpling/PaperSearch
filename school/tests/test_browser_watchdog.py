@@ -362,6 +362,16 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(out["supplements"][0]["reason"], "browser_unresponsive")
         downloader.collect_supplements.assert_not_called()
 
+    def test_without_chrome_or_edge_the_download_says_so(self):
+        # Not "需要机构登录" (login_required, 2026-12-07): the user installs Chrome.
+        with patch("paper_search_school.engine.batch.PublisherBatchDownloader") as downloader, \
+                patch("paper_search_school.browser.backend.is_available", return_value=False), \
+                patch("paper_search_school.browser.backend.find_chrome", return_value=None):
+            out = bridge._try_browser_batch_download("10.1/x", Path("/tmp/out/x.pdf"), {},
+                                                     get_publisher_profile("elsevier"))
+        downloader.assert_not_called()
+        self.assertEqual((out["success"], out["error_type"], out["action"]), (False, "browser_missing", "install_browser"))
+
     def test_an_ego_install_without_chrome_still_downloads(self):
         downloader = MagicMock()
         downloader.fetch_one.return_value = DownloadResult(doi="10.1/x", status="failed", state="pdf_not_captured",

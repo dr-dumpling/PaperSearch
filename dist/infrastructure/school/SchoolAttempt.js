@@ -53,6 +53,7 @@ const MESSAGES = {
     cnki_article_not_found: "在知网按题名检索没有找到这一篇（题名有改动，或知网已下架），本次未取得 PDF；可以在知网重新检索后再下载。这不代表没有权限。",
     cnki_caj_only: "这篇在知网只提供 CAJ 格式，没有 PDF，未下载；需要时请在知网下载 CAJ，用 CAJViewer 打开。这不代表没有权限。",
     cnki_overseas_site: "知网把当前网络转到了国际版，PaperSearch 只支持国内站。请换成中国大陆网络再试，开着代理的话关掉全局模式。",
+    browser_missing: "这台电脑上没有找到 Google Chrome 或 Microsoft Edge，学校订阅下载要用其中一个。请先从 https://www.google.com/chrome/ 安装 Chrome，再重新下载。",
     cnki_verification_repeated: "知网短时间内又一次要求安全验证。为免知网封禁学校的网络，知网的检索和下载已停下，没有继续自动通过验证；请过 10 分钟以上再试。",
     download_failed: "未取得可用 PDF；后端未提供可识别的失败分类。",
 };
@@ -78,6 +79,7 @@ const SHORT_REASONS = {
     idp_account_locked: "账号被锁或密码过期",
     idp_password_expired: "账号被锁或密码过期",
     cnki_overseas_site: "换成中国大陆网络再试",
+    browser_missing: "安装 Chrome",
     // 外部原因 (external)
     access_blocked: "被网站拦截",
     cloudflare_blocked: "被网站拦截",

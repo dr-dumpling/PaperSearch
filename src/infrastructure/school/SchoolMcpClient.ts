@@ -20,7 +20,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { sanitizeDoi } from "../security/SecurityUtils.js";
 import { decodeSchoolProgress } from "./SchoolProgress.js";
-import { CNKI_FIELDS, CNKI_MAX_CONDITIONS, CNKI_MAX_PAGES, CNKI_TYPES, cnkiSearchOutcome, isCnkiId, type CnkiSearchOutcome, type CnkiSearchRequest } from "./cnki.js";
+import { CNKI_FIELDS, CNKI_MAX_CONDITIONS, CNKI_MAX_PAGES, CNKI_TYPES, cnkiToolOutcome, isCnkiId, type CnkiSearchOutcome, type CnkiSearchRequest } from "./cnki.js";
 import {
   CLOSE_BATCH_BROWSER,
   CLOSE_WINDOW_TOOL,
@@ -72,7 +72,7 @@ export const SCHOOL_BACKEND_UTF8_ENV: Readonly<Record<string, string>> = { PYTHO
 
 const SCHOOL_BACKEND_SOURCE = "school";
 // MCP clientInfo is informational only; keep in step with package.json on release.
-const PAPER_SEARCH_MCP_CLIENT_VERSION = "0.9.0";
+const PAPER_SEARCH_MCP_CLIENT_VERSION = "0.9.1";
 
 interface ActiveSession {
   client: Client;
@@ -485,12 +485,7 @@ export class SchoolMcpClient implements SchoolBackend {
           ...combined, ...(request.diagnosticsDir ? { diagnostics_dir: resolve(request.diagnosticsDir) } : {}) } },
         undefined, requestOptions(this.downloadTimeoutMs, request.signal));
       assertProtocolIntegrity(session.protocolState);
-      const content = (result as { content?: unknown })?.content;
-      const block = Array.isArray(content) && content.length === 1 ? content[0] as { type?: unknown; text?: unknown } : undefined;
-      if ((result as { isError?: unknown })?.isError === true || block?.type !== "text" || typeof block.text !== "string") {
-        return { kind: "failed", reason: "invalid_search_result" };
-      }
-      return cnkiSearchOutcome(JSON.parse(block.text));
+      return cnkiToolOutcome(result);
     };
     const retained = this.retainedSession;
     if (retained && !retained.broken) {
@@ -960,6 +955,9 @@ export class SchoolMcpClient implements SchoolBackend {
         args: this.args,
         env: {
           ...SCHOOL_BACKEND_UTF8_ENV,
+          // The SDK passes PROGRAMFILES on, not PROGRAMFILES(X86), where Edge installs itself: the backend
+          // looks for its browser there too (browser/backend.py, 2026-12-07).
+          ...(process.env["PROGRAMFILES(X86)"] ? { "PROGRAMFILES(X86)": process.env["PROGRAMFILES(X86)"] } : {}),
           SCHOOL_DATA_DIR: this.profileDir,
           PAPER_SEARCH_CONFIG_FILE: getConfigPath(),
           // The progress window's key test runs this same CLI.

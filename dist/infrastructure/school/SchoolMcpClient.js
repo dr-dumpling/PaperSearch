@@ -9,7 +9,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { sanitizeDoi } from "../security/SecurityUtils.js";
 import { decodeSchoolProgress } from "./SchoolProgress.js";
-import { CNKI_FIELDS, CNKI_MAX_CONDITIONS, CNKI_MAX_PAGES, CNKI_TYPES, cnkiSearchOutcome, isCnkiId } from "./cnki.js";
+import { CNKI_FIELDS, CNKI_MAX_CONDITIONS, CNKI_MAX_PAGES, CNKI_TYPES, cnkiToolOutcome, isCnkiId } from "./cnki.js";
 import { CLOSE_BATCH_BROWSER, CLOSE_WINDOW_TOOL, CNKI_SEARCH_TOOL, createSchoolDownloadArguments, selectSchoolBatchSupport, selectSchoolDownloadStrategy, validateSchoolContract, } from "./SchoolReadiness.js";
 import { normalizeCacheClearResult, normalizeDownloadResult, SchoolToolResultError, } from "./SchoolResultNormalizer.js";
 import { SCHOOL_UPDATE_NEEDED, SCHOOL_UPDATE_NEEDED_MESSAGE } from "./types.js";
@@ -30,7 +30,7 @@ export const SCHOOL_CLEANUP_TIMEOUT_MS = 5_000;
 export const SCHOOL_BACKEND_UTF8_ENV = { PYTHONIOENCODING: "utf-8" };
 const SCHOOL_BACKEND_SOURCE = "school";
 // MCP clientInfo is informational only; keep in step with package.json on release.
-const PAPER_SEARCH_MCP_CLIENT_VERSION = "0.9.0";
+const PAPER_SEARCH_MCP_CLIENT_VERSION = "0.9.1";
 const NO_BATCH_SUPPORT = {
     downloadFields: false,
     supplementsField: false,
@@ -396,12 +396,7 @@ export class SchoolMcpClient {
             const result = await session.client.callTool({ name: CNKI_SEARCH_TOOL, arguments: { ...(query ? { query } : {}), field, pages, ...(type !== "all" ? { kind: type } : {}),
                     ...combined, ...(request.diagnosticsDir ? { diagnostics_dir: resolve(request.diagnosticsDir) } : {}) } }, undefined, requestOptions(this.downloadTimeoutMs, request.signal));
             assertProtocolIntegrity(session.protocolState);
-            const content = result?.content;
-            const block = Array.isArray(content) && content.length === 1 ? content[0] : undefined;
-            if (result?.isError === true || block?.type !== "text" || typeof block.text !== "string") {
-                return { kind: "failed", reason: "invalid_search_result" };
-            }
-            return cnkiSearchOutcome(JSON.parse(block.text));
+            return cnkiToolOutcome(result);
         };
         const retained = this.retainedSession;
         if (retained && !retained.broken) {
@@ -792,6 +787,9 @@ export class SchoolMcpClient {
             args: this.args,
             env: {
                 ...SCHOOL_BACKEND_UTF8_ENV,
+                // The SDK passes PROGRAMFILES on, not PROGRAMFILES(X86), where Edge installs itself: the backend
+                // looks for its browser there too (browser/backend.py, 2026-12-07).
+                ...(process.env["PROGRAMFILES(X86)"] ? { "PROGRAMFILES(X86)": process.env["PROGRAMFILES(X86)"] } : {}),
                 SCHOOL_DATA_DIR: this.profileDir,
                 PAPER_SEARCH_CONFIG_FILE: getConfigPath(),
                 // The progress window's key test runs this same CLI.

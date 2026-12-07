@@ -190,6 +190,17 @@ class OverseasSiteTests(unittest.TestCase):
         self.assertTrue(d._in_china(page, DownloadResult(doi="cnki:x", status="failed")))
 
 
+class BrowserMissingTests(unittest.TestCase):
+    def test_without_chrome_or_edge_the_search_says_so_before_any_browser(self):
+        from paper_search_school import cnki as search
+
+        with patch("paper_search_school.browser.backend.find_chrome", return_value=None), \
+                patch.object(search.CnkiDownloader, "_launch_context") as launched:
+            answer = search.search("骨关节炎", config={"output_dir": "/tmp"})
+        launched.assert_not_called()
+        self.assertEqual((answer["success"], answer["reason"]), (False, "browser_missing"))
+
+
 class FailureKindTests(unittest.TestCase):
     def test_its_own_ends_reach_the_front_end_by_name(self):
         """cnki.py's states, not download_failed ("原因不明"): the front end names its failure by error_type."""

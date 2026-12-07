@@ -118,7 +118,7 @@ The names below can be used with `paper-search run <tool-name>`:
   - a university's doctoral theses on a topic: `--where "SU=膝骨关节炎" --where "LY=红木兰大学" --degree doctoral`;
   - a journal's articles of some years: `--where "SU=骨质疏松" --where "LY=中华骨科杂志" --from 2022 --to 2024 --type journal`;
   - an author at an institution, reviews left out: `--where "AU=张三" --where "AF=蓝杉大学" --where "NOT TI=综述"`.
-  The tool takes the same as `conditions` (`[{field, values, op}]`), `yearFrom`, `yearTo` and `degree`; the answer's `expression` is what CNKI searched. CNKI's mainland site only: when CNKI sends the browser to its overseas site (`cnki_overseas_site`, usually a proxy in global mode), tell the user to retry on a mainland China network (with a proxy, its global mode off).
+  The tool takes the same as `conditions` (`[{field, values, op}]`), `yearFrom`, `yearTo` and `degree`; the answer's `expression` is what CNKI searched. CNKI's mainland site only: when CNKI sends the browser to its overseas site (`cnki_overseas_site`, usually a proxy in global mode), tell the user to retry on a mainland China network (with a proxy, its global mode off). With neither Google Chrome nor Microsoft Edge on the computer (`browser_missing`), tell the user to install Chrome first.
 - `paper-search cnki download <cnki:id> --title <title> [--doi <DOI>] [--journal <name>] [--published <date>] [--folder-name <name>]` downloads one article; `--items <file>` takes a file with `search_cnki`'s results instead. Both run `download_cnki`.
 - A CNKI article is named `cnki:<id>` by the search; give its title with it, as the article is found on CNKI by its title.
 

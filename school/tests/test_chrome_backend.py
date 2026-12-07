@@ -205,3 +205,22 @@ def test_any_browser_on_an_older_engine_is_reported(tmp_path, monkeypatch):
     assert (report["browser"], report["tested"], report["outdated"]) == ("Microsoft Edge", backend.TESTED_CHROME, False)
     monkeypatch.setattr(backend, "chrome_version", lambda executable: "155.0.9999.1")
     assert backend.browser_check({})["outdated"]
+
+
+def test_both_program_files_folders_even_when_the_environment_names_one(monkeypatch):
+    # An MCP client passes PROGRAMFILES on and not PROGRAMFILES(X86), where Edge installs itself (2026-12-07):
+    # the system drive's two Program Files folders are looked in all the same.
+    assert backend.windows_program_roots({"PROGRAMFILES": "C:\\Program Files", "LOCALAPPDATA": "L", "SYSTEMDRIVE": "D:"}) \
+        == ["C:\\Program Files", "D:\\Program Files (x86)", "L"]
+    assert backend.windows_program_roots({}) == ["C:\\Program Files", "C:\\Program Files (x86)"]
+    assert backend.windows_program_roots({"PROGRAMFILES": "P", "PROGRAMFILES(X86)": "Q"}) == ["P", "Q"]
+
+
+def test_neither_chrome_nor_edge_is_said_by_name(monkeypatch, tmp_path):
+    monkeypatch.setattr(backend, "find_chrome", lambda config=None: None)
+    assert backend.browser_missing({}) is True
+    # ego, installed, needs neither.
+    monkeypatch.setattr(backend, "ego_user_data_dir", lambda config=None: tmp_path)
+    assert backend.browser_missing({"browser_backend": "ego"}) is False
+    monkeypatch.setattr(backend, "find_chrome", lambda config=None: tmp_path / "msedge.exe")
+    assert backend.browser_missing({}) is False

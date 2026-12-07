@@ -81,7 +81,8 @@ export type CnkiSearchOutcome = {
     results: CnkiRecord[];
 }
 /** The search did not end: a verification not passed (cnki_verification_repeated), CNKI's overseas site
- * (cnki_overseas_site: a proxy's global mode; PaperSearch uses the mainland site only), the results never shown… */
+ * (cnki_overseas_site: a proxy's global mode; PaperSearch uses the mainland site only), neither Google Chrome nor
+ * Microsoft Edge (browser_missing), the results never shown… */
  | {
     kind: "failed";
     reason: string;
@@ -94,6 +95,11 @@ export type CnkiSearchOutcome = {
     kind: "backend_unavailable";
     readiness: SchoolReadiness;
 };
+/**
+ * The backend tool's answer (school_cnki_search's MCP result) as a search outcome. When the tool raised, its own
+ * words go to the AI in ``events`` (a browser that would not start…), not a bare code (2026-12-07).
+ */
+export declare function cnkiToolOutcome(result: unknown): CnkiSearchOutcome;
 /** The backend's answer as a search outcome: only the fields above, strings of bounded length. */
 export declare function cnkiSearchOutcome(payload: unknown): CnkiSearchOutcome;
 //# sourceMappingURL=cnki.d.ts.map

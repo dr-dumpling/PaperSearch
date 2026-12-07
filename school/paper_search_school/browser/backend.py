@@ -69,6 +69,8 @@ CHROME_PROFILE_SUFFIX = "-chrome"
 CHROME_DOWNLOAD_URL = "https://www.google.com/chrome/"
 CHROME_MISSING = (f"Neither Google Chrome nor Microsoft Edge was found: install Chrome from {CHROME_DOWNLOAD_URL} "
                   "(or set chrome_executable to the path of a Chrome installed elsewhere)")
+# What a download or CNKI search ends with when neither is found: the front end names it 需要安装 Chrome (2026-12-07).
+BROWSER_MISSING = "browser_missing"
 # The Chrome version this release was tested with (acceptance). A browser on an older engine (its major version, the
 # Chromium one, the same numbering in Chrome and Edge) is reported.
 TESTED_CHROME = "156.0.8078.80"
@@ -200,6 +202,17 @@ def find_chrome(config: dict[str, Any] | None = None) -> Path | None:
     return next((path for _, path in _browser_candidates() if path.exists()), None)
 
 
+def windows_program_roots(environ: Any) -> list[str]:
+    """Where Windows programs install themselves: Program Files, Program Files (x86) (Edge's place) and the
+    user's LOCALAPPDATA. Started with part of its parent's environment only (an MCP client passes PROGRAMFILES on
+    and not PROGRAMFILES(X86), 2026-12-07), it still looks in both Program Files folders of the system drive."""
+    drive = environ.get("SYSTEMDRIVE") or "C:"
+    roots = (environ.get("PROGRAMFILES") or f"{drive}\\Program Files",
+             environ.get("PROGRAMFILES(X86)") or f"{drive}\\Program Files (x86)",
+             environ.get("LOCALAPPDATA") or "")
+    return list(dict.fromkeys(root for root in roots if root))
+
+
 def _browser_candidates() -> list[tuple[str, Path]]:
     """Where the browsers install themselves, in the order they are taken: Google Chrome, then Microsoft Edge."""
     if sys.platform == "darwin":
@@ -207,8 +220,7 @@ def _browser_candidates() -> list[tuple[str, Path]]:
         return [(name, Path(base) / f"{name}.app" / "Contents" / "MacOS" / name)
                 for name in ("Google Chrome", "Microsoft Edge") for base in bases]
     if os.name == "nt":
-        roots = [root for root in (os.environ.get(key, "") for key in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"))
-                 if root]
+        roots = windows_program_roots(os.environ)
         return [(name, Path(root) / vendor / product / "Application" / program)
                 for name, vendor, product, program in (("Google Chrome", "Google", "Chrome", "chrome.exe"),
                                                        ("Microsoft Edge", "Microsoft", "Edge", "msedge.exe"))
@@ -299,6 +311,11 @@ def is_available(name: str | None = None, config: dict[str, Any] | None = None) 
     if name == BACKEND_CHROME:
         return find_chrome(config) is not None and bool(patchright_version())
     return False
+
+
+def browser_missing(config: dict[str, Any] | None = None) -> bool:
+    """The chrome backend, with neither Google Chrome nor Microsoft Edge where it looks (CHROME_MISSING)."""
+    return resolve_backend(config) == BACKEND_CHROME and find_chrome(config) is None
 
 
 def resolve_backend(config: dict[str, Any] | None = None) -> str:
