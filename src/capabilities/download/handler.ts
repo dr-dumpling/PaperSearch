@@ -158,13 +158,13 @@ export async function handleDownloadPaper(
       ...(content ? { content } : {}),
       ...(fulltext || content ? { fulltext: true } : {}),
     },
-    (options) => asWindowBatch(options, schoolBackend, async (windowed) => {
-      const tiers = createDefaultDownloadTiers(schoolBackend);
+    (options) => asWindowBatch(options, schoolBackend, async (windowed, backend) => {
+      const tiers = createDefaultDownloadTiers(backend);
       if (windowed.content === "markdown") {
-        return fulltextAlone({ status: "error", attempts: [] }, windowed, searchers, fulltextPageVisit(schoolBackend, windowed));
+        return fulltextAlone({ status: "error", attempts: [] }, windowed, searchers, fulltextPageVisit(backend, windowed));
       }
       const outcome = await downloadWithFallback(searchers, windowed, tiers);
-      await fulltextForItem(outcome, windowed, searchers, fulltextPageVisit(schoolBackend, windowed));
+      await fulltextForItem(outcome, windowed, searchers, fulltextPageVisit(backend, windowed));
       return outcome;
     }),
   );
@@ -180,39 +180,39 @@ export async function handleDownloadWithFallback(
 ) {
   args = { ...args, savePath: downloadRunFolder(args.savePath, args.batch?.id) };
   if (args.fulltext || args.content === "markdown") await loadMarkdownPro();
-  const tiers = createDefaultDownloadTiers(schoolBackend);
   // A caller's own serial batch reports each item; a lone download is a batch of one.
-  const download = async (options: DownloadWithFallbackOptions, callerBatch: boolean) => {
+  const download = async (options: DownloadWithFallbackOptions, callerBatch: boolean, backend?: SchoolBackend) => {
+    const tiers = createDefaultDownloadTiers(backend);
     const mainText = (mainOptions: DownloadWithFallbackOptions) => callerBatch && mainOptions.batch
-      ? downloadBatchItem(searchers, { ...mainOptions, batch: mainOptions.batch }, tiers, schoolBackend)
+      ? downloadBatchItem(searchers, { ...mainOptions, batch: mainOptions.batch }, tiers, backend)
       : downloadWithFallback(searchers, mainOptions, tiers);
     // Each kind on its own (user, 2026-11-14): the Markdown without the PDF is the full-text
     // package, no PDF in its place (user, 2026-11-16); beside supplementary files it reads
     // the page their visit opened.
     if (options.content === "markdown") {
-      return fulltextAlone({ status: "error", attempts: [] }, options, searchers, fulltextPageVisit(schoolBackend, options));
+      return fulltextAlone({ status: "error", attempts: [] }, options, searchers, fulltextPageVisit(backend, options));
     }
     if (options.content === "supplements") {
-      const files = await downloadSupplementsOnly(options, schoolBackend, searchers);
-      return options.fulltext ? fulltextAlone(files, options, searchers, fulltextPageVisit(schoolBackend, options)) : files;
+      const files = await downloadSupplementsOnly(options, backend, searchers);
+      return options.fulltext ? fulltextAlone(files, options, searchers, fulltextPageVisit(backend, options)) : files;
     }
     const outcome = await mainText(options);
     if (options.content === "both" && outcome.status === "ok" && !outcome.supplements) {
       // The main text came from an open stage: supplementary files only.
-      const extra = await downloadSupplementsOnly({ ...options, ...(outcome.publishedDoi ? { doi: outcome.publishedDoi } : {}) }, schoolBackend, searchers, outcome.path && !outcome.version ? outcome.path : undefined);
+      const extra = await downloadSupplementsOnly({ ...options, ...(outcome.publishedDoi ? { doi: outcome.publishedDoi } : {}) }, backend, searchers, outcome.path && !outcome.version ? outcome.path : undefined);
       if (extra.supplements) {
         const withFiles = { ...outcome, supplements: extra.supplements, ...(extra.path ? { path: extra.path } : {}),
           ...(extra.fulltextPage ? { fulltextPage: extra.fulltextPage } : {}) };
-        await fulltextForItem(withFiles, options, searchers, fulltextPageVisit(schoolBackend, options));
+        await fulltextForItem(withFiles, options, searchers, fulltextPageVisit(backend, options));
         return withFiles;
       }
     }
-    await fulltextForItem(outcome, options, searchers, fulltextPageVisit(schoolBackend, options));
+    await fulltextForItem(outcome, options, searchers, fulltextPageVisit(backend, options));
     return outcome;
   };
   const result = await recordedDownload(args, (options) => options.batch
-    ? download(options, true)
-    : asWindowBatch(options, schoolBackend, (windowed) => download(windowed, false)));
+    ? download(options, true, schoolBackend)
+    : asWindowBatch(options, schoolBackend, (windowed, backend) => download(windowed, false, backend)));
   return jsonTextResponse(
     `Download with fallback ${result.status}.\n\n${JSON.stringify(result, null, 2)}`,
   );

@@ -65,27 +65,33 @@ export async function reportBatchResults(
 export async function asWindowBatch(
   options: DownloadWithFallbackOptions & { savePath: string },
   backend: SchoolBackend | undefined,
-  download: (options: DownloadWithFallbackOptions) => Promise<DownloadWithFallbackResult>,
+  download: (
+    options: DownloadWithFallbackOptions,
+    backend?: SchoolBackend,
+  ) => Promise<DownloadWithFallbackResult>,
 ): Promise<DownloadWithFallbackResult> {
-  if (!backend?.reportBatchProgress) return download(options);
-  const startedAt = Date.now();
-  const batch = { id: randomUUID(), index: 1, total: 1, done: 0, succeeded: 0, failed: 0 };
-  const result = await download({ ...options, batch });
-  const reachedBackend = result.supplements !== undefined || result.markdown?.source === "publisher_page" || result.attempts.some(
-    (attempt) => attempt.stage === "entitled_access" && attempt.status !== "skipped");
-  if (!reachedBackend) return result;
-  const ok = result.status === "ok";
-  await reportBatchResults({
-    status: ok ? "ok" : "error",
-    mode: "per_item",
-    content: options.content ?? "main",
-    batchId: batch.id,
-    total: 1,
-    succeeded: ok ? 1 : 0,
-    failed: ok ? 0 : 1,
-    items: [{ ...result, index: 1, paperId: options.paperId, ...(options.doi ? { doi: options.doi } : {}) }],
-  }, backend, startedAt, result.path && !result.version ? dirname(result.path) : options.savePath);
-  return result;
+  if (!backend?.reportBatchProgress) return download(options, backend);
+  const run = async (scopedBackend: SchoolBackend): Promise<DownloadWithFallbackResult> => {
+    const startedAt = Date.now();
+    const batch = { id: randomUUID(), index: 1, total: 1, done: 0, succeeded: 0, failed: 0 };
+    const result = await download({ ...options, batch }, scopedBackend);
+    const reachedBackend = result.supplements !== undefined || result.markdown?.source === "publisher_page" || result.attempts.some(
+      (attempt) => attempt.stage === "entitled_access" && attempt.status !== "skipped");
+    if (!reachedBackend) return result;
+    const ok = result.status === "ok";
+    await reportBatchResults({
+      status: ok ? "ok" : "error",
+      mode: "per_item",
+      content: options.content ?? "main",
+      batchId: batch.id,
+      total: 1,
+      succeeded: ok ? 1 : 0,
+      failed: ok ? 0 : 1,
+      items: [{ ...result, index: 1, paperId: options.paperId, ...(options.doi ? { doi: options.doi } : {}) }],
+    }, scopedBackend, startedAt, result.path && !result.version ? dirname(result.path) : options.savePath);
+    return result;
+  };
+  return backend.withBatchSession ? backend.withBatchSession(run) : run(backend);
 }
 
 export function batchResults(result: DownloadBatchResult, startedAt: number, folder: string): SchoolBatchResults {

@@ -70,6 +70,54 @@ describe("a lone download as a batch of one", () => {
       ] }));
     expect(updates).toEqual([]);
   });
+
+  it("reuses one withBatchSession scoped backend across download and reportBatchResults", async () => {
+    const events: string[] = [];
+    const savePath = root();
+    const scopedBackend: SchoolBackend = {
+      probe: async () => ({ state: "available", code: "ready", message: "", missing: [] }),
+      downloadLegalDoi: async (req) => {
+        events.push("scoped:downloadLegalDoi");
+        return { kind: "attempt_error", identifier: req.identifier, code: "login_timeout", message: "" };
+      },
+      reportBatchProgress: async () => {
+        events.push("scoped:reportBatchProgress");
+        return true;
+      },
+    };
+    const outerBackend: SchoolBackend = {
+      probe: async () => ({ state: "available", code: "ready", message: "", missing: [] }),
+      downloadLegalDoi: async () => {
+        throw new Error("outer downloadLegalDoi should not be called");
+      },
+      reportBatchProgress: async () => {
+        throw new Error("outer reportBatchProgress should not be called");
+      },
+      withBatchSession: async (run) => {
+        events.push("session:enter");
+        try {
+          return await run(scopedBackend);
+        } finally {
+          events.push("session:exit");
+        }
+      },
+    };
+    await asWindowBatch(
+      { source: "crossref", paperId: "10.1000/x", doi: "10.1000/x", savePath },
+      outerBackend,
+      async (windowed, scoped) => {
+        await scoped?.downloadLegalDoi({ identifier: windowed.doi!, outputDir: savePath, batch: windowed.batch });
+        return { status: "error", title: "A Paper", journal: "Spine",
+          attempts: [{ stage: "entitled_access", status: "error", code: "login_timeout", message: "" }] };
+      },
+    );
+    expect(events).toEqual([
+      "session:enter",
+      "scoped:downloadLegalDoi",
+      "scoped:reportBatchProgress",
+      "session:exit",
+    ]);
+  });
 });
 
 describe("main text and supplementary files apart", () => {
