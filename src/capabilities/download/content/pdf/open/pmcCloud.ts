@@ -22,12 +22,14 @@ export async function pmcidForDoi(doi: string, timeoutMs: number): Promise<strin
     tool: "papersearch",
     email: process.env.NCBI_EMAIL || process.env.CROSSREF_MAILTO || DEFAULT_MAILTO,
   });
-  // Node's fetch, not axios: NCBI's firewall answered axios requests with 403
-  // while fetch, curl and Python requests got 200 (2026-10-31).
+  // Uses axios with ALPN http/1.1 configured in HttpClient.ts so NCBI's edge
+  // routes to istio-envoy (200) while honoring HTTP/HTTPS/SOCKS proxies and NO_PROXY.
   const request = () =>
-    fetch(`${IDCONV}?${query}`, {
+    axios.get(`${IDCONV}?${query}`, {
       headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+      timeout: timeoutMs,
       signal: AbortSignal.timeout(timeoutMs),
+      validateStatus: () => true,
     });
   let response = await request();
   if ([403, 429].includes(response.status) || response.status >= 500) {
@@ -36,8 +38,10 @@ export async function pmcidForDoi(doi: string, timeoutMs: number): Promise<strin
     response = await request();
   }
   if (response.status !== 200) throw new Error(`PMC ID lookup failed with HTTP ${response.status}.`);
-  const body = (await response.json()) as { records?: Array<{ doi?: string; pmcid?: string }> };
-  const record = (body.records || []).find((item) => String(item.doi || "").toLowerCase() === doi.toLowerCase());
+  const body = (typeof response.data === "string" ? JSON.parse(response.data) : response.data) as {
+    records?: Array<{ doi?: string; pmcid?: string }>;
+  };
+  const record = (body?.records || []).find((item) => String(item.doi || "").toLowerCase() === doi.toLowerCase());
   return /^PMC\d+$/i.test(record?.pmcid || "") ? record!.pmcid!.toUpperCase() : "";
 }
 

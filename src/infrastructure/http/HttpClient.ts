@@ -1,7 +1,28 @@
+import https from 'node:https';
 import axios, { type AxiosRequestConfig } from 'axios';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
 import { logDebug } from '../../utils/Logger.js';
+
+const HTTPS_ALPN_PROTOCOLS = ['http/1.1'];
+
+function createDirectHttpsAgent(): https.Agent {
+  return new https.Agent({ keepAlive: true, ALPNProtocols: HTTPS_ALPN_PROTOCOLS });
+}
+
+function withAlpnHttp11<T extends { connect: (...args: any[]) => any }>(agent: T): T {
+  // Ensure TLS upgrades to the target server advertise ALPN http/1.1; HttpsProxyAgent's
+  // constructor ALPNProtocols only applies to TLS connections to an HTTPS proxy itself.
+  const origConnect = agent.connect.bind(agent);
+  agent.connect = ((req: any, opts: any) =>
+    origConnect(req, {
+      ...(opts?.secureEndpoint ? { ALPNProtocols: HTTPS_ALPN_PROTOCOLS } : {}),
+      ...opts
+    })) as typeof agent.connect;
+  return agent;
+}
+
+axios.defaults.httpsAgent ??= createDirectHttpsAgent();
 
 export interface HttpPolicy {
   rateLimit?: { rps: number; burst?: number };
@@ -47,6 +68,7 @@ export function setupGlobalProxy(): void {
     process.env.http_proxy;
 
   if (!proxy) {
+    axios.defaults.httpsAgent ??= createDirectHttpsAgent();
     return;
   }
 
@@ -54,9 +76,11 @@ export function setupGlobalProxy(): void {
     // Never include a proxy URL in logs: it may contain credentials or other
     // sensitive routing details.
     logDebug('Configuring global HTTP/HTTPS proxy');
-    const agent = proxy.startsWith('socks')
-      ? new SocksProxyAgent(proxy)
-      : new HttpsProxyAgent(proxy);
+    const agent = withAlpnHttp11(
+      proxy.startsWith('socks')
+        ? new SocksProxyAgent(proxy)
+        : new HttpsProxyAgent(proxy)
+    );
 
     // Inject agent as default for both http and https protocols
     axios.defaults.httpAgent = agent;

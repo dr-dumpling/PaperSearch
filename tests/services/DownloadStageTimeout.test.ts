@@ -42,7 +42,7 @@ describe("download stage deadlines", () => {
   });
 
   it("gives up on a hanging PubMed Central lookup within the request deadline", async () => {
-    const get = jest.spyOn(globalThis, "fetch").mockImplementation(() => never());
+    const get = jest.spyOn(axios, "get").mockImplementation(() => never());
     const started = Date.now();
     const result = await createRepositoryTier(30).run({
       searchers: {} as never,

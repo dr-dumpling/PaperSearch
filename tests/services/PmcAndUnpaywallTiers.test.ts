@@ -30,11 +30,11 @@ describe("PubMed Central through the PMC Article Datasets bucket", () => {
   it("maps the DOI to a PMCID and downloads the bucket PDF after its MD5 check", async () => {
     const md5 = createHash("md5").update(pdf).digest("hex");
     const urls: string[] = [];
-    jest.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ records: [{ doi: "10.1000/example", pmcid: "PMC123" }] }), { status: 200 }),
-    );
     jest.spyOn(axios, "get").mockImplementation(async (url: string) => {
       urls.push(url);
+      if (url.includes("/tools/idconv/api/v1/articles/")) {
+        return { status: 200, data: { records: [{ doi: "10.1000/example", pmcid: "PMC123" }] } };
+      }
       if (url.endsWith(".amazonaws.com/")) return { status: 200, data: "<ListBucketResult><CommonPrefixes><Prefix>PMC123.1/</Prefix></CommonPrefixes><CommonPrefixes><Prefix>PMC123.2/</Prefix></CommonPrefixes></ListBucketResult>" };
       if (url.endsWith("metadata/PMC123.2.json")) return { status: 200, data: { pdf_url: `s3://pmc-oa-opendata/PMC123.2/PMC123.2.pdf?md5=${md5}` } };
       if (url.endsWith("PMC123.2/PMC123.2.pdf")) return pdfResponse;
@@ -48,9 +48,10 @@ describe("PubMed Central through the PMC Article Datasets bucket", () => {
   });
 
   it("is skipped when the DOI has no PMCID", async () => {
-    jest.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ records: [{ doi: "10.1000/example" }] }), { status: 200 }),
-    );
+    jest.spyOn(axios, "get").mockResolvedValue({
+      status: 200,
+      data: { records: [{ doi: "10.1000/example" }] },
+    } as never);
     const result = await createRepositoryTier().run(context());
     expect(result).toEqual({ status: "skipped", message: "Not in PubMed Central." });
   });
