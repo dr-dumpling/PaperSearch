@@ -10,7 +10,8 @@
  * Get API key from: https://dev.elsevier.com/apikey/manage
  */
 
-import axios, { AxiosInstance } from "axios";
+import type { AxiosInstance } from "axios";
+import { createAxiosClient } from "../infrastructure/http/HttpClient.js";
 import {
   PaperSource,
   SearchOptions,
@@ -88,7 +89,7 @@ export class ScienceDirectSearcher extends PaperSource {
   constructor(apiKey?: string) {
     super("sciencedirect", "https://api.elsevier.com", apiKey);
 
-    this.client = axios.create({
+    this.client = createAxiosClient({
       baseURL: "https://api.elsevier.com",
       timeout: TIMEOUTS.DEFAULT,
       headers: {

@@ -6,7 +6,10 @@
 import { Paper } from '../models/Paper.js';
 import { sanitizeRequest, maskSensitiveData } from '../infrastructure/security/SecurityUtils.js';
 import { ErrorHandler, ApiError } from '../infrastructure/http/ErrorHandler.js';
+import { ensureGlobalAxiosAbortInterceptor } from '../infrastructure/http/HttpClient.js';
 import { logDebug } from '../utils/Logger.js';
+
+ensureGlobalAxiosAbortInterceptor();
 
 export interface SearchOptions {
   /** 最大结果数量 */

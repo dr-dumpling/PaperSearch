@@ -127,7 +127,7 @@ interface DoiLookup {
 /** Ask ``sources`` for ``doi`` at the same time; the matching papers, in the order of ``sources``. */
 async function lookupFrom(sources: string[], doi: string, searchers: Searchers, lookup: DoiLookup): Promise<Paper[]> {
   const settled = await Promise.allSettled(sources.map(source => withTimeout(
-    ((searchers as any)[source] as PaperSource).getPaperByDoi(doi),
+    () => ((searchers as any)[source] as PaperSource).getPaperByDoi(doi),
     TIMEOUTS.SOURCE_TASK,
     `${source} DOI lookup timed out after ${TIMEOUTS.SOURCE_TASK}ms`
   )));

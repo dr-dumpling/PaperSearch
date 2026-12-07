@@ -12,7 +12,8 @@
  * Note: Meta API v2 is the primary API. OpenAccess API may require special access.
  */
 
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
+import { createAxiosClient } from '../infrastructure/http/HttpClient.js';
 import { sanitizeDoi, escapeQueryValue, withTimeout, validateQueryComplexity } from '../infrastructure/security/SecurityUtils.js';
 import { PaperSource, SearchOptions, DownloadOptions, PlatformCapabilities } from './PaperSource.js';
 import { Paper, PaperFactory } from '../models/Paper.js';
@@ -77,7 +78,7 @@ export class SpringerSearcher extends PaperSource {
     this.openAccessApiKey = openAccessApiKey || process.env.SPRINGER_OPENACCESS_API_KEY || apiKey;
 
     // Use v2 API endpoint for metadata
-    this.metadataClient = axios.create({
+    this.metadataClient = createAxiosClient({
       baseURL: 'https://api.springernature.com/meta/v2',
       timeout: TIMEOUTS.DEFAULT,
       headers: {
@@ -87,7 +88,7 @@ export class SpringerSearcher extends PaperSource {
     });
 
     // OpenAccess API client (may not be available for all API keys)
-    this.openAccessClient = axios.create({
+    this.openAccessClient = createAxiosClient({
       baseURL: 'https://api.springernature.com/openaccess',
       timeout: TIMEOUTS.DEFAULT,
       headers: {
@@ -369,7 +370,7 @@ export class SpringerSearcher extends PaperSource {
 
       // Add timeout wrapper for Crossref API calls
       return await withTimeout(
-        crossref.getCitations(doiValidation.sanitized),
+        () => crossref.getCitations(doiValidation.sanitized),
         TIMEOUTS.HEALTH_CHECK,
         'Crossref citation request timed out'
       );
@@ -401,7 +402,7 @@ export class SpringerSearcher extends PaperSource {
 
       // Add timeout wrapper for Crossref API calls
       return await withTimeout(
-        crossref.getReferences(doiValidation.sanitized),
+        () => crossref.getReferences(doiValidation.sanitized),
         TIMEOUTS.HEALTH_CHECK,
         'Crossref references request timed out'
       );

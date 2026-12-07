@@ -1,8 +1,15 @@
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
+import { createAxiosClient } from '../infrastructure/http/HttpClient.js';
 import * as xml2js from 'xml2js';
 import { Paper, PaperFactory } from '../models/Paper.js';
 import { PaperSource, SearchOptions, DownloadOptions, PlatformCapabilities } from './PaperSource.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
+import {
+  abortableSleep,
+  abortReasonToError,
+  getActiveAbortSignal,
+  isAbortError
+} from '../infrastructure/security/SecurityUtils.js';
 
 export class OpenAIRESearcher extends PaperSource {
   private readonly client: AxiosInstance;
@@ -10,7 +17,7 @@ export class OpenAIRESearcher extends PaperSource {
   constructor(apiKey?: string) {
     const configuredKey = apiKey || process.env.OPENAIRE_API_KEY || '';
     super('openaire', 'https://api.openaire.eu', configuredKey);
-    this.client = axios.create({
+    this.client = createAxiosClient({
       baseURL: this.baseUrl,
       timeout: TIMEOUTS.DEFAULT,
       headers: {
@@ -88,6 +95,10 @@ export class OpenAIRESearcher extends PaperSource {
     let lastError: unknown;
     for (const profile of profiles) {
       for (let attempt = 0; attempt < 3; attempt += 1) {
+        const activeSignal = getActiveAbortSignal();
+        if (activeSignal?.aborted) {
+          throw abortReasonToError(activeSignal);
+        }
         try {
           // A DOI in keywords is a syntax error (HTTP 409); it has its own parameter.
           const doi = query.match(/^\s*(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)?(10\.\d{4,9}\/\S+)\s*$/i)?.[1];
@@ -98,7 +109,7 @@ export class OpenAIRESearcher extends PaperSource {
             headers: { 'User-Agent': profile.userAgent }
           });
           if ([403, 429, 500, 502, 503, 504].includes(response.status)) {
-            await new Promise(resolve => setTimeout(resolve, Math.min(8000, 1000 * 2 ** attempt)));
+            await abortableSleep(Math.min(8000, 1000 * 2 ** attempt));
             continue;
           }
           if (response.status >= 400) {
@@ -106,6 +117,9 @@ export class OpenAIRESearcher extends PaperSource {
           }
           return String(response.data || '');
         } catch (error) {
+          if (getActiveAbortSignal()?.aborted || isAbortError(error)) {
+            throw error;
+          }
           lastError = error;
         }
       }

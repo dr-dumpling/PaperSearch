@@ -8,6 +8,7 @@ import { textPdf } from "../fixtures/textPdf.js";
 import { createRepositoryTier } from "../../src/capabilities/download/content/pdf/open/tiers/repositories.js";
 import { createUnpaywallTier } from "../../src/capabilities/download/content/pdf/open/tiers/unpaywall.js";
 import { oaHostPolicy } from "../../src/capabilities/download/content/pdf/open/oaHosts.js";
+import { TIMEOUTS } from "../../src/config/constants.js";
 
 const pdf = textPdf([["Example article", "doi:10.1000/example"]]);
 const pdfResponse = { status: 200, headers: { "content-type": "application/pdf", "content-length": String(pdf.length) }, data: pdf };
@@ -75,6 +76,7 @@ describe("Unpaywall OA locations", () => {
     }) as never);
     expect(result.status).toBe("ok");
     expect(get.mock.calls.map((call) => call[0])).toEqual(["https://repo.example.edu/example.pdf"]);
+    expect(get.mock.calls[0]?.[1]).toEqual(expect.objectContaining({ timeout: TIMEOUTS.SOURCE_TASK }));
   });
 
   it("does not settle for a submitted manuscript while a published copy exists", async () => {

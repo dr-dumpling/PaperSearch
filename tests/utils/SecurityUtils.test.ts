@@ -9,6 +9,8 @@ import {
   escapeQueryValue,
   validateQueryComplexity,
   withTimeout,
+  getActiveAbortSignal,
+  abortableSleep,
   sanitizeRequest,
   maskSensitiveData
 } from '../../src/infrastructure/security/SecurityUtils.js';
@@ -144,6 +146,85 @@ describe('SecurityUtils', () => {
     it('should propagate errors from original promise', async () => {
       const failingPromise = Promise.reject(new Error('Original error'));
       await expect(withTimeout(failingPromise, 1000)).rejects.toThrow('Original error');
+    });
+
+    it('should abort signal passed to factory and expose it via getActiveAbortSignal', async () => {
+      let capturedSignal: AbortSignal | undefined;
+      let activeSignalInside: AbortSignal | undefined;
+
+      await expect(
+        withTimeout(
+          (signal) => {
+            capturedSignal = signal;
+            activeSignalInside = getActiveAbortSignal();
+            return new Promise(() => undefined);
+          },
+          30,
+          'Aborted on timeout'
+        )
+      ).rejects.toThrow('Aborted on timeout');
+
+      expect(capturedSignal).toBeDefined();
+      expect(activeSignalInside).toBe(capturedSignal);
+      expect(capturedSignal?.aborted).toBe(true);
+      expect(capturedSignal?.reason).toBeInstanceOf(Error);
+      expect((capturedSignal?.reason as Error).message).toBe('Aborted on timeout');
+    });
+
+    it('should propagate parent AbortSignal and nested withTimeout cancellation', async () => {
+      const parentController = new AbortController();
+      let innerSignal: AbortSignal | undefined;
+
+      const task = withTimeout(
+        () =>
+          withTimeout(
+            (signal) => {
+              innerSignal = signal;
+              return new Promise(() => undefined);
+            },
+            5000,
+            'Inner timeout'
+          ),
+        5000,
+        'Outer timeout',
+        { signal: parentController.signal }
+      );
+
+      parentController.abort(new Error('Parent cancelled'));
+      await expect(task).rejects.toThrow('Parent cancelled');
+      expect(innerSignal?.aborted).toBe(true);
+    });
+
+    it('should swallow post-timeout rejections from aborted task without unhandled rejections', async () => {
+      let rejectLater!: (err: Error) => void;
+      const onUnhandled = () => {
+        throw new Error('Unexpected unhandledRejection');
+      };
+      process.on('unhandledRejection', onUnhandled);
+      try {
+        await expect(
+          withTimeout(
+            (signal) =>
+              new Promise((_, reject) => {
+                rejectLater = reject;
+                signal.addEventListener('abort', () => reject(new Error('Aborted task rejection')), { once: true });
+              }),
+            20,
+            'Timed out cleanly'
+          )
+        ).rejects.toThrow('Timed out cleanly');
+        rejectLater?.(new Error('Late rejection'));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      } finally {
+        process.off('unhandledRejection', onUnhandled);
+      }
+    });
+
+    it('should reject abortableSleep immediately when signal aborts', async () => {
+      const controller = new AbortController();
+      const sleeping = abortableSleep(5000, controller.signal);
+      controller.abort(new Error('Sleep cancelled'));
+      await expect(sleeping).rejects.toThrow('Sleep cancelled');
     });
   });
 

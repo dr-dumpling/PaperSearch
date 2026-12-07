@@ -1,4 +1,5 @@
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
+import { createAxiosClient } from '../../infrastructure/http/HttpClient.js';
 import { RequestCache } from '../../infrastructure/cache/RequestCache.js';
 import { RateLimiter } from '../../infrastructure/rate-limit/RateLimiter.js';
 import { ErrorHandler } from '../../infrastructure/http/ErrorHandler.js';
@@ -17,7 +18,7 @@ export class CitationService {
   constructor(apiKey?: string) {
     this.apiKey = apiKey || process.env.SEMANTIC_SCHOLAR_API_KEY;
 
-    this.client = axios.create({
+    this.client = createAxiosClient({
       baseURL: 'https://api.semanticscholar.org/graph/v1',
       timeout: TIMEOUTS.DEFAULT,
       headers: {

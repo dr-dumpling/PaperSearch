@@ -12,7 +12,8 @@
  * Scopus is the largest abstract and citation database of peer-reviewed literature
  */
 
-import axios, { AxiosInstance } from "axios";
+import axios, { type AxiosInstance } from "axios";
+import { createAxiosClient } from "../infrastructure/http/HttpClient.js";
 import {
   PaperSource,
   SearchOptions,
@@ -147,7 +148,7 @@ export class ScopusSearcher extends PaperSource {
     this.searchApiKey =
       searchApiKey || process.env.SCOPUS_SEARCH_API_KEY || this.elsevierApiKey;
 
-    this.client = axios.create({
+    this.client = createAxiosClient({
       baseURL: "https://api.elsevier.com",
       timeout: TIMEOUTS.DEFAULT,
       headers: {

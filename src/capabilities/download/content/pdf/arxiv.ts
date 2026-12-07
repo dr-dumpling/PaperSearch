@@ -15,7 +15,7 @@ export async function prepareArxiv(context: DownloadTierContext): Promise<void> 
   let paper: Paper | null = null;
   try {
     const searcher = context.searchers.arxiv;
-    if (searcher) paper = await withTimeout(searcher.getPaperByDoi(id), 12_000, 'arXiv metadata lookup timed out');
+    if (searcher) paper = await withTimeout(() => searcher.getPaperByDoi(id), 12_000, 'arXiv metadata lookup timed out');
   } catch (error) {
     context.arxivLookupError = error instanceof Error ? error.message : String(error);
   }

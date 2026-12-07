@@ -3,7 +3,7 @@
  * Provides consistent error handling across all platforms
  */
 
-import { sanitizeRequest, maskSensitiveData } from '../security/SecurityUtils.js';
+import { sanitizeRequest, maskSensitiveData, abortableSleep, abortReasonToError, composeAbortSignals, getActiveAbortSignal, isAbortError } from '../security/SecurityUtils.js';
 import { logDebug } from '../../utils/Logger.js';
 
 /**
@@ -39,6 +39,7 @@ export class ApiError extends Error {
     status?: number;
     platform: string;
     operation: string;
+    retryable?: boolean;
     details?: any;
   }) {
     super(options.message);
@@ -50,7 +51,7 @@ export class ApiError extends Error {
     this.details = options.details;
 
     // Determine if error is retryable
-    this.retryable = this.isRetryable(options.status);
+    this.retryable = options.retryable ?? this.isRetryable(options.status);
   }
 
   private isRetryable(status?: number): boolean {
@@ -116,6 +117,7 @@ export class ErrorHandler {
       status,
       platform: this.platform,
       operation,
+      retryable: isAbortError(error) ? false : undefined,
       details: this.verbose ? { url: sanitizedUrl, method } : undefined
     });
   }
@@ -140,7 +142,8 @@ export class ErrorHandler {
     throw new ApiError({
       message: `${this.platform} ${operation} failed: ${message}`,
       platform: this.platform,
-      operation
+      operation,
+      retryable: isAbortError(error) ? false : undefined
     });
   }
 
@@ -238,10 +241,13 @@ export class ErrorHandler {
    * Check if an error is retryable
    */
   static isRetryable(error: any): boolean {
+    if (isAbortError(error)) {
+      return false;
+    }
     if (error instanceof ApiError) {
       return error.retryable;
     }
-    const status = error.response?.status;
+    const status = error?.response?.status;
     if (!status) return true;
     return [408, 429, 500, 502, 503, 504].includes(status);
   }
@@ -294,6 +300,7 @@ export class ErrorHandler {
       context?: string;
       /** Use Retry-After (or the provider-specific delay) instead of jitter. */
       respectRetryAfter?: boolean;
+      signal?: AbortSignal;
     } = {}
   ): Promise<T> {
     const {
@@ -301,18 +308,24 @@ export class ErrorHandler {
       initialDelayMs = 1000,
       maxDelayMs = 30000,
       context = 'operation',
-      respectRetryAfter = false
+      respectRetryAfter = false,
+      signal
     } = options;
 
+    const effectiveSignal = composeAbortSignals(signal, getActiveAbortSignal());
     let lastError: any;
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      if (effectiveSignal?.aborted) {
+        throw abortReasonToError(effectiveSignal);
+      }
+
       try {
         return await fn();
       } catch (error: any) {
         lastError = error;
 
-        if (attempt >= maxRetries || !ErrorHandler.isRetryable(error)) {
+        if (effectiveSignal?.aborted || isAbortError(error) || attempt >= maxRetries || !ErrorHandler.isRetryable(error)) {
           throw error;
         }
 
@@ -328,7 +341,7 @@ export class ErrorHandler {
 
         logDebug(`[Retry] ${context} attempt ${attempt + 1}/${maxRetries} failed, retrying in ${delay}ms`);
 
-        await new Promise(resolve => setTimeout(resolve, delay));
+        await abortableSleep(delay, effectiveSignal);
       }
     }
 

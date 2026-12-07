@@ -1,4 +1,5 @@
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
+import { createAxiosClient } from '../infrastructure/http/HttpClient.js';
 import { Paper, PaperFactory } from '../models/Paper.js';
 import { PaperSource, SearchOptions, DownloadOptions, PlatformCapabilities } from './PaperSource.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
@@ -46,7 +47,7 @@ export class UnpaywallSearcher extends PaperSource {
       email || process.env.PAPER_SEARCH_UNPAYWALL_EMAIL || process.env.UNPAYWALL_EMAIL || '';
     super('unpaywall', 'https://api.unpaywall.org/v2', configuredEmail);
     this.email = configuredEmail.trim();
-    this.client = axios.create({
+    this.client = createAxiosClient({
       baseURL: this.baseUrl,
       timeout: TIMEOUTS.DEFAULT,
       headers: {

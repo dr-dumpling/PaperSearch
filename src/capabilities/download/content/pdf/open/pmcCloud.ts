@@ -2,7 +2,16 @@ import axios from "axios";
 import { createHash } from "node:crypto";
 import { readFileSync, unlinkSync } from "node:fs";
 import { DEFAULT_MAILTO, USER_AGENT } from "../../../../../config/constants.js";
+import { ensureGlobalAxiosAbortInterceptor } from "../../../../../infrastructure/http/HttpClient.js";
 import { downloadPdfFromUrl, safeFilename } from "../../../../../infrastructure/pdf/PdfDownload.js";
+import {
+  abortableSleep,
+  composeAbortSignals,
+  getActiveAbortSignal,
+  isAbortError,
+} from "../../../../../infrastructure/security/SecurityUtils.js";
+
+ensureGlobalAxiosAbortInterceptor();
 
 /**
  * PubMed Central PDFs through NCBI's sanctioned channels (2026): the PMC Article
@@ -15,7 +24,7 @@ const IDCONV = "https://pmc.ncbi.nlm.nih.gov/tools/idconv/api/v1/articles/";
 const EUROPE_PMC_PDF = "https://europepmc.org/api/getPdf";
 const EUROPE_PMC_RETRY_MS = 10_000;
 
-export async function pmcidForDoi(doi: string, timeoutMs: number): Promise<string> {
+export async function pmcidForDoi(doi: string, timeoutMs: number, signal?: AbortSignal): Promise<string> {
   const query = new URLSearchParams({
     ids: doi,
     format: "json",
@@ -27,12 +36,12 @@ export async function pmcidForDoi(doi: string, timeoutMs: number): Promise<strin
   const request = () =>
     fetch(`${IDCONV}?${query}`, {
       headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: composeAbortSignals(AbortSignal.timeout(timeoutMs), signal, getActiveAbortSignal()),
     });
   let response = await request();
   if ([403, 429].includes(response.status) || response.status >= 500) {
     // NCBI throttles bursts (no API key: 3 requests/s); one short retry.
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await abortableSleep(1_000, signal);
     response = await request();
   }
   if (response.status !== 200) throw new Error(`PMC ID lookup failed with HTTP ${response.status}.`);
@@ -86,10 +95,11 @@ export async function downloadPmcPdf(
     try {
       return { path: await downloadPdfFromUrl(url, savePath, name, { timeoutMs: 60_000 }), via: "europepmc" };
     } catch (error) {
+      if (getActiveAbortSignal()?.aborted || isAbortError(error)) throw error;
       const message = error instanceof Error ? error.message : String(error);
       if (/HTTP 404/.test(message)) return null;
       if (attempt === 0 && /HTTP 429/.test(message)) {
-        await new Promise((resolve) => setTimeout(resolve, EUROPE_PMC_RETRY_MS));
+        await abortableSleep(EUROPE_PMC_RETRY_MS);
         continue;
       }
       throw error;

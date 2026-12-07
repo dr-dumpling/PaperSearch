@@ -27,7 +27,7 @@ async function tryPubMedCentral(
   const given = /^PMC\d+$/i.test(context.paperId || '') ? context.paperId!.toUpperCase() : '';
   try {
     const pmcid = given || (context.doi
-      ? await withTimeout(pmcidForDoi(context.doi, requestTimeoutMs), requestTimeoutMs, 'PMC ID lookup timed out')
+      ? await withTimeout((signal) => pmcidForDoi(context.doi!, requestTimeoutMs, signal), requestTimeoutMs, 'PMC ID lookup timed out')
       : '');
     if (!pmcid) {
       return { status: 'skipped', message: 'Not in PubMed Central.' };

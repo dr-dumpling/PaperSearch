@@ -77,7 +77,7 @@ async function runStage(
 ): Promise<DownloadTierResult> {
   if (tier.stage === "entitled_access") return tier.run(context);
   try {
-    return await withTimeout(tier.run(context), timeoutMs, STAGE_TIMEOUT);
+    return await withTimeout(() => tier.run(context), timeoutMs, STAGE_TIMEOUT);
   } catch (error) {
     if (error instanceof Error && error.message === STAGE_TIMEOUT) {
       return {

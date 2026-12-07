@@ -9,7 +9,12 @@ import * as os from 'os';
 import * as path from 'path';
 import * as xml2js from 'xml2js';
 import * as cheerio from 'cheerio';
-import { sanitizeDoi } from '../infrastructure/security/SecurityUtils.js';
+import {
+  abortableSleep,
+  getActiveAbortSignal,
+  isAbortError,
+  sanitizeDoi
+} from '../infrastructure/security/SecurityUtils.js';
 import { normalizeArxivId, publishedDoi } from '../infrastructure/arxiv.js';
 import { downloadPdfFromUrl, safeFilename } from '../infrastructure/pdf/PdfDownload.js';
 import { Paper, PaperFactory } from '../models/Paper.js';
@@ -165,6 +170,9 @@ export class ArxivSearcher extends PaperSource {
 
       return await this.parseSearchResponse(response.data);
     } catch (apiError: any) {
+      if (getActiveAbortSignal()?.aborted || isAbortError(apiError)) {
+        throw apiError;
+      }
       if (this.isRateLimitError(apiError)) {
         await this.markGlobalExportApiCooldown();
       }
@@ -340,7 +348,7 @@ export class ArxivSearcher extends PaperSource {
   }
 
   private sleep(ms: number): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, ms));
+    return abortableSleep(ms);
   }
 
   private async searchViaWebFallback(query: string, options: SearchOptions, maxResults: number): Promise<Paper[]> {

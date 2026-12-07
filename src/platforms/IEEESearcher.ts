@@ -1,4 +1,5 @@
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
+import { createAxiosClient } from '../infrastructure/http/HttpClient.js';
 import { Paper, PaperFactory } from '../models/Paper.js';
 import { DownloadOptions, PaperSource, PlatformCapabilities, SearchOptions } from './PaperSource.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
@@ -43,7 +44,7 @@ export class IEEESearcher extends PaperSource {
 
   constructor(apiKey?: string) {
     super('ieee', 'https://ieeexploreapi.ieee.org/api/v1/search/articles', apiKey);
-    this.client = axios.create({
+    this.client = createAxiosClient({
       baseURL: this.baseUrl,
       timeout: TIMEOUTS.DEFAULT,
       headers: {

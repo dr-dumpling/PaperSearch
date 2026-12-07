@@ -18,6 +18,12 @@ import { logDebug } from '../utils/Logger.js';
 import { ApiError, ErrorHandler } from '../infrastructure/http/ErrorHandler.js';
 import { RateLimiter } from '../infrastructure/rate-limit/RateLimiter.js';
 import { RequestCache } from '../infrastructure/cache/RequestCache.js';
+import {
+  abortableSleep,
+  abortReasonToError,
+  getActiveAbortSignal,
+  isAbortError
+} from '../infrastructure/security/SecurityUtils.js';
 
 interface GoogleScholarOptions extends SearchOptions {
   /** 语言设置 */
@@ -166,6 +172,10 @@ export class GoogleScholarSearcher extends PaperSource {
       const maxResults = options.maxResults || 10;
 
       while (papers.length < maxResults) {
+        const activeSignal = getActiveAbortSignal();
+        if (activeSignal?.aborted) {
+          throw abortReasonToError(activeSignal);
+        }
         // The upstream bingshuoguo client uses a single low-volume limiter
         // instead of opening a burst of requests from concurrent callers.
         await this.randomDelay();
@@ -320,6 +330,9 @@ export class GoogleScholarSearcher extends PaperSource {
 
         this.handleHttpError({ response, config }, 'search');
       } catch (error: any) {
+        if (getActiveAbortSignal()?.aborted || isAbortError(error)) {
+          throw error;
+        }
         if (error instanceof ApiError) {
           throw error;
         }
@@ -455,7 +468,7 @@ export class GoogleScholarSearcher extends PaperSource {
   }
 
   private sleep(ms: number): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, ms));
+    return abortableSleep(ms);
   }
 
   private readPositiveNumber(value: string | undefined, fallback: number): number {

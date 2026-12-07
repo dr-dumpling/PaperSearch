@@ -31,20 +31,20 @@ async function tryPreprint(context: DownloadTierContext): Promise<DownloadTierRe
       // A metadata PDF URL is only a candidate, never proof of association.
       id = undefined;
       for (const candidate of [...new Set([context.arxivId, ...(context.preprintIds || [])])].filter(Boolean).slice(0, 3)) {
-        const linked = await withTimeout(searcher.getPaperByDoi(candidate!), 12_000, 'arXiv metadata lookup timed out');
+        const linked = await withTimeout(() => searcher.getPaperByDoi(candidate!), 12_000, 'arXiv metadata lookup timed out');
         if (linked && publishedDoi(linked.doi) === doi) {
           id = normalizeArxivId(candidate); paper = linked; break;
         }
       }
       if (!id) {
-        paper = await withTimeout(searcher.getPaperByDoi(context.doi!), 12_000, 'arXiv DOI lookup timed out') || undefined;
+        paper = await withTimeout(() => searcher.getPaperByDoi(context.doi!), 12_000, 'arXiv DOI lookup timed out') || undefined;
         if (!paper && context.searchers.crossref) {
           // arXiv indexes mixed-case DOIs literally. Crossref's registered
           // spelling can recover a DOI supplied in lower case; association
           // still requires exact, case-insensitive DOI equality.
           const registered = await withTimeout(context.searchers.crossref.getPaperByDoi(doi), 10_000, 'Publication DOI lookup timed out');
           if (registered && publishedDoi(registered.doi) === doi && registered.doi !== context.doi) {
-            paper = await withTimeout(searcher.getPaperByDoi(registered.doi), 12_000, 'arXiv DOI lookup timed out') || undefined;
+            paper = await withTimeout(() => searcher.getPaperByDoi(registered.doi), 12_000, 'arXiv DOI lookup timed out') || undefined;
           }
         }
         if (paper && publishedDoi(paper.doi) === doi) id = normalizeArxivId(paper.paperId);

@@ -7,7 +7,8 @@
  * Documentation: https://api.crossref.org/
  */
 
-import axios, { AxiosInstance } from 'axios';
+import axios, { type AxiosInstance } from 'axios';
+import { createAxiosClient } from '../infrastructure/http/HttpClient.js';
 import { Paper, PaperFactory } from '../models/Paper.js';
 import { PaperSource, SearchOptions, DownloadOptions, PlatformCapabilities } from './PaperSource.js';
 import { sanitizeDoi, withTimeout } from '../infrastructure/security/SecurityUtils.js';
@@ -38,7 +39,7 @@ export class CrossrefSearcher extends PaperSource {
     super('crossref', 'https://api.crossref.org/works', undefined);
     this.mailto = mailto || process.env.CROSSREF_MAILTO || DEFAULT_MAILTO;
 
-    this.client = axios.create({
+    this.client = createAxiosClient({
       baseURL: this.baseUrl,
       timeout: TIMEOUTS.DEFAULT,
       headers: {
@@ -211,9 +212,9 @@ export class CrossrefSearcher extends PaperSource {
       
       // Wrap with timeout for additional protection
       const response = await withTimeout(
-        axios.get(
+        (signal) => axios.get(
           `${API_ENDPOINTS.OPENCITATIONS}/citations/${encodedDoi}`,
-          { timeout: TIMEOUTS.DEFAULT }
+          { timeout: TIMEOUTS.DEFAULT, signal }
         ),
         TIMEOUTS.DEFAULT + TIMEOUTS.BUFFER,
         'OpenCitations API request timed out'

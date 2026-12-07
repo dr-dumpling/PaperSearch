@@ -1,4 +1,5 @@
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
+import { createAxiosClient } from '../../infrastructure/http/HttpClient.js';
 import { DEFAULT_MAILTO, TIMEOUTS, USER_AGENT } from '../../config/constants.js';
 import { ErrorHandler } from '../../infrastructure/http/ErrorHandler.js';
 import { logWarn } from '../../utils/Logger.js';
@@ -56,7 +57,7 @@ export class OpenAlexGraph {
   private readonly client: AxiosInstance;
 
   constructor(private readonly mailto: string = DEFAULT_MAILTO, private readonly apiKey: string = process.env.OPENALEX_API_KEY || '') {
-    this.client = axios.create({
+    this.client = createAxiosClient({
       baseURL: 'https://api.openalex.org',
       timeout: TIMEOUTS.DEFAULT,
       headers: { Accept: 'application/json', 'User-Agent': `${USER_AGENT} (mailto:${mailto})` }

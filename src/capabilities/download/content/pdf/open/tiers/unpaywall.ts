@@ -2,9 +2,10 @@ import { normalizeArxivId } from '../../../../../../infrastructure/arxiv.js';
 import type { UnpaywallSearcher } from '../../../../../../platforms/UnpaywallSearcher.js';
 import { downloadPdfFromUrl, safeFilename } from '../../../../../../infrastructure/pdf/PdfDownload.js';
 import { oaHostPolicy } from '../oaHosts.js';
+import { TIMEOUTS } from '../../../../../../config/constants.js';
+import { getActiveAbortSignal, isAbortError } from '../../../../../../infrastructure/security/SecurityUtils.js';
 import type { DownloadTier, DownloadTierContext, DownloadTierResult } from '../../DownloadTier.js';
 
-const CANDIDATE_TIMEOUT_MS = 30_000;
 const MAX_HTTP_CANDIDATES = 4;
 
 export function createUnpaywallTier(): DownloadTier {
@@ -55,14 +56,15 @@ async function tryUnpaywall(context: DownloadTierContext): Promise<DownloadTierR
         browserHosts.add(host);
         continue;
       }
-      if (tried >= MAX_HTTP_CANDIDATES) break;
+      if (tried >= MAX_HTTP_CANDIDATES || getActiveAbortSignal()?.aborted) break;
       tried += 1;
       try {
         const path = await downloadPdfFromUrl(candidate.url, context.savePath, `unpaywall_${safeFilename(context.doi)}`, {
-          timeoutMs: CANDIDATE_TIMEOUT_MS
+          timeoutMs: TIMEOUTS.SOURCE_TASK
         });
         return { status: 'ok', path, message: path, trace: { ...candidate } };
       } catch (error) {
+        if (getActiveAbortSignal()?.aborted || isAbortError(error)) throw error;
         errors.push(`${host}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }

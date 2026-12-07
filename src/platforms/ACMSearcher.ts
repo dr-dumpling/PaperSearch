@@ -1,4 +1,5 @@
-import axios, { AxiosInstance } from 'axios';
+import type { AxiosInstance } from 'axios';
+import { createAxiosClient } from '../infrastructure/http/HttpClient.js';
 import { Paper, PaperFactory } from '../models/Paper.js';
 import { DownloadOptions, PaperSource, PlatformCapabilities, SearchOptions } from './PaperSource.js';
 import { DEFAULT_MAILTO, TIMEOUTS, USER_AGENT } from '../config/constants.js';
@@ -42,7 +43,7 @@ export class ACMSearcher extends PaperSource {
   constructor(mailto?: string) {
     super('acm', 'https://api.crossref.org/works');
     this.mailto = mailto || process.env.CROSSREF_MAILTO || DEFAULT_MAILTO;
-    this.client = axios.create({
+    this.client = createAxiosClient({
       baseURL: this.baseUrl,
       timeout: TIMEOUTS.DEFAULT,
       headers: {

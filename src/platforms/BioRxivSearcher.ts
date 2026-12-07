@@ -13,6 +13,7 @@ import { logDebug } from '../utils/Logger.js';
 import { RateLimiter } from '../infrastructure/rate-limit/RateLimiter.js';
 import { ErrorHandler } from '../infrastructure/http/ErrorHandler.js';
 import { downloadPdfFromUrl, safeFilename } from '../infrastructure/pdf/PdfDownload.js';
+import { abortReasonToError, getActiveAbortSignal } from '../infrastructure/security/SecurityUtils.js';
 
 interface BioRxivSearchOptions extends SearchOptions {
   /** 搜索天数范围 */
@@ -90,6 +91,10 @@ export class BioRxivSearcher extends PaperSource {
       let pages = 0;
 
       while (papers.length < maxResults && pages < maxPages && (total === undefined || cursor < total)) {
+        const activeSignal = getActiveAbortSignal();
+        if (activeSignal?.aborted) {
+          throw abortReasonToError(activeSignal);
+        }
         const searchUrl = `${this.baseUrl}/${startDate}/${endDate}/${cursor}`;
 
         logDebug(`${this.serverType} API Request: GET ${searchUrl}`);

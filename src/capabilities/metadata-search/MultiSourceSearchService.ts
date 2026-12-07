@@ -48,7 +48,7 @@ export async function searchMultipleSources(
     selected.map(async source => {
       const searcher = (searchers as any)[source] as PaperSource;
       const results = await withTimeout(
-        searcher.search(query, options),
+        () => searcher.search(query, options),
         sourceTimeoutMs,
         `${source} search timed out after ${sourceTimeoutMs}ms`
       );

@@ -2,6 +2,7 @@
  * Security utilities for sanitizing and validating data
  * Provides comprehensive protection against security vulnerabilities
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 /**
  * Comprehensive request sanitization to remove sensitive data
@@ -349,22 +350,154 @@ export function validateQueryComplexity(
   return { valid: true };
 }
 
+const activeAbortSignalStorage = new AsyncLocalStorage<AbortSignal>();
+
+/** Returns the active AbortSignal propagated by an enclosing `withTimeout` call, if any. */
+export function getActiveAbortSignal(): AbortSignal | undefined {
+  return activeAbortSignalStorage.getStore();
+}
+
+/** Composes multiple optional AbortSignals into a single signal that aborts when any input aborts. */
+export function composeAbortSignals(...signals: Array<AbortSignal | undefined>): AbortSignal | undefined {
+  const active = signals.filter((signal): signal is AbortSignal => Boolean(signal));
+  if (active.length === 0) return undefined;
+  if (active.length === 1) return active[0];
+  return AbortSignal.any(active);
+}
+
+/** Checks whether an error represents request/operation cancellation via AbortController/Axios. */
+export function isAbortError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const candidate = error as { name?: unknown; code?: unknown };
+  return (
+    candidate.name === 'AbortError' ||
+    candidate.name === 'CanceledError' ||
+    candidate.code === 'ERR_CANCELED' ||
+    candidate.code === 'ABORT_ERR'
+  );
+}
+
+/** Converts an aborted signal's reason into an Error instance. */
+export function abortReasonToError(signal: AbortSignal, fallbackMessage = 'Operation aborted'): Error {
+  if (signal.reason instanceof Error) {
+    return signal.reason;
+  }
+  const message =
+    typeof signal.reason === 'string' && signal.reason.trim()
+      ? signal.reason
+      : fallbackMessage;
+  const error = new Error(message);
+  error.name = 'AbortError';
+  return error;
+}
+
+/** Sleeps for `ms` milliseconds unless aborted by `signal` or an active `withTimeout` signal. */
+export function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  const effectiveSignal = composeAbortSignals(signal, getActiveAbortSignal());
+  if (effectiveSignal?.aborted) {
+    return Promise.reject(abortReasonToError(effectiveSignal));
+  }
+  if (ms <= 0) {
+    return Promise.resolve();
+  }
+
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(abortReasonToError(effectiveSignal!));
+    };
+    const timer = setTimeout(() => {
+      effectiveSignal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    effectiveSignal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+export interface WithTimeoutOptions {
+  signal?: AbortSignal;
+}
+
 /**
- * Create a timeout wrapper for promises
+ * Create a timeout wrapper for promises or signal-aware async tasks.
+ * Propagates an AbortSignal both via the callback parameter and AsyncLocalStorage.
  */
 export function withTimeout<T>(
-  promise: Promise<T>,
+  task: Promise<T> | ((signal: AbortSignal) => Promise<T>),
   ms: number,
-  message?: string
+  message?: string,
+  options?: WithTimeoutOptions
 ): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      reject(new Error(message || `Operation timed out after ${ms}ms`));
-    }, ms);
-  });
+  const controller = new AbortController();
+  const parentSignal = composeAbortSignals(getActiveAbortSignal(), options?.signal);
 
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+  if (parentSignal?.aborted) {
+    const reason = abortReasonToError(parentSignal);
+    controller.abort(reason);
+    if (typeof task !== 'function') {
+      Promise.resolve(task).catch(() => {});
+    }
+    return Promise.reject(reason);
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const cleanup = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      parentSignal?.removeEventListener('abort', onParentAbort);
+    };
+
+    const onParentAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      const reason = abortReasonToError(parentSignal!);
+      controller.abort(reason);
+      reject(reason);
+    };
+
+    parentSignal?.addEventListener('abort', onParentAbort, { once: true });
+
+    timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      const timeoutError = new Error(message || `Operation timed out after ${ms}ms`);
+      controller.abort(timeoutError);
+      reject(timeoutError);
+    }, ms);
+
+    const taskPromise =
+      typeof task === 'function'
+        ? activeAbortSignalStorage.run(controller.signal, () => {
+            try {
+              return Promise.resolve(task(controller.signal));
+            } catch (error) {
+              return Promise.reject(error);
+            }
+          })
+        : Promise.resolve(task);
+
+    taskPromise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(value);
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(error);
+      }
+    );
+  });
 }
 
 /**
@@ -414,6 +547,11 @@ export default {
   escapeQueryValue,
   validateQueryComplexity,
   withTimeout,
+  getActiveAbortSignal,
+  composeAbortSignals,
+  isAbortError,
+  abortReasonToError,
+  abortableSleep,
   generateCorrelationId,
   maskSensitiveData,
   looksLikeToken

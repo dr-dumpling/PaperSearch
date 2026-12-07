@@ -4,7 +4,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Readable } from 'stream';
 import { TIMEOUTS, USER_AGENT } from '../../config/constants.js';
+import { ensureGlobalAxiosAbortInterceptor } from '../http/HttpClient.js';
 import { withHost } from '../http/hostGate.js';
+import { abortReasonToError, getActiveAbortSignal } from '../security/SecurityUtils.js';
+
+ensureGlobalAxiosAbortInterceptor();
 
 export interface PdfDownloadOptions {
   /** Only the final preprint tier may fetch arXiv PDFs. */
@@ -173,6 +177,12 @@ async function downloadPdfNow(
     throw new Error(`PDF download failed with HTTP ${response.status}: ${reason}`);
   }
 
+  const activeSignal = getActiveAbortSignal();
+  if (activeSignal?.aborted) {
+    response.data?.destroy?.();
+    throw abortReasonToError(activeSignal);
+  }
+
   return new Promise<string>((resolve, reject) => {
     let reader = response.data;
     if (!(reader instanceof Readable) && !(reader && typeof reader.on === 'function')) {
@@ -185,10 +195,18 @@ async function downloadPdfNow(
     let totalBytes = 0;
     const contentLengthHeader = response.headers['content-length'];
     const expectedLength = contentLengthHeader ? parseInt(String(contentLengthHeader), 10) : 0;
+    let onAbort: (() => void) | undefined;
+    const cleanupAbort = () => {
+      if (onAbort && activeSignal) {
+        activeSignal.removeEventListener('abort', onAbort);
+        onAbort = undefined;
+      }
+    };
 
     const fail = (err: Error) => {
       if (settled) return;
       settled = true;
+      cleanupAbort();
       if (typeof reader.destroy === 'function') reader.destroy();
 
       if (writer) {
@@ -203,6 +221,11 @@ async function downloadPdfNow(
       removePartialDownload(outputPath);
       reject(err);
     };
+
+    if (activeSignal) {
+      onAbort = () => fail(abortReasonToError(activeSignal));
+      activeSignal.addEventListener('abort', onAbort, { once: true });
+    }
 
     const ensureWriter = (): fs.WriteStream => {
       if (writer) return writer;
@@ -219,6 +242,7 @@ async function downloadPdfNow(
 
         if (expectedLength && totalBytes !== expectedLength) {
           settled = true;
+          cleanupAbort();
           writer?.once('close', () => {
             removePartialDownload(outputPath);
             reject(new Error(`PDF download incomplete: received ${totalBytes} bytes, expected ${expectedLength} bytes`));
@@ -228,6 +252,7 @@ async function downloadPdfNow(
 
         if (!isValidPdfFile(outputPath)) {
           settled = true;
+          cleanupAbort();
           writer?.once('close', () => {
             removePartialDownload(outputPath);
             reject(new Error('Downloaded file failed strict PDF validation (%PDF- header, %%EOF trailer, or minimum size).'));
@@ -236,6 +261,7 @@ async function downloadPdfNow(
         }
 
         settled = true;
+        cleanupAbort();
         resolve(outputPath);
       });
 

@@ -1,10 +1,17 @@
-import axios, { AxiosInstance } from 'axios';
+import axios, { type AxiosInstance } from 'axios';
+import { createAxiosClient } from '../infrastructure/http/HttpClient.js';
 import { Paper, PaperFactory } from '../models/Paper.js';
 import { PaperSource, SearchOptions, DownloadOptions, PlatformCapabilities } from './PaperSource.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
 import { downloadPdfFromUrl, safeFilename } from '../infrastructure/pdf/PdfDownload.js';
 import { PDFExtractor } from '../utils/PDFExtractor.js';
 import { getCoreMaxResultsCap } from '../config/ResultCaps.js';
+import {
+  abortableSleep,
+  abortReasonToError,
+  getActiveAbortSignal,
+  isAbortError
+} from '../infrastructure/security/SecurityUtils.js';
 
 interface CoreWork {
   id?: string | number;
@@ -39,7 +46,7 @@ export class CORESearcher extends PaperSource {
   constructor(apiKey?: string) {
     const configuredKey = apiKey || process.env.CORE_API_KEY || '';
     super('core', 'https://api.core.ac.uk/v3', configuredKey);
-    this.client = axios.create({
+    this.client = createAxiosClient({
       baseURL: this.baseUrl,
       timeout: TIMEOUTS.DEFAULT,
       headers: {
@@ -140,13 +147,17 @@ export class CORESearcher extends PaperSource {
   private async requestWithRetry(path: string, params: Record<string, unknown>): Promise<any> {
     let lastError: unknown;
     for (let attempt = 0; attempt < 3; attempt += 1) {
+      const activeSignal = getActiveAbortSignal();
+      if (activeSignal?.aborted) {
+        throw abortReasonToError(activeSignal);
+      }
       try {
         const response = await this.client.get(path, { params });
         if ([401, 403, 429].includes(response.status) && !this.apiKey) {
           return { results: [] };
         }
         if ([429, 500, 502, 503, 504].includes(response.status)) {
-          await new Promise(resolve => setTimeout(resolve, Math.min(8000, 1000 * 2 ** attempt)));
+          await abortableSleep(Math.min(8000, 1000 * 2 ** attempt));
           continue;
         }
         if ([401, 403].includes(response.status) && this.apiKey) {
@@ -162,8 +173,11 @@ export class CORESearcher extends PaperSource {
         }
         return response.data;
       } catch (error) {
+        if (getActiveAbortSignal()?.aborted || isAbortError(error)) {
+          throw error;
+        }
         lastError = error;
-        await new Promise(resolve => setTimeout(resolve, Math.min(8000, 1000 * 2 ** attempt)));
+        await abortableSleep(Math.min(8000, 1000 * 2 ** attempt));
       }
     }
     throw lastError instanceof Error ? lastError : new Error('CORE request failed');

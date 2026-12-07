@@ -4,6 +4,11 @@
  */
 
 import { logDebug } from '../../utils/Logger.js';
+import {
+  abortReasonToError,
+  composeAbortSignals,
+  getActiveAbortSignal
+} from '../security/SecurityUtils.js';
 
 export interface RateLimiterOptions {
   /** 每秒最大请求数 */
@@ -25,7 +30,9 @@ export class RateLimiter {
   private intervalHandle: NodeJS.Timeout;
   private readonly pendingRequests: Array<{
     resolve: () => void;
+    reject: (error: Error) => void;
     timestamp: number;
+    onAbortCleanup?: () => void;
   }> = [];
 
   constructor(options: RateLimiterOptions) {
@@ -46,7 +53,12 @@ export class RateLimiter {
   /**
    * 等待直到可以发送请求
    */
-  async waitForPermission(): Promise<void> {
+  async waitForPermission(signal?: AbortSignal): Promise<void> {
+    const effectiveSignal = composeAbortSignals(signal, getActiveAbortSignal());
+    if (effectiveSignal?.aborted) {
+      throw abortReasonToError(effectiveSignal);
+    }
+
     this.refillTokens();
 
     if (this.tokens > 0) {
@@ -58,11 +70,34 @@ export class RateLimiter {
     }
 
     // 没有可用令牌，加入等待队列
-    return new Promise<void>((resolve) => {
-      this.pendingRequests.push({
+    return new Promise<void>((resolve, reject) => {
+      const entry: {
+        resolve: () => void;
+        reject: (error: Error) => void;
+        timestamp: number;
+        onAbortCleanup?: () => void;
+      } = {
         resolve,
+        reject,
         timestamp: Date.now()
-      });
+      };
+
+      if (effectiveSignal) {
+        const onAbort = () => {
+          const index = this.pendingRequests.indexOf(entry);
+          if (index !== -1) {
+            this.pendingRequests.splice(index, 1);
+          }
+          if (this.pendingRequests.length === 0) {
+            this.intervalHandle.unref?.();
+          }
+          reject(abortReasonToError(effectiveSignal));
+        };
+        entry.onAbortCleanup = () => effectiveSignal.removeEventListener('abort', onAbort);
+        effectiveSignal.addEventListener('abort', onAbort, { once: true });
+      }
+
+      this.pendingRequests.push(entry);
       this.intervalHandle.ref?.();
 
       if (this.debug) {
@@ -99,6 +134,7 @@ export class RateLimiter {
       const request = this.pendingRequests.shift();
       if (request) {
         this.tokens--;
+        request.onAbortCleanup?.();
         request.resolve();
 
         if (this.debug) {
@@ -143,6 +179,7 @@ export class RateLimiter {
       const first = this.pendingRequests[0];
       if (now - first.timestamp > timeoutMs) {
         this.pendingRequests.shift();
+        first.onAbortCleanup?.();
         // 拒绝过期的请求
         first.resolve(); // 或者可以reject，但这里选择允许继续
         removedCount++;

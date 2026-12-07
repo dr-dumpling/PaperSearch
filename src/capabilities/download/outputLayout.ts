@@ -161,7 +161,7 @@ async function abbreviationFor(searchers: Searchers, found: OutputMetadata): Pro
     if (!abbreviationByIssn.has(key)) {
       let nlm = '';
       try {
-        nlm = (await withTimeout(pubmed.journalAbbreviation(issns), 4_000, 'Journal abbreviation lookup timed out')) || '';
+        nlm = (await withTimeout(() => pubmed.journalAbbreviation!(issns), 4_000, 'Journal abbreviation lookup timed out')) || '';
       } catch {
         // Naming metadata is optional: the publisher's short title or the name serves.
       }
@@ -214,7 +214,7 @@ async function lookupOnce(searchers: Searchers, source: string, id: string): Pro
   const searcher = (searchers as unknown as Record<string, { getPaperByDoi?: (id: string) => Promise<Paper | null> }>)[source];
   if (!searcher?.getPaperByDoi) return {};
   try {
-    const paper = await withTimeout(searcher.getPaperByDoi(id), 4_000, 'Output metadata lookup timed out');
+    const paper = await withTimeout(() => searcher.getPaperByDoi!(id), 4_000, 'Output metadata lookup timed out');
     return paper ? namingFields(paper) : {};
   } catch {
     // Naming metadata is optional; never block an otherwise valid download.
