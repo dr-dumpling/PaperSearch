@@ -1,6 +1,7 @@
 import { resolveDownloadPath } from "../../../../config/ConfigService.js";
 import { createOutputLayout, lookupOutputMetadata, organizeFiles, removeWorkFolder } from "../../outputLayout.js";
 import { prepareArxiv } from "./arxiv.js";
+import { lookupPaperByDoi } from "./doiLookup.js";
 import { createPreprintTier } from "./open/tiers/preprint.js";
 import type { Searchers } from "../../../../core/searchers.js";
 import { TIMEOUTS } from "../../../../config/constants.js";
@@ -122,21 +123,25 @@ export async function downloadWithFallback(
   let supplements: DownloadWithFallbackResult["supplements"];
   let fulltextPage: DownloadWithFallbackResult["fulltextPage"];
   await prepareArxiv(context);
+  context.doiCache = new Map();
   context.outputMetadata = context.arxivOnly ? context.arxivPaper || {}
-    : options.outputMetadata?.journal ? { ...options.outputMetadata }
-    : await lookupOutputMetadata(searchers, context.doi ? "crossref" : context.source, context.doi || context.paperId);
-  context.title ||= context.outputMetadata.title;
-  context.titleLookedUp = true;
+    : options.outputMetadata ? { ...options.outputMetadata } : {};
+  if (context.outputMetadata.title) {
+    context.title ||= context.outputMetadata.title;
+    context.titleLookedUp = true;
+  }
   // The main text lies in the download folder; with supplementary files saved, in the paper's folder (user, 2026-11-11).
+  // Naming metadata lookup is deferred until a tier actually succeeds, avoiding wasted network waits on failed tiers.
   const placement = { flat: true, diagnosticsDir: options.diagnosticsDir };
-  const layout = createOutputLayout(savePath, context.doi || context.paperId,
+  const identity = context.doi || context.paperId;
+  const workLayout = createOutputLayout(savePath, identity,
     { ...context.outputMetadata, title: context.title }, !!context.arxivOnly, placement);
-  const paper = {
+  context.savePath = workLayout.paperDir;
+  context.diagnosticsDir = workLayout.workDiagnosticsDir;
+  const paperSummary = () => ({
     ...(context.title ? { title: context.title } : {}),
-    ...(context.outputMetadata.journal ? { journal: context.outputMetadata.journal } : {}),
-  };
-  context.savePath = layout.paperDir;
-  context.diagnosticsDir = layout.workDiagnosticsDir;
+    ...(context.outputMetadata?.journal ? { journal: context.outputMetadata.journal } : {}),
+  });
 
   for (const tier of tiers) {
     const startedAt = Date.now();
@@ -162,9 +167,24 @@ export async function downloadWithFallback(
     }
     result = await identityGate(result, context, verifyIdentity);
     try {
-      const destination = result.version === "preprint"
-        ? createOutputLayout(savePath, `arxiv:${result.arxivId}`, context.arxivPaper || {}, true, placement) : layout;
-      organizeFiles(result, destination, context.savePath, undefined, options.recordsDir);
+      let destination = workLayout;
+      if (result.status === "ok" && result.path) {
+        if (result.version !== "preprint" && !context.arxivOnly && !context.outputMetadata?.journal) {
+          const lookedUp = await lookupOutputMetadata(
+            searchers,
+            context.doi ? "crossref" : context.source,
+            identity,
+            context.doiCache,
+          );
+          context.outputMetadata = { ...context.outputMetadata, ...lookedUp };
+          context.title ||= context.outputMetadata.title;
+        }
+        const named = result.version === "preprint"
+          ? createOutputLayout(savePath, `arxiv:${result.arxivId}`, context.arxivPaper || {}, true, placement)
+          : createOutputLayout(savePath, identity, { ...context.outputMetadata, title: context.title }, !!context.arxivOnly, placement);
+        destination = { ...named, workDiagnosticsDir: workLayout.workDiagnosticsDir };
+      }
+      organizeFiles(result, destination, workLayout.paperDir, undefined, options.recordsDir);
     } catch (error) {
       // Keep the retrieved file and report a concrete filing failure.
       attempts.push({ stage: "output_layout", status: "error", code: "output_layout_failed",
@@ -190,10 +210,10 @@ export async function downloadWithFallback(
     if (result.fulltextPage) fulltextPage = result.fulltextPage;
     if (result.status === "ok" && result.path) {
       discardReviews(reviewPaths, result.path);
-      removeWorkFolder(layout);
+      removeWorkFolder(workLayout);
       return {
         status: "ok",
-        ...paper,
+        ...paperSummary(),
         path: result.path,
         ...(result.version ? { version: result.version, arxivId: result.arxivId } : {}),
         ...(result.publishedDoi || context.arxivId && context.doi ? { publishedDoi: result.publishedDoi || context.doi } : {}),
@@ -209,10 +229,10 @@ export async function downloadWithFallback(
     if (["batch_stopped", "user_skipped"].includes(result.code || "")) break;
   }
 
-  removeWorkFolder(layout);
+  removeWorkFolder(workLayout);
   return {
     status: "error",
-    ...paper,
+    ...paperSummary(),
     attempts,
     ...(review ? { review } : {}),
     ...(supplements ? { supplements } : {}),
@@ -261,10 +281,8 @@ async function identityGate(
 async function fillTitle(context: DownloadTierContext, doi: string): Promise<void> {
   if (context.title?.trim() || context.titleLookedUp) return;
   context.titleLookedUp = true;
-  const crossref = (context.searchers as any)?.crossref;
-  if (!crossref?.getPaperByDoi) return;
   try {
-    const paper = (await withTimeout(crossref.getPaperByDoi(doi), 10_000, "title lookup timed out")) as { title?: string } | null;
+    const paper = await lookupPaperByDoi(context, "crossref", doi, 10_000, "title lookup timed out");
     if (paper?.title) context.title = String(paper.title);
   } catch {
     // Without a title the check still runs on the DOI evidence alone.

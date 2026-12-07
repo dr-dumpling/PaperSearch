@@ -176,7 +176,7 @@ async function abbreviationFor(searchers: Searchers, found: OutputMetadata): Pro
 }
 
 /** A paper record's fields for its file name. */
-function namingFields(paper: Paper): OutputMetadata {
+export function namingFields(paper: Paper): OutputMetadata {
   const extra = paper.extra ?? {};
   return {
     ...paper,
@@ -187,13 +187,18 @@ function namingFields(paper: Paper): OutputMetadata {
 }
 
 /** The journal, year and title a download is named with; ``{}`` when no source answers in time. */
-export async function lookupOutputMetadata(searchers: Searchers, source: string, id: string): Promise<OutputMetadata> {
+export async function lookupOutputMetadata(
+  searchers: Searchers,
+  source: string,
+  id: string,
+  prefetched?: Map<string, Paper | null>,
+): Promise<OutputMetadata> {
   const doi = source === 'crossref' ? id.trim().toLowerCase() : '';
   const known = doi ? foundByDoi.get(doi) : undefined;
   if (known) return known;
-  let found = await lookupOnce(searchers, source, id);
+  let found = await lookupOnce(searchers, source, id, prefetched);
   for (const other of doi && !found.journal ? DOI_FALLBACKS : []) {
-    const more = await lookupOnce(searchers, other, id);
+    const more = await lookupOnce(searchers, other, id, prefetched);
     if (!more.journal) continue;
     // What the first source did give (a title) stays.
     found = { ...more, ...Object.fromEntries(Object.entries(found).filter(([, value]) => value !== undefined && value !== '')) };
@@ -210,13 +215,25 @@ export async function lookupOutputMetadata(searchers: Searchers, source: string,
   return found;
 }
 
-async function lookupOnce(searchers: Searchers, source: string, id: string): Promise<OutputMetadata> {
+async function lookupOnce(
+  searchers: Searchers,
+  source: string,
+  id: string,
+  prefetched?: Map<string, Paper | null>,
+): Promise<OutputMetadata> {
+  const cacheKey = `${source.trim().toLowerCase()}:${id.trim().toLowerCase()}`;
+  if (prefetched?.has(cacheKey)) {
+    const cached = prefetched.get(cacheKey);
+    return cached ? namingFields(cached) : {};
+  }
   const searcher = (searchers as unknown as Record<string, { getPaperByDoi?: (id: string) => Promise<Paper | null> }>)[source];
   if (!searcher?.getPaperByDoi) return {};
   try {
     const paper = await withTimeout(searcher.getPaperByDoi(id), 4_000, 'Output metadata lookup timed out');
+    prefetched?.set(cacheKey, paper ?? null);
     return paper ? namingFields(paper) : {};
   } catch {
+    prefetched?.set(cacheKey, null);
     // Naming metadata is optional; never block an otherwise valid download.
     return {};
   }

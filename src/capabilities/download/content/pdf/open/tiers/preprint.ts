@@ -3,6 +3,7 @@ import { normalizeArxivId, publishedDoi } from '../../../../../../infrastructure
 import { extractPages } from '../../../../../../infrastructure/pdf/PdfFirstPage.cjs';
 import { assessPdfIdentity, type PdfIdentityStatus } from '../../../../../../infrastructure/pdf/PdfIdentity.js';
 import { identityRejection } from '../../identity.js';
+import { lookupPaperByDoi } from '../../doiLookup.js';
 import type { DownloadTier, DownloadTierContext, DownloadTierResult } from '../../DownloadTier.js';
 
 export function assessArxivIdentity(text: string, id: string, title?: string): PdfIdentityStatus {
@@ -42,7 +43,7 @@ async function tryPreprint(context: DownloadTierContext): Promise<DownloadTierRe
           // arXiv indexes mixed-case DOIs literally. Crossref's registered
           // spelling can recover a DOI supplied in lower case; association
           // still requires exact, case-insensitive DOI equality.
-          const registered = await withTimeout(context.searchers.crossref.getPaperByDoi(doi), 10_000, 'Publication DOI lookup timed out');
+          const registered = await lookupPaperByDoi(context, 'crossref', doi, 10_000, 'Publication DOI lookup timed out');
           if (registered && publishedDoi(registered.doi) === doi && registered.doi !== context.doi) {
             paper = await withTimeout(searcher.getPaperByDoi(registered.doi), 12_000, 'arXiv DOI lookup timed out') || undefined;
           }

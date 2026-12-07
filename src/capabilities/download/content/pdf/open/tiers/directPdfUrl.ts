@@ -4,6 +4,7 @@ import { downloadPdfFromUrl, safeFilename } from '../../../../../../infrastructu
 import { getCapabilityProfileSources, resolvePlatformId } from '../../../../../../registry/platformMetadata.js';
 import type { Paper } from '../../../../../../models/Paper.js';
 import type { DownloadTier, DownloadTierContext, DownloadTierResult } from '../../DownloadTier.js';
+import { lookupPaperByDoi } from '../../doiLookup.js';
 
 const OPEN_ACCESS_SOURCE_IDS = new Set(getCapabilityProfileSources('pdf_open_access'));
 
@@ -23,7 +24,7 @@ async function tryDirectMetadataUrl(context: DownloadTierContext): Promise<Downl
 
   try {
     const lookupId = context.doi || context.paperId;
-    const paper = await searcher.getPaperByDoi(lookupId);
+    const paper = await lookupPaperByDoi(context, context.source, lookupId);
     if (!paper?.pdfUrl) {
       return { status: 'skipped', message: 'No pdf_url found in source metadata.' };
     }

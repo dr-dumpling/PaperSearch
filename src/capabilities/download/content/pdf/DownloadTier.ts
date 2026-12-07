@@ -16,6 +16,8 @@ export interface DownloadTierContext {
   preprintIds?: string[];
   /** Set once the funnel has asked Crossref for a missing title. */
   titleLookedUp?: boolean;
+  /** Cached getPaperByDoi results within this download, keyed by `${source}:${id}`. */
+  doiCache?: Map<string, import("../../../../models/Paper.js").Paper | null>;
   searchers: Searchers;
   source: string;
   paperId: string;
