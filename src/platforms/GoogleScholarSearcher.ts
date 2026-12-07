@@ -253,9 +253,27 @@ export class GoogleScholarSearcher extends PaperSource {
     };
 
     // 添加年份过滤
-    if (options.yearLow || options.yearHigh) {
-      params.as_ylo = options.yearLow || '';
-      params.as_yhi = options.yearHigh || '';
+    let yearLow = options.yearLow;
+    let yearHigh = options.yearHigh;
+    if (yearLow === undefined && yearHigh === undefined && options.year) {
+      const yearText = String(options.year).trim();
+      if (yearText.includes('-')) {
+        const [startRaw, endRaw] = yearText.split('-');
+        const startYear = Number.parseInt(startRaw.trim(), 10);
+        const endYear = Number.parseInt(endRaw.trim(), 10);
+        if (!Number.isNaN(startYear)) yearLow = startYear;
+        if (!Number.isNaN(endYear)) yearHigh = endYear;
+      } else {
+        const singleYear = Number.parseInt(yearText, 10);
+        if (!Number.isNaN(singleYear)) {
+          yearLow = singleYear;
+          yearHigh = singleYear;
+        }
+      }
+    }
+    if (yearLow || yearHigh) {
+      params.as_ylo = yearLow || '';
+      params.as_yhi = yearHigh || '';
     }
 
     // 添加作者过滤
