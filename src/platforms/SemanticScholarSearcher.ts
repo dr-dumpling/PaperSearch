@@ -232,9 +232,9 @@ export class SemanticScholarSearcher extends PaperSource {
           headers,
           timeout: TIMEOUTS.DEFAULT,
           maxRedirects: 5,
-          validateStatus: (status) => status < 500
+          validateStatus: (status) => status < 500 && status !== 429
         }),
-        { context: 'Semantic Scholar search' }
+        { context: 'Semantic Scholar search', respectRetryAfter: true }
       );
 
       logDebug(`Semantic Scholar API Response: ${response.status} ${response.statusText}`);
@@ -306,9 +306,9 @@ export class SemanticScholarSearcher extends PaperSource {
           headers,
           timeout: TIMEOUTS.DEFAULT,
           maxRedirects: 5,
-          validateStatus: (status) => status < 500
+          validateStatus: (status) => status < 500 && status !== 429
         }),
-        { context: 'Semantic Scholar paper details' }
+        { context: 'Semantic Scholar paper details', respectRetryAfter: true }
       );
       
       return this.parseSemanticPaper(response.data);
@@ -358,9 +358,9 @@ export class SemanticScholarSearcher extends PaperSource {
             },
             timeout: TIMEOUTS.DEFAULT,
             maxRedirects: 5,
-            validateStatus: status => status < 500
+            validateStatus: status => status < 500 && status !== 429
           }),
-        { context: 'Semantic Scholar snippet search' }
+        { context: 'Semantic Scholar snippet search', respectRetryAfter: true }
       );
 
       if (response.status >= 400) {
@@ -401,10 +401,10 @@ export class SemanticScholarSearcher extends PaperSource {
                   'x-api-key': this.apiKey
                 },
                 timeout: TIMEOUTS.DEFAULT,
-                validateStatus: status => status < 500
+                validateStatus: status => status < 500 && status !== 429
               }
             ),
-          { context: 'Semantic Scholar paper batch lookup' }
+          { context: 'Semantic Scholar paper batch lookup', respectRetryAfter: true }
         );
         if (response.status >= 400 || !Array.isArray(response.data)) {
           throw new Error(`paper batch lookup returned HTTP ${response.status}`);

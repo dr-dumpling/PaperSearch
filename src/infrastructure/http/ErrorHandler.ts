@@ -3,7 +3,7 @@
  * Provides consistent error handling across all platforms
  */
 
-import { sanitizeRequest, maskSensitiveData } from '../security/SecurityUtils.js';
+import { sanitizeRequest, sanitizeErrorMessage } from '../security/SecurityUtils.js';
 import { logDebug } from '../../utils/Logger.js';
 
 /**
@@ -88,6 +88,10 @@ export class ErrorHandler {
    * Handle HTTP errors from axios or similar libraries
    */
   handleHttpError(error: any, operation: string): never {
+    if (error instanceof ApiError) {
+      throw error;
+    }
+
     const status = error.response?.status;
     const responseMessage = this.extractErrorMessage(error);
     const url = error.config?.url;
@@ -124,6 +128,10 @@ export class ErrorHandler {
    * Handle generic errors
    */
   handleError(error: any, operation: string): never {
+    if (error instanceof ApiError) {
+      throw error;
+    }
+
     if (error.response) {
       // HTTP error
       this.handleHttpError(error, operation);
@@ -199,7 +207,7 @@ export class ErrorHandler {
     // Generic message
     const prefix = `${this.platform} ${operation} failed`;
     const statusInfo = status ? ` (${status}${statusDesc ? ': ' + statusDesc : ''})` : '';
-    return `${prefix}${statusInfo}: ${maskSensitiveData(message)}`;
+    return `${prefix}${statusInfo}: ${sanitizeErrorMessage(message)}`;
   }
 
   /**

@@ -375,6 +375,21 @@ export function generateCorrelationId(): string {
 }
 
 /**
+ * Redact sensitive credentials embedded in a human-readable error message
+ * without masking the rest of the message text.
+ */
+export function sanitizeErrorMessage(message: string): string {
+  if (!message || typeof message !== 'string') return '';
+
+  return message
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 ***REDACTED***')
+    .replace(
+      /\b((?:x[-_])?api[-_]?key|access[-_]?token|auth[-_]?token|token|secret|password|auth)(\s*[:=]\s*)(["']?)[^\s&,'";)]+\3/gi,
+      '$1$2***REDACTED***'
+    );
+}
+
+/**
  * Mask sensitive data in strings
  */
 export function maskSensitiveData(str: string): string {
@@ -415,6 +430,7 @@ export default {
   validateQueryComplexity,
   withTimeout,
   generateCorrelationId,
+  sanitizeErrorMessage,
   maskSensitiveData,
   looksLikeToken
 };
