@@ -384,8 +384,8 @@ class IdpReturnArticleTests(unittest.TestCase):
         self.assertIn("idp_return_article", [e["state"] for e in self.result.events])
 
     def test_home_page_without_an_idp_visit_or_session_is_left_alone(self):
-        # Not sent to the article; with no way to a school's login on it either, the
-        # login ends there (2026-11-18: no school route, no wait).
+        # No IdP visit: stay here. On the publisher's own site its adapter missed the
+        # entry (record 707), so the site must not be remembered as having no school route.
         self.home_body = "<title>Taylor &amp; Francis Online</title>Login | Register"
         self.page.goto(HOME)
         calls = {"n": 0}
@@ -398,7 +398,9 @@ class IdpReturnArticleTests(unittest.TestCase):
         with patch.object(time, "sleep", new=SleepOnThisThread(side_effect=tick)):
             ok = self.d.login.complete_login_from_current_page(self.page, self.result)
         self.assertFalse(ok)
-        self.assertEqual(self.result.reason, "no_institution_entry")
+        self.assertEqual(self.result.reason, "publisher_institution_entry_missing")
+        self.assertIn("login_entry_missing", [e["state"] for e in self.result.events])
+        self.assertNotIn("no_institution_entry_remembered", [e["state"] for e in self.result.events])
         self.assertEqual(self.page.url, HOME)
         self.assertNotIn("idp_return_article", [e["state"] for e in self.result.events])
 

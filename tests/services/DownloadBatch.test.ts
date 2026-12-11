@@ -22,6 +22,7 @@ import {
   createSchoolDownloadArguments,
   selectSchoolBatchSupport,
 } from "../../src/infrastructure/school/SchoolReadiness.js";
+import { schoolAttemptDetails } from "../../src/infrastructure/school/index.js";
 
 /** `paper-search failures` on a batch's own run record. */
 const failuresOf = (runLog: string | undefined) => summarizeFailures(dirname(runLog!), { run: basename(runLog!) });
@@ -63,6 +64,36 @@ function fakeBackend(updates: SchoolBatchUpdate[]): SchoolBackend {
     },
   };
 }
+
+describe("the app running the command keeps the download browser from starting (record 732)", () => {
+  it("says what to do once, in the last line, the finished card and the failures, and tries no paper again at the end", async () => {
+    // WorkBuddy, 2026-12-11: 11 papers said it each, and 5 of them were tried once more at the batch's end.
+    const hint = "请在系统终端（macOS 的“终端”、Windows 的 PowerShell）里运行同一条下载命令";
+    const updates: SchoolBatchUpdate[] = [];
+    const lines: string[] = [];
+    let visits = 0;
+    const tiers = (): DownloadTier[] => [
+      { id: "oa", stage: "unpaywall", run: async (context) => context.doi === "10.1000/oa"
+        ? { status: "ok", verified: true, path: "/tmp/oa.pdf", message: "ok" } : { status: "skipped", message: "no oa" } },
+      // The backend client's answers (SchoolBackendClient): the first paper's note, then the later papers'.
+      { id: "entitled_access", stage: "entitled_access", run: async () => ({ status: "error",
+        ...schoolAttemptDetails("chrome_sandbox_blocked", (visits++ ? { chromeBlockedBefore: true } : undefined) as never) }) },
+    ];
+    const save = mkdtempSync(join(tmpdir(), "sandbox-batch-"));
+    const result = await downloadBatch({} as never, { items: [{ doi: "10.1000/oa" }, { doi: "10.1000/a" }, { doi: "10.1000/b" }],
+      savePath: save }, fakeBackend(updates), (line) => lines.push(line), tiers);
+    expect(result).toEqual(expect.objectContaining({ succeeded: 1, failed: 2, failureClasses: { user_side: 2 } }));
+    expect(lines.filter((line) => line.includes("再试一次"))).toEqual([]);
+    const last = lines.find((line) => line.startsWith("[批量] 完成："))!;
+    expect(last).toContain("要你处理 2（运行环境挡住了浏览器 2）");
+    expect(last.split(hint)).toHaveLength(2);
+    const card = updates.find((update) => update.finished)!.results!;
+    expect(card.failures.map((failure) => failure.reason)).toEqual(["运行环境挡住了浏览器", "运行环境挡住了浏览器"]);
+    expect(card.failures.filter((failure) => failure.note === hint)).toHaveLength(1);
+    expect(renderFailuresText(failuresOf(result.runLog)).split(hint)).toHaveLength(2);
+    rmSync(save, { recursive: true, force: true });
+  });
+});
 
 describe("a publisher whose school login stops working mid-batch", () => {
   // Science, 2026-11-15: its session lapsed after 84 articles and every later one failed.

@@ -1,7 +1,7 @@
 import { isAbsolute, resolve } from "node:path";
 import type { SchoolFulltextPage, SchoolInvocationOutcome, SchoolSupplement, SchoolTrace } from "./types.js";
 import { isInside } from "../files/paths.js";
-import { CHALLENGE_TYPE_LABELS } from "./SchoolAttempt.js";
+import { CHALLENGE_TYPE_LABELS, CHROME_SANDBOX_BLOCKED } from "./SchoolAttempt.js";
 
 export class SchoolToolResultError extends Error {
   /** ``detail``: the tool's own error text, when it answered with one (errorDetail). */
@@ -91,7 +91,7 @@ export function normalizeDownloadResult(
   }
 
   const reasonCandidates = [payload.error_type, payload.action];
-  const code = reasonCandidates.some(isSensitiveReasonCandidate)
+  const reason = reasonCandidates.some(isSensitiveReasonCandidate)
     ? "download_failed"
     : (payload.action === "login_required" ? "login_required" : "") ||
       (payload.error_type === "paywall" &&
@@ -102,6 +102,10 @@ export function normalizeDownloadResult(
       safeReasonCode(payload.error_type) ||
       safeReasonCode(payload.action) ||
       "download_failed";
+  // The app running the command kept Chrome from starting (record 730): its own reason, not a browser closed.
+  const artifacts = payload.artifacts;
+  const code = reason === "browser_closed" && typeof artifacts === "object" && artifacts !== null
+    && (artifacts as Record<string, unknown>).chrome_sandbox_blocked === true ? CHROME_SANDBOX_BLOCKED : reason;
   const retryAfter = payload.retry_after_sec;
   const tried = payload.schools_tried;
   return {

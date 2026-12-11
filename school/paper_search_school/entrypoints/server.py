@@ -79,7 +79,7 @@ def _start_first_window(downloader) -> Future:
     def start() -> None:
         from ..browser import watchdog
 
-        if _batch_browser.context is not None or not _batch_browser.parallel:
+        if _batch_browser.ready.is_set() or not _batch_browser.parallel:
             return
         # Its calls are a window's (browser/watchdog.py): one that runs past its time ends this start alone.
         if watchdog.in_window(True):

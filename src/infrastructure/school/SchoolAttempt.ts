@@ -1,3 +1,20 @@
+import type { SchoolTrace } from "./types.js";
+
+/**
+ * Chrome did not start where this command runs, without its own sandbox either (the launch's rule, backend.py
+ * _chrome_persistent, record 732; WorkBuddy, 2026-12-11: macOS forbade its helpers their sandbox). The backend says
+ * browser_closed with chrome_sandbox_blocked; the command line gives it this code of its own, the user's way out being
+ * another: the system terminal, not the app it runs in (leaving WorkBuddy's command sandbox did not help, as told).
+ */
+export const CHROME_SANDBOX_BLOCKED = "chrome_sandbox_blocked";
+
+/** What to do about it, said once a batch: its first paper's note, last line, finished card, JSON, `paper-search failures`. */
+export const CHROME_BLOCKED_HINT = "请在系统终端（macOS 的“终端”、Windows 的 PowerShell）里运行同一条下载命令";
+
+/** A paper after the first one the app kept from the download browser: the first one's note says what to do. */
+const CHROME_BLOCKED_AGAIN =
+  "下载浏览器在运行这条命令的环境里起不来（见本批第一篇的说明），本批（或这条命令）不再启动它，这一篇没有走学校订阅下载；这不是学校、网站或 PaperSearch 的问题，也不代表没有权限。";
+
 /**
  * Only fixed product messages cross the backend boundary; never forward raw hints. A batch's one more try (原因不明 at
  * its end, a blocking site's publisher after its pause) is said with its setting, 失败后自动重试, off by default: an
@@ -118,6 +135,8 @@ const MESSAGES: Record<string, string> = {
     "知网把当前网络转到了国际版，PaperSearch 只支持国内站。请换成中国大陆网络再试，开着代理的话关掉全局模式。",
   browser_missing:
     "这台电脑上没有找到 Google Chrome 或 Microsoft Edge，学校订阅下载要用其中一个。请先从 https://www.google.com/chrome/ 安装 Chrome，再重新下载。",
+  [CHROME_SANDBOX_BLOCKED]:
+    `下载浏览器（Chrome）在运行这条命令的环境里起不来：关掉它自己的沙盒再启动一次也没起来，多半是运行这条命令的应用（如 AI 工具）限制了它。学校订阅下载没有进行；这不是学校、网站或 PaperSearch 的问题，也不代表没有权限。${CHROME_BLOCKED_HINT}。`,
   cnki_verification_repeated:
     "知网短时间内又一次要求安全验证。为免知网封禁学校的网络，知网的检索和下载已停下，没有继续自动通过验证；请过 10 分钟以上再试。",
   download_failed: "未取得可用 PDF；后端未提供可识别的失败分类。",
@@ -184,6 +203,7 @@ const SHORT_REASONS: Record<string, string> = {
   idp_password_expired: "学校账号有问题",
   cnki_overseas_site: "换成中国大陆网络再试",
   browser_missing: "安装 Chrome",
+  [CHROME_SANDBOX_BLOCKED]: "运行环境挡住了浏览器",
   // 外部原因 (external)
   access_blocked: "被网站拦截",
   cloudflare_blocked: "被网站拦截",
@@ -364,10 +384,11 @@ export function unrecognisedVerification(code: string | undefined, trace?: { cha
   return code === "captcha_required" && trace?.challengeType === "other";
 }
 
-export function schoolAttemptDetails(code: string, trace?: { stoppedHost?: string; challengeType?: string; challengeHost?: string }): {
+export function schoolAttemptDetails(code: string, trace?: SchoolTrace): {
   code: string;
   message: string;
 } {
+  if (code === CHROME_SANDBOX_BLOCKED && trace?.chromeBlockedBefore) return { code, message: CHROME_BLOCKED_AGAIN };
   if (unrecognisedVerification(code, trace)) {
     return { code, message: UNRECOGNISED_MESSAGE.replace("{site}", trace?.challengeHost || "出版社的网站") };
   }

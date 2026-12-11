@@ -1,6 +1,6 @@
 {
   "name": "papersearch",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "description": "PaperSearch: search papers, check journals, trace citations, download full texts and supplements, and save them to Zotero, from one sentence to your AI.",
   "main": "dist/cli.js",
   "type": "module",
@@ -8,6 +8,11 @@
   "paperSearch": {
     "proFeatures": false,
     "releaseSummaries": {
+      "0.9.3": {
+        "zh": "本版修复在 AI 工具的沙箱里学校订阅下载起不来，以及同时下载时浏览器退出后连续报“原因不明”的问题。",
+        "zh-Hant": "本版修復在 AI 工具的沙箱裡學校訂閱下載起不來，以及同時下載時瀏覽器退出後連續報「原因不明」的問題。",
+        "en": "This release fixes school subscription downloads that could not start inside an AI tool's sandbox, and the papers that kept failing as \"Unclear\" after the browser quit during parallel downloads."
+      },
       "0.9.2": {
         "zh": "本版新增按学科检索：11 个学科组合、17 个新来源，AI 按问题自动选来源；搜正文片段改用 Sciverse 和 Semantic Scholar，直接给出原文段落和页码；下载后端和命令行完成结构重构，学校订阅下载判断失败原因更准、同时下载更稳，出版社登录入口和拦截页认得更全。",
         "zh-Hant": "本版新增按學科檢索：11 個學科組合、17 個新來源，AI 按問題自動選來源；搜正文片段改用 Sciverse 和 Semantic Scholar，直接給出原文段落和頁碼；下載後端和命令列完成結構重構，學校訂閱下載判斷失敗原因更準、同時下載更穩，出版社登入入口和攔截頁認得更全。",
@@ -52,11 +57,6 @@
         "zh": "本版新增 YesCaptcha 图片验证识别和“失败后自动重试”开关，提高学校订阅下载的成功率和失败原因的准确性，并提供六种语言的文档。",
         "zh-Hant": "本版新增 YesCaptcha 圖片驗證識別和「失敗後自動重試」開關，提高學校訂閱下載的成功率和失敗原因的準確性，並提供六種語言的文檔。",
         "en": "This release adds YesCaptcha recognition of picture verifications and an Auto-retry failures switch, makes school subscription downloads succeed more often with more accurate failure reasons, and offers the documentation in six languages."
-      },
-      "0.7.3": {
-        "zh": "本版修复学校订阅下载中收购期刊、Oxford Academic 接手的期刊、Sage 旧 DOI、BMJ 和 Taylor & Francis 的问题，出版社转到 OpenAthens 选机构页时直接进入已保存学校的登录，并将下载失败的说明统一为五类。",
-        "zh-Hant": "本版修復學校訂閱下載中收購期刊、Oxford Academic 接手的期刊、Sage 舊 DOI、BMJ 和 Taylor & Francis 的問題，出版社轉到 OpenAthens 選機構頁時直接進入已儲存學校的登入，並將下載失敗的說明統一為五類。",
-        "en": "This release fixes school subscription downloads for journals a publisher took over, journals Oxford Academic took over, Sage's old DOIs, BMJ and Taylor & Francis, goes straight to the saved school's sign-in when a publisher sends it to an OpenAthens institution page, and describes download failures in five classes."
       }
     }
   },

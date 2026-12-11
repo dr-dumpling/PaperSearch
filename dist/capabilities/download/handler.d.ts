@@ -1,6 +1,6 @@
 import type { Searchers } from "../../registry/searchers.js";
 import { downloadWithFallback } from "./content/pdf/OpenAccessFallbackService.js";
-import type { SchoolBackend } from "../../infrastructure/school/index.js";
+import { type SchoolBackend } from "../../infrastructure/school/index.js";
 import { type DownloadWithFallbackOptions } from "./types.js";
 import type { DownloadBatchOptions } from "./batch/batchTypes.js";
 /**

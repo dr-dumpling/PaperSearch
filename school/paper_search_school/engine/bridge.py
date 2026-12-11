@@ -799,7 +799,7 @@ def _try_browser_batch_download(
                     pass
     except Exception as e:
         log.info("   [Institutional] Browser batch download error: %s", type(e).__name__)
-        from ..browser.driver import driver_lost
+        from ..browser.driver import ChromeSandboxBlocked, driver_lost
         from .batch_common import browser_closed
 
         if isinstance(e, watchdog.BrowserOperationTimeout):
@@ -813,11 +813,14 @@ def _try_browser_batch_download(
         else:
             state = "unexpected_error"
         error_type, action = _FAILURE_KINDS[state]
+        artifacts = {"driver": "publisher", "publisher": str(getattr(profile, "name", "") or ""), "record": "",
+                     "diagnostic": _write_exception_diagnostic(run_dir, doi, e, state=state, reason=error_type),
+                     "state": state}
+        if isinstance(e, ChromeSandboxBlocked):
+            artifacts["chrome_sandbox_blocked"] = True
         return {"success": False, "identifier": doi, "source": "institutional:browser",
                 "error_type": error_type, "reason": error_type, "action": action,
-                "artifacts": {"driver": "publisher", "publisher": str(getattr(profile, "name", "") or ""), "record": "",
-                              "diagnostic": _write_exception_diagnostic(run_dir, doi, e, state=state, reason=error_type),
-                              "state": state}}
+                "artifacts": artifacts}
 
     if getattr(result, "state", "") == "access_ready":
         # `login`: the article opens in full; whether the school's login was part of it. A visit

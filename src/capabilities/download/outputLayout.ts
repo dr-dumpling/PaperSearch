@@ -326,12 +326,8 @@ export function removeWorkFolder(layout: OutputLayout): void {
 function pruneWork(layout: Pick<OutputLayout, 'paperDir' | 'workDiagnosticsDir'>): void {
   pruneEmpty(layout.workDiagnosticsDir);
   if (existsSync(layout.workDiagnosticsDir) || isInside(layout.workDiagnosticsDir, layout.paperDir)) return;
-  try {
-    rmdirSync(dirname(layout.workDiagnosticsDir));
-  } catch (error) {
-    // It still holds a diagnostic (or is gone already): it stays as it is.
-    if (!['ENOTEMPTY', 'EEXIST', 'ENOENT'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
-  }
+  // It still holds a diagnostic (or is gone already): it stays as it is.
+  removeEmptyDir(dirname(layout.workDiagnosticsDir));
 }
 
 /** A saved supplementary file came with this result: the paper keeps a folder of its own. */
@@ -379,7 +375,20 @@ function diagnosticName(layout: OutputLayout, what: string, room = diagnosticEnd
 function pruneEmpty(dir: string): void {
   if (!existsSync(dir) || !statSync(dir).isDirectory()) return;
   for (const entry of readdirSync(dir)) pruneEmpty(join(dir, entry));
-  if (readdirSync(dir).length === 0) rmdirSync(dir);
+  if (readdirSync(dir).length === 0) removeEmptyDir(dir);
+}
+
+/**
+ * Remove an empty folder; one the system will not remove stays where it is, the paper unaffected. WorkBuddy deletes
+ * through a broker of its own that refused every empty paper folder ("[safe-delete] broker delete failed (EISDIR)"), and
+ * each paper whose PDF was saved failed with it and went to the school's lane (2026-12-11, record 732).
+ */
+function removeEmptyDir(dir: string): void {
+  try {
+    rmdirSync(dir);
+  } catch {
+    // Left in place: an empty folder, nothing lost.
+  }
 }
 
 /** Never overwrite an existing download, including a different revision of the same paper. */

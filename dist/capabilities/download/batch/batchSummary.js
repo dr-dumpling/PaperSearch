@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute } from "node:path";
 import { sanitizeDoi } from "../../../infrastructure/security/SecurityUtils.js";
 import { classifyFailureCode } from "../../../infrastructure/runlog/failureClass.js";
-import { schoolShortReason, supplementShortReason, unrecognisedVerification } from "../../../infrastructure/school/index.js";
+import { CHROME_BLOCKED_HINT, CHROME_SANDBOX_BLOCKED, schoolShortReason, supplementShortReason, unrecognisedVerification } from "../../../infrastructure/school/index.js";
 import { supplementsMissing } from "../content/supplements/shortfall.js";
 import { markdownDoubt, markdownMissing, unverifiedNote } from "../content/markdown/shortfall.js";
 import { tablesNote } from "../content/markdown/tablesNote.js";
@@ -31,6 +31,10 @@ const OPEN_DETAILS = {
  */
 export function stoppedItem(item) {
     return item.status !== "ok" && stoppedByUser(item);
+}
+/** Its school stage found the app running the command keeping the download browser from starting (record 732). */
+export function chromeBlocked(item) {
+    return item.status !== "ok" && item.attempts.some((attempt) => attempt.stage === "entitled_access" && attempt.code === CHROME_SANDBOX_BLOCKED);
 }
 /**
  * Tell the progress window how the whole batch ended: what was saved, and
@@ -174,6 +178,8 @@ export function batchResults(result, startedAt, folder) {
             ...(item.doi ? { doi: item.doi } : {}),
             ...(saved ? { note: `附录 ${saved} 个已保存` } : {}),
             ...(site ? { note: site, unverified: true } : result.content === "markdown" && tableNote(item) ? { note: tableNote(item) } : {}),
+            // What to do when the app running the command kept the download browser from starting: beside its first paper.
+            ...(chromeBlocked(item) && !summary.failures.some((each) => each.note === CHROME_BLOCKED_HINT) ? { note: CHROME_BLOCKED_HINT } : {}),
         });
     }
     // Saved, their PDF's first page not showing them: to look over (the user, 2026-12-11).

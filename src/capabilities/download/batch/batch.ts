@@ -1,7 +1,8 @@
 /** download_batch: a list of papers through the download funnel, in one of three modes; two_phase by default. */
 import { resolveDownloadPath } from "../../../config/ConfigService.js";
 import { FAILURE_CLASS_NAMES, type FailureClass } from "../../../infrastructure/runlog/failureClass.js";
-import { type SchoolBackend, supplementShortReason } from "../../../infrastructure/school/index.js";
+import { CHROME_BLOCKED_HINT, CHROME_SANDBOX_BLOCKED, type SchoolBackend, schoolShortReason, supplementShortReason }
+  from "../../../infrastructure/school/index.js";
 import type { Searchers } from "../../../registry/searchers.js";
 import { loadMarkdownPro, markdownBlocked, proSchoolLoginNotice } from "../content/markdown/pro.js";
 import { markdownDoubt, markdownMissing } from "../content/markdown/shortfall.js";
@@ -12,7 +13,7 @@ import { filesAPart, supplementShortfall } from "../content/supplements/shortfal
 import type { DownloadBatchPosition, DownloadWithFallbackOptions, DownloadWithFallbackResult } from "../types.js";
 import { openBatchFolder } from "./batchFolder.js";
 import { failedAs, reportBatchItem } from "./batchItems.js";
-import { reportBatchResults, stoppedItem } from "./batchSummary.js";
+import { chromeBlocked, reportBatchResults, stoppedItem } from "./batchSummary.js";
 import type { DownloadBatchOptions, DownloadBatchResult } from "./batchTypes.js";
 import { wait } from "./hourlyWait.js";
 import { stoppedByUser } from "./itemOutcome.js";
@@ -158,6 +159,8 @@ export async function downloadBatch(
   log(`[批量] 完成：成功 ${result.succeeded}，失败 ${result.failed - stopped}` + (stopped ? `，已终止 ${stopped}` : "")
     + `，共 ${result.total} 篇` +
     (byClass ? `。失败分类：${byClass}；详情：paper-search failures --format text` : "") +
+    // The app running the command kept the download browser from starting: what to do, once (record 732).
+    (result.items.some(chromeBlocked) ? `。${schoolShortReason(CHROME_SANDBOX_BLOCKED)}：${CHROME_BLOCKED_HINT}` : "") +
     (cutShort ? `。终止时还没做完 ${cutShort} 篇（${cutParts}）` : "") +
     (missed ? `。附录未下全 ${missed} 篇：${[...shortfalls].map(([reason, n]) => `${reason} ${n}`).join("、")}` : "") +
     (incomplete ? `。Markdown 未生成 ${incomplete} 篇：${[...noMarkdown].map(([reason, n]) => `${reason} ${n}`).join("、")}` : "") +

@@ -165,7 +165,7 @@ class TestChromeLaunch:
         monkeypatch.setattr(bb, "_keep_session_cookies", lambda *a, **k: None)
         monkeypatch.setattr(bb, "_launch_chrome_persistent",
                             lambda profile, headless, proxy, args, config: seen.update(proxy=proxy) or
-                            type("Ctx", (), {"pages": [], "new_page": lambda self: None})())
+                            type("Ctx", (), {"pages": [], "new_page": lambda self: None, "close": lambda self: None})())
         bb.launch_persistent_context(str(tmp_path / "p"), config={"network_proxy": "http://127.0.0.1:7890"})
         assert seen["proxy"] == {"server": "http://127.0.0.1:7890"}
 

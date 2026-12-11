@@ -1,3 +1,13 @@
+import type { SchoolTrace } from "./types.js";
+/**
+ * Chrome did not start where this command runs, without its own sandbox either (the launch's rule, backend.py
+ * _chrome_persistent, record 732; WorkBuddy, 2026-12-11: macOS forbade its helpers their sandbox). The backend says
+ * browser_closed with chrome_sandbox_blocked; the command line gives it this code of its own, the user's way out being
+ * another: the system terminal, not the app it runs in (leaving WorkBuddy's command sandbox did not help, as told).
+ */
+export declare const CHROME_SANDBOX_BLOCKED = "chrome_sandbox_blocked";
+/** What to do about it, said once a batch: its first paper's note, last line, finished card, JSON, `paper-search failures`. */
+export declare const CHROME_BLOCKED_HINT = "\u8BF7\u5728\u7CFB\u7EDF\u7EC8\u7AEF\uFF08macOS \u7684\u201C\u7EC8\u7AEF\u201D\u3001Windows \u7684 PowerShell\uFF09\u91CC\u8FD0\u884C\u540C\u4E00\u6761\u4E0B\u8F7D\u547D\u4EE4";
 /**
  * How a blocking publisher's paper was left untried (blocked_paused), each said as it happened. Windows, 2026-12-10:
  * PLOS answered three papers in a row with HTTP 429, the batch gave its other 7 up at once, no pause, no stop, and their
@@ -30,11 +40,7 @@ export declare const CHALLENGE_TYPE_LABELS: Readonly<Record<string, string>>;
 export declare function unrecognisedVerification(code: string | undefined, trace?: {
     challengeType?: unknown;
 }): boolean;
-export declare function schoolAttemptDetails(code: string, trace?: {
-    stoppedHost?: string;
-    challengeType?: string;
-    challengeHost?: string;
-}): {
+export declare function schoolAttemptDetails(code: string, trace?: SchoolTrace): {
     code: string;
     message: string;
 };

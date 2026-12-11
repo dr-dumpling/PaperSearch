@@ -16,7 +16,7 @@ from urllib.parse import urlencode
 import requests
 
 from ..browser import watchdog
-from ..browser.driver import is_driver_error
+from ..browser.driver import BrowserClosed, is_driver_error
 from ..browser.challenge.detection import looks_like_challenge
 from ..settings.data_home import default_data_dir
 
@@ -199,7 +199,8 @@ def wait_until_parsed(page: Any, timeout_ms: int | None = None) -> tuple[str, fl
 def browser_closed(exc: BaseException) -> bool:
     """The browser, its window or the page went away under a call (the driver's
     TargetClosedError): the user closed the download browser, or it quit."""
-    return _is_browser_error(exc, "TargetClosedError") or "Target page, context or browser has been closed" in str(exc)
+    return (isinstance(exc, BrowserClosed) or _is_browser_error(exc, "TargetClosedError")
+            or "Target page, context or browser has been closed" in str(exc))
 
 
 def page_title(page: Any) -> str:

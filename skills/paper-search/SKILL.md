@@ -4,7 +4,7 @@ description: |
   Literature work with the paper-search command: search papers, verify DOI/PMID, full-text snippets, journal IF and quartiles, citations and references, download full texts and supplements, save to Zotero.
   Also for "start setup" and Chinese requests (找文献、知网、查期刊、下载论文、请开始配置).
 metadata:
-  version: "0.9.2"
+  version: "0.9.3"
 ---
 
 # Literature search and download (paper-search)
@@ -193,6 +193,7 @@ For dozens of papers or more (no upper limit), use one `download_batch`; do not 
 - The download result is the command's final return and the files actually saved; each file counts as a success only after its identity is checked (the DOI and title on the first page); give the actual file paths when delivering.
 - "No access" needs evidence; never call a failure with an unknown cause "no access".
 - The publisher support table says whether the program can work through that kind of site, not whether the user's school subscribes to a journal.
+- Run PaperSearch's commands as usual. Only when a download's school step ends `chrome_sandbox_blocked`, or an install or update command is denied by the AI tool's command sandbox, tell the user in one sentence and ask once to run that command again outside the sandbox through the tool's own approval; after they agree, run this session's later download and install commands outside it the same way. When it still ends `chrome_sandbox_blocked` outside the sandbox, do not retry: give the user the command to run in the system terminal. Never turn the sandbox off, change its settings or work around it. See "Command sandbox" in `references/browser-download.md`.
 
 ## Project
 

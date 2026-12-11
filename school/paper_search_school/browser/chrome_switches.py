@@ -19,9 +19,11 @@ from __future__ import annotations
 
 import functools
 import logging
+import os
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +31,90 @@ FEATURE = "MacAppCodeSignClone"
 #: Whether the backend's Chrome starts without its code-sign clone: macOS's (Windows' and Linux's Chrome make none).
 WITHOUT_CODE_SIGN_CLONE = sys.platform == "darwin"
 _SWITCH = "--disable-features="
+
+
+def outer_sandbox(platform: str = sys.platform) -> str:
+    """Why this process is known to run inside another sandbox, where Chrome's own cannot start; "" when not known.
+
+    One of the inputs of the launch's rule (backend._chrome_persistent, record 732): macOS forbids the process to set up
+    a sandbox of its own (record 730); a Windows token is an AppContainer's or a restricted one, or below medium
+    integrity. Nothing else is checked: elsewhere a Chrome that ends at start says it. Unanswered, nothing is known.
+    """
+    if platform == "darwin":
+        return _macos_sandboxed()
+    if platform == "win32":
+        token = _windows_token()
+        if not token:
+            return ""
+        if token["app_container"]:
+            return "windows_appcontainer"
+        if token["restricted"]:
+            return "windows_restricted_token"
+        return "windows_low_integrity" if token["integrity"] < _MEDIUM_INTEGRITY else ""
+    return ""
+
+
+def _macos_sandboxed() -> str:
+    """macOS forbids this process the sandbox Chrome's helpers set up as they start (forbidden-sandbox-reinit)."""
+    import ctypes
+
+    try:
+        check = ctypes.CDLL("/usr/lib/libsandbox.dylib").sandbox_check
+    except (OSError, AttributeError):
+        return ""
+    check.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+    return "macos_sandbox" if check(os.getpid(), b"forbidden-sandbox-reinit", 0) == 1 else ""
+
+
+#: GetTokenInformation's classes read, and the mandatory level of a normal user's process.
+_TOKEN_INTEGRITY_LEVEL, _TOKEN_IS_APP_CONTAINER, _TOKEN_IS_RESTRICTED = 25, 29, 40
+_MEDIUM_INTEGRITY = 0x2000
+
+
+def _windows_token() -> dict[str, Any] | None:
+    """This process's token: whether an AppContainer's, whether restricted, its integrity level; None unread."""
+    import ctypes
+    from ctypes import wintypes
+
+    try:
+        advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    except (OSError, AttributeError):
+        return None
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    advapi32.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                             ctypes.POINTER(wintypes.DWORD)]
+    advapi32.GetSidSubAuthorityCount.argtypes = [ctypes.c_void_p]
+    advapi32.GetSidSubAuthorityCount.restype = ctypes.POINTER(ctypes.c_ubyte)
+    advapi32.GetSidSubAuthority.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+    advapi32.GetSidSubAuthority.restype = ctypes.POINTER(wintypes.DWORD)
+    token = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), 0x0008, ctypes.byref(token)):  # TOKEN_QUERY
+        return None
+    try:
+        def flag(info: int) -> bool | None:
+            value, size = wintypes.DWORD(), wintypes.DWORD()
+            if not advapi32.GetTokenInformation(token, info, ctypes.byref(value), ctypes.sizeof(value), ctypes.byref(size)):
+                return None
+            return bool(value.value)
+
+        size = wintypes.DWORD()
+        advapi32.GetTokenInformation(token, _TOKEN_INTEGRITY_LEVEL, None, 0, ctypes.byref(size))
+        label = ctypes.create_string_buffer(size.value or 1)
+        if not advapi32.GetTokenInformation(token, _TOKEN_INTEGRITY_LEVEL, label, size, ctypes.byref(size)):
+            return None
+        # TOKEN_MANDATORY_LABEL begins with the label's SID; its last sub-authority is the level.
+        sid = ctypes.cast(label, ctypes.POINTER(ctypes.c_void_p))[0]
+        count = advapi32.GetSidSubAuthorityCount(sid).contents.value
+        integrity = advapi32.GetSidSubAuthority(sid, count - 1).contents.value
+        app_container, restricted = flag(_TOKEN_IS_APP_CONTAINER), flag(_TOKEN_IS_RESTRICTED)
+        if app_container is None or restricted is None:
+            return None
+        return {"app_container": app_container, "restricted": restricted, "integrity": integrity}
+    finally:
+        kernel32.CloseHandle(token)
 
 
 def accept_languages(language: str) -> str:

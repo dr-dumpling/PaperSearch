@@ -12,6 +12,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from paper_search_school.browser.batch_session import BatchBrowser, BatchThread, forget_downloads
 from paper_search_school.engine.article import Article, Settings
@@ -83,6 +84,35 @@ class ParallelWindowsTests(unittest.TestCase):
         self.out = Path(tempfile.mkdtemp(prefix="parallel-out-"))
         self.config = {"chrome_profile_dir": str(Path(profile.name) / "publisher"), "browser_headless": True,
                        "browser_preview": False}
+
+    def test_a_peer_reopens_the_real_browser_on_the_first_windows_thread(self):
+        from paper_search_school.entrypoints import server
+
+        first = BatchBrowser()
+        first.parallel = True
+        first.starter = server._start_first_window
+        peer = BatchBrowser(1, first=first)
+        with BatchThread(first.pump) as owner, BatchThread(peer.pump) as other, \
+                patch.object(server, "_batch_browser", first), patch.object(server, "_batch_worker", owner):
+            def visit(window):
+                window.open(Downloader(self.config))
+                window.page.goto(f"{self.base}/article")
+                return window.page.inner_text("#a")
+
+            try:
+                self.assertEqual(owner.submit(visit, first).result(60), "get")
+                self.assertEqual(other.submit(visit, peer).result(60), "get")
+                original = first.context
+                owner.submit(lambda: original.browser.close()).result(30)
+                self.assertFalse(first.ready.is_set())
+                self.assertEqual(other.submit(visit, peer).result(60), "get")
+                self.assertIsNot(first.context, original)
+                self.assertEqual(owner.submit(visit, first).result(60), "get")
+            finally:
+                other.submit(peer.disconnect).result(30)
+                owner.submit(first.close).result(30)
+                if first.downloads:
+                    forget_downloads(first.downloads)
 
     def test_two_windows_one_browser_their_own_pages_its_cookies_their_downloads(self):
         first = BatchBrowser()

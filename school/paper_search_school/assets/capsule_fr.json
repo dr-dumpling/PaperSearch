@@ -958,6 +958,8 @@
   "补充更多正文片段，申请较麻烦，可不填": "+ d'extraits, clé lente, facultatif",
   "学校没有权限": "École sans accès",
   "浏览器被关或占用": "Navigateur fermé/occupé",
+  "运行环境挡住了浏览器": "Bloqué par l’environnement",
+  "请在系统终端（macOS 的“终端”、Windows 的 PowerShell）里运行同一条下载命令": "Lancez la même commande de téléchargement dans le terminal du système (Terminal sur macOS, PowerShell sous Windows)",
   "学校账号有问题": "Problème de compte école",
   "网站出错": "Erreur du site",
   "学校登录已过期": "Connexion école expirée",

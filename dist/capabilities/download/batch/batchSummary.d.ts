@@ -6,6 +6,8 @@ import type { DownloadWithFallbackOptions, DownloadWithFallbackResult } from "..
  * stopped during a paper's visit says so in its files (stoppedByUser), as its papers not reached do in their attempts.
  */
 export declare function stoppedItem(item: DownloadWithFallbackResult): boolean;
+/** Its school stage found the app running the command keeping the download browser from starting (record 732). */
+export declare function chromeBlocked(item: DownloadWithFallbackResult): boolean;
 /**
  * Tell the progress window how the whole batch ended: what was saved, and
  * each failure's class and reason in a few words. Sent once, after every

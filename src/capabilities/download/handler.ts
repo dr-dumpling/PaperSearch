@@ -7,7 +7,7 @@ import {
   createDefaultDownloadTiers,
   downloadWithFallback,
 } from "./content/pdf/OpenAccessFallbackService.js";
-import type { SchoolBackend } from "../../infrastructure/school/index.js";
+import { CHROME_BLOCKED_HINT, CHROME_SANDBOX_BLOCKED, type SchoolBackend, schoolShortReason } from "../../infrastructure/school/index.js";
 
 import { RunLedger, resolveRunLogRoot } from "../../infrastructure/runlog/RunLedger.js";
 import {
@@ -17,7 +17,7 @@ import {
 } from "./types.js";
 import { batchStopped, downloadBatch, downloadBatchItem } from "./batch/batch.js";
 import type { DownloadBatchItem, DownloadBatchOptions, DownloadBatchResult } from "./batch/batchTypes.js";
-import { asWindowBatch } from "./batch/batchSummary.js";
+import { asWindowBatch, chromeBlocked } from "./batch/batchSummary.js";
 import { toReview } from "./batch/itemOutcome.js";
 import { batchFolderName, INDEX_FILE } from "./batch/batchFolder.js";
 import { RUN_FOLDER } from "../../infrastructure/runlog/runFolder.js";
@@ -243,6 +243,8 @@ function batchOutcome(result: DownloadBatchResult, folder: string, content: stri
   const index = join(folder, RUN_FOLDER, INDEX_FILE);
   const markdownMissing = items.filter((item) => item.markdown && item.markdown.status !== "ok").length;
   const supplementsMissing = items.filter((item) => supplementShortfall(item)).length;
+  // The papers the app running the command kept from the download browser, and what to do, once (record 732).
+  const appBlocked = items.filter(chromeBlocked).length;
   // Saved, its checks against a registered site's page finding something short: to look over (user, 2026-11-17);
   // or saved without figures that did not download, marked in it (user, 2026-11-23).
   const markdownPossiblyShort = items.filter((item) => item.status === "ok"
@@ -255,6 +257,7 @@ function batchOutcome(result: DownloadBatchResult, folder: string, content: stri
     ...(markdownMissing ? { markdownMissing } : {}),
     ...(markdownPossiblyShort ? { markdownPossiblyShort } : {}),
     ...(supplementsMissing ? { supplementsMissing } : {}),
+    ...(appBlocked ? { chromeSandboxBlocked: { papers: appBlocked, reason: schoolShortReason(CHROME_SANDBOX_BLOCKED), next: CHROME_BLOCKED_HINT } } : {}),
   };
 }
 

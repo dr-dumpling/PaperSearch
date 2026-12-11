@@ -34,7 +34,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .chrome_switches import accept_languages, no_code_sign_clone_on_macos
+from .chrome_switches import accept_languages, no_code_sign_clone_on_macos, outer_sandbox
 # Compatibility exports: existing launchers and cold-start tooling use these names.
 # Their implementation is owned solely by profiles.py.
 from .profiles import (
@@ -832,6 +832,19 @@ def chrome_profile_dir(user_data_dir: str | Path) -> Path:
     return path.with_name(path.name + CHROME_PROFILE_SUFFIX)
 
 
+#: Why Chrome starts without its own sandbox for the rest of this process (record 732); "" while it starts with it.
+_sandbox_off = ""
+
+
+def _own_sandbox_off() -> str:
+    """Chrome's own sandbox is off once this process is known to run inside another sandbox (outer_sandbox), or once
+    Chrome ended at start with it (_chrome_persistent); kept for the rest of the process, the batch's."""
+    global _sandbox_off
+    if not _sandbox_off:
+        _sandbox_off = outer_sandbox()
+    return _sandbox_off
+
+
 def _chrome_options(headless: bool, proxy: Any, args: list[str] | None,
                     config: dict[str, Any] | None) -> dict[str, Any]:
     """Launch options for the installed Chrome: its public switches only.
@@ -867,8 +880,9 @@ def _chrome_options(headless: bool, proxy: Any, args: list[str] | None,
         # 并行下载: the other windows' drivers come in on 127.0.0.1 (a port Chrome chooses).
         switches.append("--remote-debugging-port=0")
     opts: dict[str, Any] = {"executable_path": str(executable), "headless": headless, "args": no_code_sign_clone_on_macos(switches),
-                            # Without it the driver adds --no-sandbox, and Chrome shows a warning bar.
-                            "chromium_sandbox": True}
+                            # Without it the driver adds --no-sandbox, and Chrome shows a warning bar. Off only
+                            # where Chrome's own sandbox cannot start (_own_sandbox_off, record 732).
+                            "chromium_sandbox": not _own_sandbox_off()}
     if downloads:
         opts["downloads_path"] = downloads
     if proxy:
@@ -882,6 +896,10 @@ def _note_chrome_launch(version: str, executable: str) -> None:
     _launched.clear()
     _launched.update(backend=BACKEND_CHROME, app=Path(executable).stem, version=str(version or ""),
                      driver=f"patchright {patchright_version()}")
+    if _sandbox_off:
+        # Which way it ran, in the download's record and its browser_start event.
+        _launched["chrome_sandbox"] = f"off ({_sandbox_off})"
+        LAST_LAUNCH["chrome_sandbox_off"] = _sandbox_off
 
 
 def _launch_chrome(headless: bool, proxy: Any, args: list[str] | None, config: dict[str, Any] | None) -> Any:
@@ -902,20 +920,25 @@ def _launch_chrome(headless: bool, proxy: Any, args: list[str] | None, config: d
 def _launch_chrome_persistent(profile: Path, headless: bool, proxy: Any, args: list[str] | None,
                               config: dict[str, Any] | None) -> Any:
     from patchright.sync_api import sync_playwright
+    from .driver import close_on_error
 
     opts = _chrome_options(headless, proxy, args, config)
     pw = sync_playwright().start()
-    try:
+    with close_on_error(pw.stop):
         context = pw.chromium.launch_persistent_context(str(profile), **opts)
-    except Exception:
-        pw.stop()
-        raise
-    _note_chrome_launch(getattr(context.browser, "version", ""), opts["executable_path"])
-    return _close_with_driver(context, pw)
+        _note_chrome_launch(getattr(context.browser, "version", ""), opts["executable_path"])
+        return _close_with_driver(context, pw)
 
 
 def _chrome_persistent(user_data_dir: str, *, headless: bool, proxy: Any, args: list[str] | None,
                        config: dict[str, Any] | None) -> Any:
+    """Chrome as it always starts. Where this process is known to run inside another sandbox, or once Chrome ended at
+    start before its first page, it starts without its own sandbox, once more and for the rest of the process (record
+    732; WorkBuddy, 2026-12-11: macOS forbade its helpers their sandbox). Ending at start that way too, it cannot start
+    here: ChromeSandboxBlocked stops the batch's school stage, the command line says to run it in the system terminal."""
+    from .driver import ChromeSandboxBlocked, ended_at_start
+
+    global _sandbox_off
     profile = chrome_profile_dir(user_data_dir)
     profile.mkdir(parents=True, exist_ok=True)
     holder = profile_holder(str(profile))
@@ -924,16 +947,36 @@ def _chrome_persistent(user_data_dir: str, *, headless: bool, proxy: Any, args: 
     LAST_LAUNCH.update(holder=holder or "free", waited=round(time.monotonic() - waited_from, 1), released=released)
     if proxy is None:
         proxy = _proxy_from_config(config)
+    for _ in range(2):
+        try:
+            return _start_chrome_persistent(profile, headless, proxy, args, config)
+        except Exception as exc:
+            if not ended_at_start(exc):
+                raise
+            if _sandbox_off:
+                raise ChromeSandboxBlocked(f"Chrome ended at start without its own sandbox ({_sandbox_off})") from exc
+            logger.warning("browser_backend: Chrome ended at start (%s); once more without its own sandbox", type(exc).__name__)
+            _sandbox_off = "chrome_ended_at_start"
+            wait_for_profile_release(str(profile))
+    raise AssertionError("unreachable")
+
+
+def _start_chrome_persistent(profile: Path, headless: bool, proxy: Any, args: list[str] | None,
+                             config: dict[str, Any] | None) -> Any:
+    from .driver import close_on_error
+
     context = _launch_chrome_persistent(profile, headless, proxy, args, config)
-    _keep_session_cookies(context, profile, config)
-    if (config or {}).get(PARALLEL_DOWNLOADS_KEY):
-        # 并行下载: this driver sees the other windows' pages too; it keeps to its own, and opens windows, not tabs.
-        owned = _scope_to_own_tabs(context, existing=True)
-        _windows_of_their_own(context, owned)
-    elif not headless:
-        _open_tabs_in_background(context)
-    _reuse_startup_page(context)
-    return context
+    # A CDP call can fail after launch returned. The caller has no context to close yet, and the sync
+    # driver keeps its asyncio loop running on this thread until context.close() stops it.
+    with close_on_error(context.close):
+        _keep_session_cookies(context, profile, config)
+        if (config or {}).get(PARALLEL_DOWNLOADS_KEY):
+            owned = _scope_to_own_tabs(context, existing=True)
+            _windows_of_their_own(context, owned)
+        elif not headless:
+            _open_tabs_in_background(context)
+        _reuse_startup_page(context)
+        return context
 
 
 def _open_tabs_in_background(context: Any) -> None:

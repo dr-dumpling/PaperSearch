@@ -36,6 +36,11 @@ export declare class SchoolBackendClient implements SchoolBackend {
     private opening?;
     /** The backend answered once that it takes no paper lists: none are sent again. */
     private papersUnsupported;
+    /**
+     * The download browser did not start where this command runs, without its own sandbox either (chrome_sandbox_blocked):
+     * it would not while the command runs, so no later download of this client starts it again (record 732).
+     */
+    private chromeBlocked;
     withBatchSession<T>(run: (backend: SchoolBackend) => Promise<T>): Promise<T>;
     /** The executable a new backend process runs. */
     private get command();

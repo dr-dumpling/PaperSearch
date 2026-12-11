@@ -48,8 +48,8 @@ class BrowserSession:
                         relaunch: str = ""):
         """The persistent browser context; ``relaunch``: why the item's first
         browser was replaced (kept for the item's record with the launch's own)."""
-        from ..browser import backend as browser_backend
         from ..browser import watchdog
+        from ..browser.driver import close_on_error
         from ..browser.engine import get_persistent_context
 
         watchdog.install()
@@ -73,6 +73,12 @@ class BrowserSession:
             config["browser_headless"] = False
         started = time.time()
         ctx = get_persistent_context(profile_path, config)
+        with close_on_error(ctx.close):
+            self._prepare_context(ctx, config, started, relaunch, proxy)
+        return ctx
+
+    def _prepare_context(self, ctx: Any, config: dict, started: float, relaunch: str, proxy: str | None) -> None:
+        from ..browser import backend as browser_backend
         from ..browser.challenge.local.interaction import prepare_context
         prepare_context(ctx)
         self.browser_start = {**dict(getattr(browser_backend, "LAST_LAUNCH", {}) or {}),
@@ -91,7 +97,6 @@ class BrowserSession:
         # through the same proxy as this context's browser traffic.
         if proxy:
             self.context_proxy[id(ctx)] = proxy
-        return ctx
 
     @staticmethod
     def browser_start_line(start: dict) -> str:
@@ -99,6 +104,8 @@ class BrowserSession:
         the wait for it and its release, and a relaunch's reason."""
         holder = str(start.get("holder") or "")
         parts = [f"relaunch: {start['relaunch']}"] if start.get("relaunch") else []
+        if start.get("chrome_sandbox_off"):
+            parts.append(f"Chrome's own sandbox off: {start['chrome_sandbox_off']}")
         if holder and holder != "free":
             parts.append(f"profile {holder}, waited {start.get('waited', 0)} s, "
                          + ("released" if start.get("released") else "still held"))

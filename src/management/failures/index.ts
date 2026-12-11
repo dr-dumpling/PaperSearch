@@ -11,7 +11,8 @@ import {
   type FailureDescription,
 } from "../../infrastructure/runlog/failureClass.js";
 import { picturesOf } from "../../infrastructure/runlog/RunLedger.js";
-import { CHALLENGE_TYPE_LABELS, schoolReasonDetail, schoolShortReason, supplementShortReason } from "../../infrastructure/school/index.js";
+import { CHALLENGE_TYPE_LABELS, CHROME_BLOCKED_HINT, CHROME_SANDBOX_BLOCKED, schoolReasonDetail, schoolShortReason, supplementShortReason }
+  from "../../infrastructure/school/index.js";
 
 /**
  * Failure summary from the run ledgers (ADR 0012): every failed institutional
@@ -332,6 +333,10 @@ export function renderFailuresText(summary: FailureSummary, options: { all?: boo
       }
       if (group.items.length > shown) lines.push(`    …另 ${group.items.length - shown} 篇（--all 全部列出）`);
     }
+  }
+  // The app running the command kept the download browser from starting: what to do, once (record 732).
+  if (summary.groups.some((group) => group.code === CHROME_SANDBOX_BLOCKED)) {
+    lines.push("", `${schoolShortReason(CHROME_SANDBOX_BLOCKED)}：${CHROME_BLOCKED_HINT}`);
   }
   // Saved papers short of some files, apart from the failures (the batch's last line: 附录未下全).
   if (summary.supplementsMissing) {

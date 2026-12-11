@@ -8,11 +8,24 @@ import {
   SchoolToolResultError,
 } from "../../src/infrastructure/school/SchoolResultNormalizer.js";
 import { classifyFailureCode } from "../../src/infrastructure/runlog/failureClass.js";
-import { schoolShortReason } from "../../src/infrastructure/school/index.js";
+import { schoolAttemptDetails, schoolShortReason } from "../../src/infrastructure/school/index.js";
 import { markdownMissing } from "../../src/capabilities/download/content/markdown/shortfall.js";
 import { tablesNote } from "../../src/capabilities/download/content/markdown/tablesNote.js";
 
 describe("SchoolResultNormalizer", () => {
+  it("gives a macOS refusal of Chrome's start its own reason, only on a confirmed browser closure", () => {
+    for (const blocked of [true, false, "true"]) {
+      const result = normalizeDownloadResult(textResult({ success: false, error_type: "browser_closed",
+        artifacts: { state: "browser_closed", chrome_sandbox_blocked: blocked } }), "10.1000/x");
+      if (result.kind !== "attempt_error") throw new Error("expected a closed browser");
+      expect(result.code).toBe(blocked === true ? "chrome_sandbox_blocked" : "browser_closed");
+      expect(schoolShortReason(result.code)).toBe(blocked === true ? "运行环境挡住了浏览器" : "浏览器被关或占用");
+      expect(classifyFailureCode(result.code)).toBe("user_side");
+      const detail = schoolAttemptDetails(result.code, result.trace);
+      expect(detail.message.includes("终端")).toBe(blocked === true);
+    }
+  });
+
   it("keeps the wait of a rate-limited article as a number, and only there", () => {
     const limited = normalizeDownloadResult(
       textResult({ success: false, error_type: "rate_limited", action: "wait", retry_after_sec: 1234.2 }),

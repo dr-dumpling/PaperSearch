@@ -1099,6 +1099,22 @@ describe("SchoolBackendClient", () => {
     await expectAllChildrenExited();
   });
 
+  it("starts the download browser no more once the app running the command keeps it from starting (record 732)", async () => {
+    // WorkBuddy, 2026-12-11: macOS kept Chrome's helpers from starting; each of 11 papers went to the backend again.
+    const batch = { id: "batch-sandbox", index: 1, total: 3, done: 0, succeeded: 0, failed: 0 };
+    const outcomes = await fakeClient("batch_browser_sandbox").withBatchSession(async (backend) => [
+      await backend.downloadLegalDoi({ identifier: "10.1000/first", outputDir: tempDir, batch }),
+      await backend.downloadLegalDoi({ identifier: "10.1000/second", outputDir: tempDir, batch: { ...batch, index: 2, done: 1, failed: 1 } }),
+      await backend.downloadLegalDoi({ identifier: "10.1000/third", outputDir: tempDir, batch: { ...batch, index: 3, done: 2, failed: 2 } }),
+    ]);
+    expect(outcomes.map((outcome) => outcome.kind === "attempt_error" ? outcome.code : outcome.kind))
+      .toEqual(["chrome_sandbox_blocked", "chrome_sandbox_blocked", "chrome_sandbox_blocked"]);
+    const said = outcomes.map((outcome) => outcome.kind === "attempt_error" ? schoolPort.schoolAttemptDetails(outcome.code, outcome.trace).message : "");
+    expect(said.map((message) => message.includes("终端"))).toEqual([true, false, false]);
+    expect(readLog().filter((row) => row.event === "call" && row.tool === "school_download")).toHaveLength(1);
+    await expectAllChildrenExited();
+  });
+
   it("starts a new backend for what comes next once the browser stopped after a saved PDF", async () => {
     // IEEE, 2026-11-18: the PDF step ran past its time; the Markdown's visit for the page alone
     // went to the same backend and failed in 3 s.

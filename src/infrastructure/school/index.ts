@@ -23,7 +23,8 @@ export {
   takeDownloadLock,
 } from "./SchoolBackendClient.js";
 
-export { blockedBySite, blockedUntriedDetails, type BlockedUntried, CHALLENGE_TYPE_LABELS, schoolAttemptDetails, schoolShortReason, stoppedNote,
+export { blockedBySite, blockedUntriedDetails, type BlockedUntried, CHALLENGE_TYPE_LABELS, CHROME_BLOCKED_HINT, CHROME_SANDBOX_BLOCKED,
+  schoolAttemptDetails, schoolShortReason, stoppedNote,
   schoolReasonDetail, schoolReasonWithDetail, supplementShortReason, unrecognisedVerification } from "./SchoolAttempt.js";
 export { backendBaseEnvironment } from "./StdioRpcClient.js";
 export { autoSignInSchools } from "./savedSignIns.js";

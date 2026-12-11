@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { backendBaseEnvironment, RpcError, RpcErrorCode, StdioRpcClient, StdioRpcTransport, } from "./StdioRpcClient.js";
 import { sanitizeDoi } from "../security/SecurityUtils.js";
+import { CHROME_SANDBOX_BLOCKED } from "./SchoolAttempt.js";
 import { decodeSchoolProgress } from "./SchoolProgress.js";
 import { CNKI_FIELDS, CNKI_MAX_CONDITIONS, CNKI_MAX_PAGES, CNKI_TYPES, cnkiToolOutcome, isCnkiId } from "./cnki.js";
 import { CLOSE_BATCH_BROWSER, CLOSE_WINDOW_TOOL, CNKI_SEARCH_TOOL, createSchoolDownloadArguments, selectSchoolBatchSupport, selectSchoolDownloadStrategy, validateSchoolContract, } from "./SchoolReadiness.js";
@@ -176,6 +177,11 @@ export class SchoolBackendClient {
     opening;
     /** The backend answered once that it takes no paper lists: none are sent again. */
     papersUnsupported = false;
+    /**
+     * The download browser did not start where this command runs, without its own sandbox either (chrome_sandbox_blocked):
+     * it would not while the command runs, so no later download of this client starts it again (record 732).
+     */
+    chromeBlocked = false;
     async withBatchSession(run) {
         const scoped = new SchoolBackendClient({
             command: this.commandSource, args: this.args, profileDir: this.profileDir,
@@ -230,9 +236,22 @@ export class SchoolBackendClient {
         return readiness;
     }
     async downloadLegalDoi(request) {
+        // Each later paper says so at once; the first one's note says what to do.
+        if (this.chromeBlocked) {
+            return { kind: "attempt_error", identifier: request.identifier, code: CHROME_SANDBOX_BLOCKED,
+                message: "The download browser cannot start where this command runs; not tried again.",
+                trace: { chromeBlockedBefore: true } };
+        }
         this.downloads += 1;
         try {
             const outcome = await this.download(request);
+            if (outcome.kind === "attempt_error" && outcome.code === CHROME_SANDBOX_BLOCKED) {
+                // Another window's paper said it first (并行下载): this one's note is a later paper's.
+                const before = this.chromeBlocked;
+                this.chromeBlocked = true;
+                if (before)
+                    return { ...outcome, trace: { ...outcome.trace, chromeBlockedBefore: true } };
+            }
             // A batch's paper whose backend exited under it (并行下载: another window's browser got stuck and the backend
             // ended, Windows 2026-12-07: four papers in other windows failed as invalid_download_result): once more, on the
             // batch's next backend. Twice, it fails as backend_exited.

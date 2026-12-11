@@ -212,6 +212,14 @@ if (
           }
         }
 
+        if (scenario === "batch_browser_sandbox") {
+          // macOS keeps the app running the command from letting Chrome's helpers start (record 730).
+          return { content: [{ type: "text", text: JSON.stringify({
+            success: false, identifier: args.identifier, error_type: "browser_closed",
+            artifacts: { state: "browser_closed", chrome_sandbox_blocked: true },
+          }) }] };
+        }
+
         if (scenario === "batch_browser_driver_lost" && args.identifier.endsWith("/first")) {
           return { content: [{ type: "text", text: JSON.stringify({
             success: false, identifier: args.identifier, error_type: "browser_connection_lost",

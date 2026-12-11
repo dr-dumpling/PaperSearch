@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { classifyFailureCode, describeFailure, FAILURE_CLASSES, FAILURE_CLASS_LABELS, hostOf, pdfToCheck, } from "../../infrastructure/runlog/failureClass.js";
 import { picturesOf } from "../../infrastructure/runlog/RunLedger.js";
-import { CHALLENGE_TYPE_LABELS, schoolReasonDetail, schoolShortReason, supplementShortReason } from "../../infrastructure/school/index.js";
+import { CHALLENGE_TYPE_LABELS, CHROME_BLOCKED_HINT, CHROME_SANDBOX_BLOCKED, schoolReasonDetail, schoolShortReason, supplementShortReason } from "../../infrastructure/school/index.js";
 /**
  * The codes of a paper the batch left untried while its publisher was paused (被网站拦截, 学校登录中途失效): its run
  * record has the school stage the batch gave it, no visit (batch.ts ``untried``).
@@ -219,6 +219,10 @@ export function renderFailuresText(summary, options = {}) {
             if (group.items.length > shown)
                 lines.push(`    …另 ${group.items.length - shown} 篇（--all 全部列出）`);
         }
+    }
+    // The app running the command kept the download browser from starting: what to do, once (record 732).
+    if (summary.groups.some((group) => group.code === CHROME_SANDBOX_BLOCKED)) {
+        lines.push("", `${schoolShortReason(CHROME_SANDBOX_BLOCKED)}：${CHROME_BLOCKED_HINT}`);
     }
     // Saved papers short of some files, apart from the failures (the batch's last line: 附录未下全).
     if (summary.supplementsMissing) {

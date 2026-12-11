@@ -23,7 +23,9 @@ from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
 from .challenge import detection as challenges
+from .driver import BrowserClosed, Error, close_on_error
 from .preview import ensure_enabled
+from .watchdog import BrowserUnresponsive
 
 
 # How long a keep-alive load of the article page may take, and how long the page then
@@ -67,8 +69,8 @@ class BatchBrowser:
     def open(self, downloader, *, relaunch=""):
         if self.window:
             return self._open_another(downloader)
-        # Its window closed: a browser one after another opens again; the other windows' Chrome, still there, stays.
-        if self.context is not None and not self.context.pages and not (self.parallel and _connected(self.context)):
+        # A parallel Chrome can have no page of ours and still be serving the other windows.
+        if self.context is not None and self._needs_restart():
             self.close()
         if self.context is None:
             if self.parallel:
@@ -77,19 +79,44 @@ class BatchBrowser:
                 downloader.article.settings.use_shared_downloads(self.downloads)
             started = time.time()
             self.context = downloader.browser_session.launch_context(relaunch=relaunch)
-            self.info = downloader.browser_session.browser
-            if self.parallel:
-                from ..engine.batch_common import _resolve_profile_dir
+            with close_on_error(self.close):
+                self.info = downloader.browser_session.browser
+                if self.parallel:
+                    from ..engine.batch_common import _resolve_profile_dir
 
-                self.endpoint = _backend().devtools_endpoint(_resolve_profile_dir(downloader.article.settings.config, None), started)
-                self.ready.set()
+                    self.context.on("close", self._closed)
+                    profile = _resolve_profile_dir(downloader.article.settings.config, None)
+                    self.endpoint = _backend().devtools_endpoint(profile, started)
+                    if not self.endpoint:
+                        if not _connected(self.context):
+                            raise BrowserClosed("Chrome closed before opening its debugging port")
+                        raise BrowserUnresponsive("Chrome did not publish its debugging port")
+                self._ensure_page()
+                if self.parallel:
+                    if not _connected(self.context):
+                        raise BrowserClosed("Chrome closed while preparing its first window")
+                    self.ready.set()
         else:
             downloader.browser_session.browser = self.info
             ensure_enabled(self.context, downloader.article.settings.config)
+            self._ensure_page()
+        return self.context
+
+    def _needs_restart(self):
+        if self.parallel:
+            return not self.ready.is_set() or not _connected(self.context)
+        return not self.context.pages
+
+    def _closed(self, context):
+        # Playwright callback: signal only. Closing the driver and starting another belong to the
+        # next job on the owner thread, outside the dispatcher's running event loop.
+        if context is self.context:
+            self.ready.clear()
+
+    def _ensure_page(self):
         if self.page is None or self.page.is_closed():
             self.page = self.context.new_page()
             self._page_target = _page_target(self.context, self.page) if self.first.endpoint else ""
-        return self.context
 
     def _open_another(self, downloader):
         """A window after the first: its driver connected to the first window's Chrome, its page a window of its own.
@@ -98,26 +125,36 @@ class BatchBrowser:
         and each waited 180 s for a first window that had no paper (Windows, 2026-12-07)."""
         first = self.first
         starting = first.starter(downloader) if first.starter is not None and not first.ready.is_set() else None
-        if not _first_ready(first, starting) or not first.endpoint or first.context is None:
-            raise RuntimeError("the batch's first window has no browser to join")
+        if not _first_ready(first, starting):
+            raise BrowserUnresponsive("the batch's first window did not become ready")
+        endpoint = first.endpoint
+        if not endpoint or first.context is None:
+            raise BrowserClosed("the batch's first window closed before joining")
         # Gone, or the first window started Chrome again (another school, its last sign-in forgotten): this one's
         # Chrome closed with it. A paper going on with it failed at once as 浏览器被关闭 (user's Mac, 2026-11-29).
-        if self.context is not None and (not _connected(self.context) or self._joined != first.endpoint):
+        if self.context is not None and (not _connected(self.context) or self._joined != endpoint):
             self.disconnect()
         if self.context is None:
             from . import watchdog
 
             watchdog.install()
-            self._driver, self.context = _backend().connect_window(first.endpoint, first.downloads)
-            self._joined = first.endpoint
+            try:
+                self._driver, self.context = _backend().connect_window(endpoint, first.downloads)
+            except Error as exc:
+                if "connect ECONNREFUSED 127.0.0.1:" not in str(exc):
+                    raise
+                # The local DevTools listener vanished between the ready signal and this connection.
+                if first.endpoint == endpoint:
+                    first.ready.clear()
+                raise BrowserClosed("the batch's Chrome refused its debugging connection") from exc
+            self._joined = endpoint
             from .challenge.local.interaction import prepare_context
 
-            prepare_context(self.context)
+            with close_on_error(self.disconnect):
+                prepare_context(self.context)
         downloader.browser_session.browser = first.info
         downloader.browser_session.browser_start = {"window": self.window}
-        if self.page is None or self.page.is_closed():
-            self.page = self.context.new_page()
-            self._page_target = _page_target(self.context, self.page) if self.first.endpoint else ""
+        self._ensure_page()
         return self.context
 
     def keep_session(self):
@@ -219,9 +256,13 @@ class BatchBrowser:
         return True
 
     def finish_item(self):
+        # A failed relaunch can leave no context. Preserve its exception through the bridge's finally.
+        context = self.context
+        if context is None:
+            return
         # Keep the original tab and its native window. Article/PDF/login
         # popups cannot leak into the next publisher's page detection.
-        for page in self.context.pages:
+        for page in context.pages:
             if page is not self.page and not page.is_closed():
                 page.close()
 
@@ -240,6 +281,7 @@ class BatchBrowser:
         context, self.context, self.page, self.info = self.context, None, None, None
         self.ready.clear()
         self.endpoint = ""
+        self._page_target = ""
         if context is not None:
             context.close()
 
@@ -271,7 +313,8 @@ def _first_ready(first, starting=None) -> bool:
     while not first.ready.wait(max(0.0, min(0.2, deadline - time.monotonic()))):
         if starting is not None and starting.done():
             starting.result()
-            starting = None  # done without starting it: a paper of the first window may yet
+            if not first.ready.is_set():
+                raise BrowserClosed("the batch's Chrome closed before joining")
         if time.monotonic() >= deadline:
             return False
     return True

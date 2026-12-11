@@ -42,6 +42,16 @@ chrome_launch.install()
 
 
 @pytest.fixture(autouse=True)
+def _chrome_sandbox_as_on_a_normal_machine(monkeypatch):
+    """Chrome starts with its own sandbox, whatever sandbox this test process runs in; a test that turns it off for its
+    process gets it back (record 732)."""
+    from paper_search_school.browser import backend
+
+    monkeypatch.setattr(backend, "outer_sandbox", lambda: "", raising=False)
+    monkeypatch.setattr(backend, "_sandbox_off", "", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _each_test_on_a_new_browser_thread():
     """Each test starts as a new browser thread would: the watchdog's state of this thread fresh (no work queued for
     it, no skip or stop, no slow-call callback, not a window's). A worker process runs all its tests on one thread:

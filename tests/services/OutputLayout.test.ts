@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, realpathSync, symlinkSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, realpathSync, symlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename, relative, resolve } from 'node:path';
@@ -134,6 +134,21 @@ describe('download output layout', () => {
     removeWorkFolder(kept);
     expect(readdirSync(kept.paperDir)).toEqual(['Nature_2026_A useful article.pdf']);
   });
+
+  // A folder whose parent cannot be written: rmdir is refused, as WorkBuddy's delete broker refused it (EISDIR).
+  (process.platform === 'win32' || process.getuid?.() === 0 ? it.skip : it)(
+    "leaves an empty paper folder the system will not remove, the paper unaffected (record 732)", () => {
+      // WorkBuddy, 2026-12-11: every empty paper folder's removal failed, and 12 saved PDFs were counted failed.
+      const layout = createOutputLayout(root(), '10.1000/kept-folder', metadata, false, {flat: true});
+      mkdirSync(layout.paperDir, {recursive: true});
+      chmodSync(dirname(layout.paperDir), 0o555);
+      try {
+        expect(() => removeWorkFolder(layout)).not.toThrow();
+        expect(existsSync(layout.paperDir)).toBe(true);
+      } finally {
+        chmodSync(dirname(layout.paperDir), 0o755);
+      }
+    });
 
   it("gives a paper a folder only once a supplementary file is saved", async () => {
     // A folder per paper only for papers with supplementary files (user, 2026-11-11).

@@ -59,6 +59,8 @@ const CLASS_OF_CODE: Readonly<Record<string, FailureClass>> = {
   cnki_overseas_site: "user_side",
   // Neither Google Chrome nor Microsoft Edge on this computer: the user installs Chrome (browser/backend.py).
   browser_missing: "user_side",
+  // The app running the command keeps the download browser from starting (macOS, record 732): run it in Terminal.
+  chrome_sandbox_blocked: "user_side",
   login_page_closed: "user_side",
   browser_closed: "user_side",
   profile_busy: "user_side",

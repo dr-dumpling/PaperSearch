@@ -8,7 +8,7 @@ export function createSchoolBackend(command) {
     });
 }
 export { browserProfileInUse, DOWNLOAD_LOCK_FILE, isStaleDownloadLock, LEGACY_SCHOOL_DATA_DIR, paperSearchDataHome, markdownProEntry, resolveDefaultSchoolProfileDir, SCHOOL_BACKEND_UTF8_ENV, schoolLoginEnv, takeDownloadLock, } from "./SchoolBackendClient.js";
-export { blockedBySite, blockedUntriedDetails, CHALLENGE_TYPE_LABELS, schoolAttemptDetails, schoolShortReason, stoppedNote, schoolReasonDetail, schoolReasonWithDetail, supplementShortReason, unrecognisedVerification } from "./SchoolAttempt.js";
+export { blockedBySite, blockedUntriedDetails, CHALLENGE_TYPE_LABELS, CHROME_BLOCKED_HINT, CHROME_SANDBOX_BLOCKED, schoolAttemptDetails, schoolShortReason, stoppedNote, schoolReasonDetail, schoolReasonWithDetail, supplementShortReason, unrecognisedVerification } from "./SchoolAttempt.js";
 export { backendBaseEnvironment } from "./StdioRpcClient.js";
 export { autoSignInSchools } from "./savedSignIns.js";
 export { languageOf, systemLanguage, systemLocale, WINDOW_LANGUAGES, windowLanguage } from "./windowLanguage.js";

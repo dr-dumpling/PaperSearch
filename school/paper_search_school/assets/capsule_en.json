@@ -958,6 +958,8 @@
   "补充更多正文片段，申请较麻烦，可不填": "More snippets; slow to get, optional",
   "学校没有权限": "No school access",
   "浏览器被关或占用": "Browser closed or busy",
+  "运行环境挡住了浏览器": "Blocked by environment",
+  "请在系统终端（macOS 的“终端”、Windows 的 PowerShell）里运行同一条下载命令": "Run the same download command in the system terminal (Terminal on macOS, PowerShell on Windows)",
   "学校账号有问题": "School account issue",
   "网站出错": "Site error",
   "学校登录已过期": "School login expired",

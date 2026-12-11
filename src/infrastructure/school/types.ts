@@ -340,6 +340,8 @@ export interface SchoolTrace {
    * saved: every later call of that backend fails at once, so the next download starts another.
    */
   browserStopped?: boolean;
+  /** chrome_sandbox_blocked, found by an earlier download of the same backend client: its note says what to do, once. */
+  chromeBlockedBefore?: boolean;
   /** The school a saved PDF's download signed in with, the default one too: the run log names it. */
   school?: string;
   record?: string;
