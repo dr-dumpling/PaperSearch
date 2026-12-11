@@ -9,8 +9,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from paper_search_school import markdown_report as mr
-from paper_search_school import progress_capsule as capsule
+from paper_search_school.diagnostics import markdown_report as mr
+from paper_search_school.ui import progress_capsule as capsule
 
 CONFIG = {'school_name': '红木兰大学', 'idp_entity_id': 'https://idp.hongmulan.example/idp/shibboleth'}
 PAGE = '''<html><head><meta name="citation_reference" content="x"><script>token="secret1"</script></head>
@@ -168,7 +168,7 @@ def test_the_windows_one_button_exports_beside_the_batch_and_opens_the_issue(tmp
     api = capsule.Api(MagicMock(), MagicMock(), MagicMock())
     with patch.object(capsule, 'read_papers', return_value=listed), \
             patch.object(capsule, 'read_state', return_value={'batch_id': 'b1', 'status': 'done'}), \
-            patch('paper_search_school.config.load_config', return_value=CONFIG), \
+            patch('paper_search_school.settings.config.load_config', return_value=CONFIG), \
             patch.object(capsule.progress_view, 'reveal_file', return_value=True) as shown, \
             patch('webbrowser.open', return_value=True) as browser:
         said = api.markdown_issue()

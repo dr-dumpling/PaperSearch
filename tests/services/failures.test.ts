@@ -61,7 +61,7 @@ describe("paper-search failures", () => {
     expect(text).toContain("失败汇总：2026-10-31 至 2026-11-01，2 个批次；机构下载失败 3 篇（另有 1 篇没有走到机构下载）");
     expect(text).toContain("没权限（学校用不了这篇，批量最后换下一所学校再试）  2");
     expect(text).toContain("    依据：Hong Mu-lan University does not subscribe to this content");
-    expect(text).toContain("原因不明（批量最后再试一次，留诊断记录）  1");
+    expect(text).toContain("原因不明（留诊断记录；开了“失败后自动重试”时批量最后再试一次）  1");
     expect(text).toContain("    10.1080/0142159x.2026.2752868  停在 pdf_candidate\n      /runs/download_failed/diagnostic.json");
     expect(text).toContain("paper-search failures --export <文件.zip>");
   });
@@ -167,10 +167,11 @@ it("tells a saved paper short of a file apart from the failures, as the batch co
   expect([summary.failed, summary.classes.unexplained, summary.classes.external]).toEqual([1, 0, 0]);
   expect(summary.groups.map((g) => [g.failureClass, g.code])).toEqual([["no_access", "entitlement_missing"]]);
   expect(summary.supplementsMissing).toBe(2);
-  expect(summary.supplementGroups.map((g) => [g.failureClass, g.reason, g.code, g.count])).toEqual([
-    // A file the page links that the site answers 404 for: the site's (外部原因), not 原因不明.
-    ["external", "出版社网站出错", "http_404", 1],
-    ["unexplained", "附录没下载成功", "figshare_request_failed", 1],
+  expect(summary.supplementGroups.map((g) => [g.failureClass, g.reason, g.detail, g.code, g.count])).toEqual([
+    // A file the page links that the site answers 404 for: the site's (外部原因), not 原因不明; its merged wording's own
+    // cause after it (2026-12-11).
+    ["external", "网站出错", "出版社网站出错", "http_404", 1],
+    ["unexplained", "附录没下载成功", undefined, "figshare_request_failed", 1],
   ]);
   // Where the paper's visit stopped is not where its file failed.
   expect(summary.supplementGroups[0].items[0]).toEqual({ doi: "10.1161/circoutcomes.125.012945", runId: "20261123-022637-c8baa6",
@@ -179,12 +180,35 @@ it("tells a saved paper short of a file apart from the failures, as the batch co
   expect(text).toContain("机构下载失败 1 篇");
   expect(text).not.toContain("停在 pdf_saved");
   expect(text).toContain("附录未下全  2（正文已保存，不算失败）\n"
-    + "  AHA Journals · www.ahajournals.org · 出版社网站出错 · http_404  1\n    10.1161/circoutcomes.125.012945");
+    + "  AHA Journals · www.ahajournals.org · 网站出错（出版社网站出错） · http_404  1\n    10.1161/circoutcomes.125.012945");
   expect(text).toContain("  PLOS · journals.plos.org · 附录没下载成功 · figshare_request_failed  1\n    10.1371/journal.pone.0000001");
   // One left to look into (附录没下载成功 is 原因不明): the export's hint.
   expect(text).toContain("paper-search failures --export <文件.zip>");
 });
 
+
+it("lists a paper saved with a PDF to check apart, not as failed, also from a record that said it failed (PDF 待核对, 2026-12-11)", () => {
+  const root = mkdtempSync(join(tmpdir(), "failures-review-"));
+  const unverified = (path: string, saved?: true) => ({ review: { path, reason: "pdf_identity_unverified", ...(saved ? { saved } : {}) },
+    stages: [entitled("pdf_identity_unverified", "Wiley", "https://onlinelibrary.wiley.com/doi/pdf/10.1002/x")] });
+  run(root, "20261211-100000-cccccc", [
+    // Saved as its main text (a copy in the run's diagnostics); before 2026-12-11, recorded failed, in the diagnostics alone.
+    { doi: "10.1002/new", status: "ok", path: "/papers/new.pdf", ...unverified("/runs/r/diagnostics/new_review.pdf", true) },
+    { doi: "10.1002/old", status: "error", ...unverified("/runs/r/diagnostics/old_review.pdf") },
+    // Another paper's PDF: a failure.
+    { doi: "10.1002/wrong", status: "error", review: { path: "/runs/r/diagnostics/wrong_review.pdf", reason: "pdf_identity_mismatch" },
+      stages: [entitled("pdf_identity_mismatch", "Wiley", "https://onlinelibrary.wiley.com/doi/pdf/10.1002/wrong")] },
+  ]);
+  const summary = summarizeFailures(root);
+  expect([summary.failed, summary.pdfToReview]).toEqual([1, 2]);
+  expect(summary.groups.map((g) => g.code)).toEqual(["pdf_identity_mismatch"]);
+  expect(summary.reviews).toEqual([
+    { doi: "10.1002/new", runId: "20261211-100000-cccccc", path: "/papers/new.pdf" },
+    { doi: "10.1002/old", runId: "20261211-100000-cccccc", path: "/runs/r/diagnostics/old_review.pdf" }]);
+  const text = renderFailuresText(summary);
+  expect(text).toContain("机构下载失败 1 篇");
+  expect(text).toContain("PDF 待核对  2（已保存，不算失败；首页没认出是这篇，请打开看一眼）\n    10.1002/new\n      /papers/new.pdf");
+});
 
 it("reclassifies legacy subscription labels when the known failure code was corrected", () => {
   const root = mkdtempSync(join(tmpdir(), "failures-legacy-"));

@@ -11,4 +11,4 @@ else
   exit 1
 fi
 export PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}"
-exec "$PY" -m paper_search_school.cli "$@"
+exec "$PY" -m paper_search_school.entrypoints.cli "$@"

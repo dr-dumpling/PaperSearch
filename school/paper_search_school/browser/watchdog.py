@@ -28,10 +28,16 @@ client takes the batch's next papers to a new backend once they are done. Ending
 them all, or stopping the watch after the first, left another window's stuck call
 waiting for the 20-minute item timeout (Windows, 2026-11-30).
 
-A call cancelled here that still has not returned ``CANCEL_GRACE_SEC`` later means
-the driver no longer answers at all: the backend exits (:func:`_stuck_past_cancel`),
-its browser closing with the driver, and the client takes the batch's next papers
-to a new backend.
+Patchright, cancelling a call, sends the driver an abort and waits for the driver's
+answer; a step of the driver the abort does not reach never answers it (Playwright's
+screenshot waits for every frame's utility world with neither its timeout nor the
+abort), and the call never returned. A call cancelled here that has not returned
+``ABORT_GRACE_SEC`` later is cancelled again (:func:`_cancel_again`), which ends that
+wait: the call returns as cancelled, its paper ends, the driver keeps the step it
+never finishes. A call that still has not returned ``CANCEL_GRACE_SEC`` after the first
+cancel means the thread itself no longer answers: the backend exits
+(:func:`_stuck_past_cancel`), its browser closing with the driver, and the client takes
+the batch's next papers to a new backend.
 """
 from __future__ import annotations
 
@@ -61,6 +67,9 @@ _inflight: dict[int, tuple[float, str, list[str], Any, Any, Any]] = {}
 _call_deadlines: dict[int, tuple[float, str]] = {}
 # Calls dropped by :func:`abandon`: they end in :class:`CallAbandoned`.
 _abandoned: set[int] = set()
+# Each greenlet's limits (:func:`call_limit`) in force, each an Event set once its time has run out: a call the greenlet
+# starts after that is abandoned before it is sent.
+_limits: dict[Any, list[threading.Event]] = {}
 _local = threading.local()
 _installed = False
 # A browser call longer than this is reported to ``on_slow_call(name, seconds,
@@ -74,6 +83,10 @@ SLOW_CALL_SEC = 10
 CANCEL_GRACE_SEC = 30
 #: The backend's exit code then, for its log and the client.
 STUCK_EXIT_CODE = 75
+# A cancelled call not returned after this is cancelled again (and again, until CANCEL_GRACE_SEC): the driver had not
+# answered patchright's abort. A diagnostic's Page.screenshot, cancelled at its page budget, never returned, and 30 s
+# later the backend exited with three other windows' papers (Windows, 2026-12-07).
+ABORT_GRACE_SEC = 5
 fired: dict[str, Any] | None = None
 
 
@@ -102,6 +115,9 @@ _states: dict[int, _ThreadState] = {}
 _window_cancelled: set[int] = set()
 # When each call was cancelled by check (window or process), while it has not returned.
 _cancelled_at: dict[int, float] = {}
+# Each call cancelled here (check, abandon, interrupt) while it has not returned: when it was last cancelled, its
+# event loop and coroutine, its name (_cancel_again).
+_cancelling: dict[int, tuple[float, Any, Any, str]] = {}
 
 
 def _thread() -> int:
@@ -216,26 +232,39 @@ def abandon(owners: set) -> int:
         _abandoned.add(key)
         _inflight.pop(key, None)
         _call_deadlines.pop(key, None)
-        loop, coro = entry[3], entry[4]
-        if loop is not None and not loop.is_closed():
-            loop.call_soon_threadsafe(_cancel, coro)
+        _cancel_call(key, entry)
         count += 1
     return count
 
 
 @contextmanager
 def call_limit(seconds: float):
-    """Abandon this greenlet's calls still running after ``seconds`` (:func:`abandon`):
-    for calls whose answer is optional, such as a preview frame."""
+    """Abandon this greenlet's calls still running after ``seconds`` (:func:`abandon`), and any it starts after that
+    before it is sent: for calls whose answer is optional, such as a preview frame. A call started once the time had
+    run out went on without a limit (the thread busy past it before its call): a page's never-answered read then
+    waited for the 90 s watch, and the maintainers' audit, timing its own steps, ended the process (a parallel test
+    run's worker, 2026-12-10)."""
     owners: set = set()
-    timer = threading.Timer(seconds, abandon, args=(owners,))
+    passed = threading.Event()
+
+    def run_out() -> None:
+        passed.set()  # before the calls running are gathered: a call registered after that sees it
+        abandon(owners)
+
+    timer = threading.Timer(seconds, run_out)
     timer.daemon = True
+    me = _greenlet()
+    mine = _limits.setdefault(me, []) if me is not None else []
+    mine.append(passed)
     with owned_by(owners):
         timer.start()
         try:
             yield
         finally:
             timer.cancel()
+            mine.remove(passed)
+            if me is not None and not mine:
+                _limits.pop(me, None)
 
 
 @contextmanager
@@ -344,10 +373,15 @@ def install(limit_sec: float = LIMIT_SEC) -> None:
                     coro.close()
                     raise BrowserBudgetExhausted(f"{label} exhausted its page budget before {name}")
                 _call_deadlines[key] = (deadline, label)
+            caller = _greenlet()
             _inflight[key] = (started, name, traceback.format_stack(limit=8)[:-1],
-                              getattr(self, "_loop", None), coro, _greenlet(), threading.get_ident())
+                              getattr(self, "_loop", None), coro, caller, threading.get_ident())
             ended = "returned"
             try:
+                # Looked at once it is in _inflight: a limit running out meanwhile abandons it there (call_limit).
+                if caller is not None and any(limit.is_set() for limit in _limits.get(caller, ())):
+                    coro.close()
+                    raise CallAbandoned(name)
                 return original(self, coro)
             except asyncio.CancelledError:
                 ended = "cancelled"
@@ -367,6 +401,7 @@ def install(limit_sec: float = LIMIT_SEC) -> None:
                 _abandoned.discard(key)
                 _window_cancelled.discard(key)
                 _cancelled_at.pop(key, None)
+                _cancelling.pop(key, None)
                 elapsed = time.monotonic() - started
                 period = state.period
                 period["calls"] += 1
@@ -398,9 +433,38 @@ def _watch(limit_sec: float) -> None:
     # Also after the process's calls were ended (check is True then): a cancelled call that never returns.
     while True:
         check(limit_sec)
-        if _stuck_past_cancel(time.monotonic()):
+        now = time.monotonic()
+        _cancel_again(now)
+        if _stuck_past_cancel(now):
             return
         time.sleep(0.25)
+
+
+def _cancel_call(key: int, entry: tuple, now: float | None = None) -> None:
+    """Cancel the call ``key`` (its ``_inflight`` entry), and again while it has not returned (:func:`_cancel_again`)."""
+    loop, coro = entry[3], entry[4]
+    if loop is None or loop.is_closed():
+        return
+    _cancelling[key] = (time.monotonic() if now is None else now, loop, coro, entry[1])
+    loop.call_soon_threadsafe(_cancel, coro)
+
+
+def _cancel_again(now: float, grace_sec: float = ABORT_GRACE_SEC) -> int:
+    """Cancel once more each call cancelled ``grace_sec`` ago that has not returned. Patchright, cancelling a call,
+    sends the driver an abort and waits for its answer; a driver step the abort does not reach never answers, and a
+    second cancel ends that wait (patchright's Connection._abort). Returns how many were cancelled again."""
+    count = 0
+    for key, (at, loop, coro, name) in list(_cancelling.items()):
+        if key not in _inflight and key not in _abandoned:
+            _cancelling.pop(key, None)  # it returned meanwhile
+            continue
+        if now - at < grace_sec or loop.is_closed():
+            continue
+        _cancelling[key] = (now, loop, coro, name)
+        log.info("browser_call_cancelled_again: %s did not end within %ss of its cancel", name, int(grace_sec))
+        loop.call_soon_threadsafe(_cancel, coro)
+        count += 1
+    return count
 
 
 def _stuck_past_cancel(now: float, grace_sec: float = CANCEL_GRACE_SEC) -> bool:
@@ -415,7 +479,7 @@ def _stuck_past_cancel(now: float, grace_sec: float = CANCEL_GRACE_SEC) -> bool:
     log.warning("browser_stuck: %s cancelled %ss ago (running %ss) has not returned; the backend exits; caller:\n%s",
                 name, int(now - at), int(now - started), "".join(entry[2]))
     try:
-        from ..log import dump_stacks
+        from ..utils.log import dump_stacks
 
         dump_stacks(f"browser_stuck: {name} cancelled {int(now - at)}s ago has not returned")
     finally:
@@ -452,16 +516,14 @@ def _end_window(state: _ThreadState, key: int, entry: tuple, deadlines: dict, no
         code = "browser_operation_timeout" if ended.get("operation") else "browser_unresponsive"
         log.warning("%s (one window): %s waited %ss; operation=%s; caller:\n%s", code, ended["call"],
                     ended["seconds"], ended.get("operation", ""), "".join(entry[2]))
-        from ..log import dump_stacks
+        from ..utils.log import dump_stacks
 
         dump_stacks(f"{code} (one window): {ended['call']} waited {ended['seconds']}s")
     for other_key, other in list(_inflight.items()):
         if len(other) > 6 and other[6] == entry[6] and other_key not in _window_cancelled:
             _window_cancelled.add(other_key)
             _cancelled_at.setdefault(other_key, now)
-            loop, coro = other[3], other[4]
-            if loop is not None and not loop.is_closed():
-                loop.call_soon_threadsafe(_cancel, coro)
+            _cancel_call(other_key, other, now)
 
 
 def check(limit_sec: float) -> bool:
@@ -492,12 +554,12 @@ def check(limit_sec: float) -> bool:
     log.warning("%s: %s waited %ss; operation=%s; caller:\n%s", failure_code(), name,
                 fired["seconds"], fired.get("operation", ""), "".join(stack))
     # Every thread's stack, for the cause of the hang (still unknown, 2026-11-01).
-    from ..log import dump_stacks
+    from ..utils.log import dump_stacks
 
     dump_stacks(f"{failure_code()}: {name} waited {fired['seconds']}s")
     if loop is not None and not loop.is_closed():
         _cancelled_at.setdefault(key, now)
-        loop.call_soon_threadsafe(_cancel, coro)
+        _cancel_call(key, entry, now)
     return True
 
 
@@ -507,10 +569,9 @@ def interrupt(exc: BaseException, thread: int | None = None) -> None:
     until :func:`clear_interrupt`. Another window's paper goes on."""
     key = _thread() if thread is None else thread
     _state(key).interrupted = exc
-    for entry in list(_inflight.values()):
-        loop, coro, owner = entry[3], entry[4], entry[6]
-        if owner == key and loop is not None and not loop.is_closed():
-            loop.call_soon_threadsafe(_cancel, coro)
+    for call, entry in list(_inflight.items()):
+        if entry[6] == key:
+            _cancel_call(call, entry)
 
 
 def clear_interrupt() -> None:

@@ -1,9 +1,10 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "@jest/globals";
 import { downloadBatch } from "../../src/capabilities/download/batch/batch.js";
-import { batchFolderName, INDEX_FILE, RUN_FOLDER, writeIndex } from "../../src/capabilities/download/batch/batchFolder.js";
+import { batchFolderName, INDEX_FILE, writeIndex } from "../../src/capabilities/download/batch/batchFolder.js";
+import { RUN_FOLDER } from "../../src/infrastructure/runlog/runFolder.js";
 import { batchSaveFolder } from "../../src/capabilities/download/handler.js";
 import type { DownloadTier } from "../../src/capabilities/download/content/pdf/DownloadTier.js";
 
@@ -66,5 +67,28 @@ describe("a batch's own folder", () => {
     const rows = csv(folder);
     expect(rows).toHaveLength(3);
     expect(rows[2]).toMatch(/^2,10\.1000\/b,"Hips, ""and"" more",成功,"未知期刊_未知年份_Hips, _and_ more\.pdf",/);
+  });
+
+  it("says each reason's own cause and which tables a Markdown lacked in its list (2026-12-11)", () => {
+    const folder = join(root, "causes");
+    const run = join(folder, RUN_FOLDER, "20261211-120000-abcdef");
+    mkdirSync(run, { recursive: true });
+    writeFileSync(join(run, "run.json"), JSON.stringify({ runId: "20261211-120000-abcdef", kind: "download_batch", startedAt: "2026-12-11T12:00:00Z" }));
+    writeFileSync(join(run, "items.jsonl"), [
+      { index: 1, doi: "10.1136/a", paperId: "10.1136/a", status: "ok", path: join(folder, "A.pdf"),
+        stages: [{ stage: "markdown", status: "error", code: "tables_missing", tablesPrepared: "0/2 tables; T1 http 429, T2 http 429" }] },
+      { index: 2, doi: "10.1136/b", paperId: "10.1136/b", status: "error",
+        stages: [{ stage: "entitled_access", status: "error", code: "institution_federation_unavailable" }] },
+    ].map((item) => JSON.stringify(item)).join("\n") + "\n");
+    const edition = process.env.PAPER_SEARCH_PRO_FEATURES;
+    process.env.PAPER_SEARCH_PRO_FEATURES = "1";
+    try {
+      writeIndex(folder);
+    } finally {
+      process.env.PAPER_SEARCH_PRO_FEATURES = edition;
+    }
+    const rows = csv(folder);
+    expect(rows[1]).toContain(",未生成：图或表没取到（缺表 T1、T2（网站答 429））,");
+    expect(rows[2]).toContain(",失败,,,,,学校没有权限（出版社没开通本校）,");
   });
 });

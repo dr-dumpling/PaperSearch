@@ -1,8 +1,8 @@
-import type { Searchers } from "../../core/searchers.js";
+import type { Searchers } from "../../registry/searchers.js";
 import { downloadWithFallback } from "./content/pdf/OpenAccessFallbackService.js";
 import type { SchoolBackend } from "../../infrastructure/school/index.js";
 import { type DownloadWithFallbackOptions } from "./types.js";
-import { type DownloadBatchOptions } from "./batch/batch.js";
+import type { DownloadBatchOptions } from "./batch/batchTypes.js";
 /**
  * The folder of this download (runDownloadFolder). A caller's own serial batch, several calls with one batch id,
  * keeps the folder its first call got: remembered for two days in the run ledger's batch-folders.json. With the

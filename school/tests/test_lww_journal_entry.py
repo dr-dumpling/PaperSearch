@@ -49,7 +49,7 @@ class LwwJournalEntryTests(unittest.TestCase):
 
     def test_subscriber_panel_below_the_fold_is_signed_out_and_ovid_entry_is_used(self):
         self.page.goto(ARTICLE)
-        self.assertTrue(self.d._looks_logged_out(self.page))
-        self.assertTrue(self.d._click_sso_entry(self.page, self.result))
+        self.assertTrue(self.d.webpage.access.looks_logged_out(self.page))
+        self.assertTrue(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
         self.page.wait_for_url(OVID)
         self.assertEqual(self.requests, [ARTICLE, OVID])

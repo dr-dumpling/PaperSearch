@@ -7,7 +7,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from paper_search_school import entitlements, orchestrator, progress_reporter, school_test
+from paper_search_school.settings import entitlements
+from paper_search_school import orchestrator
+from paper_search_school.ui import progress_reporter
+from paper_search_school.schools import school_test
 
 SCHOOL = "https://idp.example.edu/idp/shibboleth"
 
@@ -34,6 +37,12 @@ class VerdictTests(unittest.TestCase):
                          {"ok": False, "title": "没有拿到全文", "detail": "页面或安全验证一直没有完成，换一篇或稍后再测"})
         self.assertEqual(judge({"error_type": "weird_new_kind"}, filled=False, refused=False),
                          {"ok": False, "title": "没有下载成功", "detail": "原因代码：weird_new_kind"})
+
+    def test_a_test_with_auto_sign_in_off_says_it_filled_nothing_in(self):
+        # 2026-12-10: 自动登录 off, the test opened the sign-in page, filled nothing in and said only 没有完成学校登录.
+        said = school_test.judge({"error_type": "login_timeout"}, filled=False, refused=False, off=True)
+        self.assertEqual(said, {"ok": False, "title": "没有完成学校登录", "detail": "自动登录关着，这次没有填写账号；打开自动登录再测"})
+        self.assertIn("浏览器里还是登录状态", school_test.judge({"success": True}, filled=False, refused=False, off=True)["detail"])
 
 
 class Reply:
@@ -108,7 +117,7 @@ class FreshDownloadTests(unittest.TestCase):
 
         cached = {"success": True, "file": __file__}
         signed = []
-        with patch("paper_search_school.cold_start.before_sign_in", side_effect=lambda c, always=False: signed.append(always) or ""), \
+        with patch("paper_search_school.schools.cold_start.before_sign_in", side_effect=lambda c, always=False: signed.append(always) or ""), \
                 patch.object(orchestrator, "load_config", side_effect=lambda: dict(config)), \
                 patch.object(orchestrator, "cache_get", return_value=cached) as got, \
                 patch.object(orchestrator, "cache_set") as kept, patch.object(orchestrator, "try_institutional", side_effect=fetched), \
@@ -125,7 +134,7 @@ class FreshDownloadTests(unittest.TestCase):
             kept.assert_called_once()
         # A test starts signed out; a download forgets only another school's sign-in (cold_start.before_sign_in).
         self.assertEqual(signed, [True, False])
-        with patch("paper_search_school.cold_start.before_sign_in", return_value="busy"), \
+        with patch("paper_search_school.schools.cold_start.before_sign_in", return_value="busy"), \
                 patch.object(orchestrator, "load_config", side_effect=lambda: dict(config)), \
                 patch.object(orchestrator, "try_institutional", side_effect=AssertionError("no download while the browser is open")):
             busy = orchestrator.download_institutional("10.1000/test", folder, fresh=True)
@@ -180,7 +189,7 @@ class SchoolTestProcessTests(unittest.TestCase):
         test = school_test.SchoolTest(popen=lambda command, **kw: commands.append(command) or process)
         started = test.start(SCHOOL, "10.1000/a")
         self.assertEqual((started["state"], started["key"], started["step"]), ("running", SCHOOL, 0))
-        self.assertEqual(commands[0][-6:], ["paper_search_school.cli", "school-test", "--school", SCHOOL, "--doi", "10.1000/a"])
+        self.assertEqual(commands[0][-6:], ["paper_search_school.entrypoints.cli", "school-test", "--school", SCHOOL, "--doi", "10.1000/a"])
         # Where the download is, from the progress file the test's process writes.
         progress_reporter._atomic_write({"task": school_test.TASK, "current": "10.1000/a", "status": "running", "run_id": "r1",
                                          "stage": "waiting_login", "phase": "正在尝试机构登录", "attention": {}})
@@ -194,6 +203,14 @@ class SchoolTestProcessTests(unittest.TestCase):
         self.assertEqual((done["ok"], done["title"], done["seconds"]), (True, "登录和下载都正常", 38))
         test.forget()
         self.assertEqual(test.state(), {"state": "idle"})
+
+    def test_a_test_with_auto_sign_in_off_says_so_while_it_runs(self):
+        process = FakeProcess()
+        with patch.object(school_test, "_filling_off", return_value=True):
+            test = school_test.SchoolTest(popen=lambda *a, **kw: process)
+            self.assertTrue(test.start(SCHOOL, "10.1000/a")["off"])  # the page says it while the test runs
+        process.end()
+        self._until(test, "done")
 
     def test_not_while_a_download_runs(self):
         progress_reporter._atomic_write({"task": "批量下载", "status": "running", "current": "10.1000/x"})

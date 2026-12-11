@@ -53,7 +53,8 @@ export class OpenReviewSearcher extends PaperSource {
     try {
       const params: Record<string, unknown> = {
         term: query,
-        limit: Math.min(options.maxResults || 10, 100)
+        // Year, author and venue are checked here on what comes back: ask for a full page then.
+        limit: options.year || options.author || options.journal || options.venue ? 100 : Math.min(options.maxResults || 10, 100)
       };
 
       const response = await ErrorHandler.retryWithBackoff(
@@ -93,7 +94,7 @@ export class OpenReviewSearcher extends PaperSource {
     const doi = this.extractDoi(htmlValue) || this.extractDoi(this.asString(this.contentValue(content, 'doi')));
     const timestamp = note.pdate || note.cdate || note.tcdate || note.tmdate;
     const publishedDate = timestamp ? new Date(timestamp) : null;
-    const year = publishedDate?.getFullYear();
+    const year = publishedDate?.getUTCFullYear();
     const url = note.forum || note.id ? `https://openreview.net/forum?id=${note.forum || note.id}` : htmlValue;
 
     return PaperFactory.create({

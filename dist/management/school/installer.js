@@ -26,11 +26,13 @@ export function readInstallRecord(paths) {
         return undefined;
     }
 }
-export async function installSchool(host, options, context) {
+export async function installSchool(host, request, context) {
     const paths = runtimePaths(runtimeRoot(host.env, host.home), host.platform);
     if (adoptLegacyInstall(host, paths, context))
         host.log(RENAMED);
     let record = readInstallRecord(paths);
+    const options = { ...request, browser: request.browser ?? (record?.browser === "ego" ? "ego" : "chrome"),
+        firstInstall: !record?.finishedAt };
     if (record?.browser === "camoufox" && !options.force) {
         // Installed with Camoufox: its environment has no Patchright. Everything
         // from Python on is done again (ADR 0016).
@@ -503,7 +505,10 @@ async function writeConfig(host, paths, options, context, record) {
         }
     }
     context.setConfig("PAPER_SEARCH_SCHOOL_EXECUTABLE", paths.executable);
-    context.setConfig("PAPER_SEARCH_SCHOOL_ENABLED", "true");
+    // Turned on by the first install alone: a later one (--force, another browser) keeps the user's switch (settings audit,
+    // 2026-12-11: a reinstall turned back on an extension the user had turned off).
+    if (options.firstInstall)
+        context.setConfig("PAPER_SEARCH_SCHOOL_ENABLED", "true");
     await check(host.run(paths.executable, ["config", "set", "browser_backend", options.browser], { env: { SCHOOL_DATA_DIR: context.dataDir } }), "写入浏览器设置失败");
 }
 // The backend's own rule for "some institutional access is configured" (a federation);

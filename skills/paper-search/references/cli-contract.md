@@ -6,13 +6,14 @@ This file records the stable commands this Skill can rely on. Do not write comma
 
 - `paper-search` is the main command.
 - `paper-search --version`, `paper-search -v`, `paper-search version` show the installed version.
-- `paper-search --help`, `paper-search help` show usage.
+- `paper-search --help`, `paper-search help` show usage. `paper-search <command> --help` (or `paper-search help <command>`) shows only that command: its forms, examples and every parameter of the tool it calls; `paper-search run <tool> --help` shows that tool's parameters.
 - `paper-search tools --pretty` lists the tool names and parameter schemas that `run` can call directly.
 - Private API keys, emails and tokens are configured through `paper-search setup`, `paper-search config`, `.env` or shell environment variables, never written into Skill files.
 
 ## Top-level commands
 
-- `paper-search search <query> [--platform NAME] [--sources CSV] [--max-results N] [--year YEAR] [--pretty]`
+- `paper-search search <query> [--platform NAME] [--sources CSV] [--max-results N] [--year YEAR] [--sort-by date|citations] [--pretty]`
+  `--year` takes one year (`2020`), a range (`2018-2022`) or a year on (`2020-`: "since 2020").
 - `paper-search run <tool-name> --arg key=value --json-args '{"key":"value"}' [--pretty]`
   - Windows PowerShell strips the double quotes from arguments passed to programs, so JSON written directly reports `is not valid JSON`: write the JSON to a UTF-8 file and pass `--json-args '@<file path>'` (quote it, since it starts with `@`). Do not write another script to work around it.
 - `paper-search download <paper-id> --platform NAME [--save-path PATH] [--pretty]`
@@ -20,6 +21,8 @@ This file records the stable commands this Skill can rely on. Do not write comma
 - `paper-search metrics ...` is an alias of `journal-metrics`.
 - `paper-search status [--validate] [--pretty]`
 - `paper-search doctor [--validate] [--format text] [--pretty]`
+- `paper-search runs [--limit N] [--format text]`: the recent download runs, newest first; a run still going says how many papers are done.
+- `paper-search runs show <run ID|latest> [--format text]`: one run paper by paper, each step's result and time, and the slowest step; for a run still going, also its latest steps.
 - `paper-search failures [--run ID|--since YYYY-MM-DD|--runs N] [--doi DOI] [--export file.zip] [--all] [--format text] [--pretty]`
 - `paper-search update check [--format text] [--pretty]` (checks only, does not install)
 - `paper-search update install [--pretty]`: updates the copy in use to the latest version (npm's registry or npmmirror, whichever is faster); only after the user agrees
@@ -67,6 +70,7 @@ The names below can be used with `paper-search run <tool-name>`:
 - `search_medrxiv`
 - `search_semantic_scholar`
 - `search_semantic_snippets`
+- `search_snippets`
 - `get_paper_citations`
 - `get_paper_references`
 - `search_iacr`
@@ -108,7 +112,7 @@ The names below can be used with `paper-search run <tool-name>`:
 
 - JSON by default, for agents and scripts.
 - `--pretty` prints the JSON formatted.
-- `--format text` is for the top-level `doctor`, `failures`, `school`, `zotero`, `update check`, `update notes`, `config test`, `uninstall`, `settings` and `skills diff`, used when the user clearly needs a readable report.
+- `--format text` is for the top-level `doctor`, `runs`, `failures`, `school`, `zotero`, `update check`, `update notes`, `config test`, `uninstall`, `settings` and `skills diff`, used when the user clearly needs a readable report.
 - `--include-text` keeps the tool's raw text in the JSON, in the commands that support it.
 - Parse the JSON for decisions; use the text format only when the user needs a readable report.
 
@@ -119,6 +123,7 @@ The names below can be used with `paper-search run <tool-name>`:
   - a journal's articles of some years: `--where "SU=骨质疏松" --where "LY=中华骨科杂志" --from 2022 --to 2024 --type journal`;
   - an author at an institution, reviews left out: `--where "AU=张三" --where "AF=蓝杉大学" --where "NOT TI=综述"`.
   The tool takes the same as `conditions` (`[{field, values, op}]`), `yearFrom`, `yearTo` and `degree`; the answer's `expression` is what CNKI searched. CNKI's mainland site only: when CNKI sends the browser to its overseas site (`cnki_overseas_site`, usually a proxy in global mode), tell the user to retry on a mainland China network (with a proxy, its global mode off). With neither Google Chrome nor Microsoft Edge on the computer (`browser_missing`), tell the user to install Chrome first.
+- `cnki search` and `cnki download` refuse a flag they do not take, naming it; `paper-search cnki search --help` lists the flags. A search that did not run or did not finish (a verification not passed, the desktop extension missing) is a failed call (`ok:false`) with its reason.
 - `paper-search cnki download <cnki:id> --title <title> [--doi <DOI>] [--journal <name>] [--published <date>] [--folder-name <name>]` downloads one article; `--items <file>` takes a file with `search_cnki`'s results instead. Both run `download_cnki`.
 - A CNKI article is named `cnki:<id>` by the search; give its title with it, as the article is found on CNKI by its title.
 
@@ -127,13 +132,22 @@ The names below can be used with `paper-search run <tool-name>`:
 - `paper-search search` is the integrated metadata search entry.
 - `--platform NAME` queries one source; `--sources a,b,c` names several sources.
 - `--sources no-key` (aliases `free`, `no_key`) expands to Crossref, PubMed, Europe PMC, arXiv and OpenReview; it does not call Google Scholar, and plain metadata search needs no API key from the user.
+- `--sources <subject>` expands to the sources that cover a subject (`general`, `medicine`, `cs`, `engineering`, `physics`, `math`, `chemistry`, `economics`, `social`, `education`, `humanities`, each with aliases), and can be combined with named sources: `--sources economics,core`. The groups, every source, its key and the orders it takes: `references/search-sources.md`.
+- `--sort-by date` lists the newest first, `--sort-by citations` the most cited first, in the sources that take that order; the others keep their own and say so in `summary`.
+- A source that needs a key nobody has set is not searched and is not mentioned in `summary`; it is listed in `not_configured`, with its key in `not_configured_keys`.
 - `search_google_scholar` is still a best-effort web source that must be named explicitly: a single low-frequency client (default `SCHOLAR_RATE_LIMIT_RPS=0.5`), a limited number of transient retries, an in-process cache for one hour, and it recognizes verification pages; on a CAPTCHA or `/sorry` page it reports, and never retries blindly.
-- `--platform all` or `--sources all` only when recall matters more than precision.
+- `--platform all` or `--sources all` only when recall matters more than precision; what it leaves out: `references/search-sources.md`.
 - `search_papers` is the tool behind the integrated `search` command.
 - The count parameter of `search_semantic_snippets` is `limit`, not `maxResults`; it searches body, title and abstract snippets, not complete full texts.
+- `search_snippets` takes `query`, `sources` (`sciverse`, `semantic` or `all`; by default those whose key is set), `limit` (per source) and `year`, and returns `{summary, sources, results}`; it asks Sciverse with `SCIVERSE_API_TOKEN` and Semantic Scholar with `SEMANTIC_SCHOLAR_API_KEY`, and with neither key it fails, saying a key is needed.
 - `search_unpaywall` looks up open-access metadata by DOI and returns at most one record.
 - `search_scihub` looks up by DOI or URL; it is not a metadata search source.
 - `CORE_MAX_RESULTS_CAP` sets CORE's result cap, default `100`, maximum `500`; other sources keep their own caps.
+- A search of several sources answers with `source_details`, one entry per source: `returned`; `hits`, every record the source matched, given only where the source counts every match (PubMed, PubMed Central, Europe PMC and bioRxiv, medRxiv through it, OpenAlex, OSTI, EconBiz, ERIC, DOAJ, HAL, OSF); `hits_kind`: `exact`, `ranked` (a relevance list in which any one word may match, such as Crossref, Semantic Scholar and CORE: its own total says nothing about how many papers are relevant and is not given) or `unknown`; `more` when the source has more than it returned; `query_run`, the query as PubMed or PubMed Central ran it (their own term mapping, MeSH included); `unread`, records the source listed that could not be read; `order`, which papers it took (`relevance`, `relevance-recent`, `newest`, `most-cited`, or `unknown`, the source's own order); `error` when it failed; `not_configured` when it was not searched for want of a key. `truncated` is true when any source has more. `summary` is the report: the total after merging duplicates first; one line per source that answered (`EconBiz: 213 matches; took the top 10 by relevance`); `Could not search: …` with each reason (rate limited, timed out, bot check page, or the source's own message); and, when some source has more, that each gave its first N and more can be fetched. The message line says how many papers, sources and failures there were.
+- Crossref's peer-review reports ("Review for …"), figure and table DOIs and grants are not papers and are left out of its results, and those of the sources searched through it. A one-source search (`--platform NAME`, `search_<source>`) puts its source's line in its message.
+- OpenAlex without a key allows about 100 searches a day; when they are used up it says so ("today's free allowance is used up"), and a free `OPENALEX_API_KEY` gives ten times as many.
+- Europe PMC is slow at times: a search of several sources waits up to 75 seconds for it, and a 503 or a timeout is tried again three times, a few seconds apart. It also holds preprints (medRxiv, bioRxiv, Research Square and others). The `medrxiv` and `biorxiv` sources search words through Europe PMC, all years; with `days` or `category` they list the server's recent postings instead.
+- A source that answers with something other than results (DBLP's bot check page, for one) is a failed source with that reason, never "0 found"; so is a filter a source refuses (Springer without premium access).
 
 ## Citation expansion
 
@@ -155,7 +169,7 @@ paper-search run get_paper_references --arg doi="10.1038/nature12373" --pretty
 
 `download_paper` and `download_with_fallback` use the same download funnel; the source's own download belongs to the `primary` layer and is tried at most once.
 
-The fixed order is `primary -> direct_pdf_url -> repositories -> unpaywall -> publisher_api -> scihub -> entitled_access -> preprint`. When Sci-Hub succeeds, the school download backend is not called; when Sci-Hub fails or is skipped (papers first published in 2022 or later skip it (Sci-Hub has added none since)), it goes on to the optional school download. `publisher_api` comes before Sci-Hub and uses the user's own `ELSEVIER_API_KEY` / `SPRINGER_API_KEY`; Springer's result is JATS XML, and then the top-level result has `format: "jats-xml"`.
+The fixed order is `primary -> direct_pdf_url -> repositories -> unpaywall -> doi_landing -> publisher_api -> scihub -> entitled_access -> preprint`. When Sci-Hub succeeds, the school download backend is not called; when Sci-Hub fails or is skipped (papers first published in 2022 or later skip it (Sci-Hub has added none since)), it goes on to the optional school download. `publisher_api` comes before Sci-Hub and uses the user's own `ELSEVIER_API_KEY` / `SPRINGER_API_KEY`; Springer's result is JATS XML, and then the top-level result has `format: "jats-xml"`.
 
 The school download backend (school subscription downloads) is the only optional authorized download backend; it is off by default, enabled only when `PAPER_SEARCH_SCHOOL_ENABLED` is exactly `true`. The three download tools (`download_paper`, `download_with_fallback`, `download_batch`) have `useEntitledAccess`, default `true`; `false` turns off this layer; `true` cannot bypass the global switch.
 
@@ -189,7 +203,8 @@ For a set of papers (dozens or more, no upper limit), use one `download_batch`; 
 - `"folderName"`: this batch's own folder name, named for its contents (a journal's papers: the same journal abbreviation that begins each paper's folder, plus years, such as `"Osteoarthritis Cartilage_2024-2026"`), created in the download folder (or `savePath`); each paper's folder goes straight into it, beside `_run/` (the download arguments, the progress log, each run's details, and the list of every paper's result, `article_index.csv`). "go on" (接着下) fills in the same folder. Without it, a new `<YYYYMMDD-HHmmss>_PaperSearchDownload` is created, with the same layout.
 - `"content"`: the two contents are each fetched on their own, and both can be wanted, joined with commas: `"pdf"` (the full-text PDF, default), `"supplements"` (this article's supplementary files; alone, it skips the full-text layers), such as `"pdf,supplements"`. The batch result's `content` echoes it in the same form. Supplementary files are saved in `<savePath>/<journal abbreviation_year-month_title>/supplements/` (another paper with the same name in the same download gets `_2`) (when only the full text was downloaded, it goes straight into `<savePath>`); the list and browser diagnostics are in `diagnostics/` of the run-log directory that the result's `runLog` points to (`records/` when everything was downloaded), and the result's `supplements` gives each file's status; they are fetched only through the school download backend; which publishers have rules: see `publisher-support.md`.
 - Each download writes a local run log; the result's `runLog` is its directory (`run.json`; `items.jsonl`, with each layer's timing and code, and the backend's page events and screenshots; `timeline.log`). Read it when investigating failures; do not guess.
-- The batch result gives only a summary, not each paper: `status`, `total`, `succeeded`, `failed`, `failureClasses` (failures per class), `supplementsMissing` (papers with the PDF but with incomplete supplementary files), `folder` (the batch folder) and `index` (the list of each paper's result, `_run/article_index.csv`). For each paper's PDF, supplementary files and failure reason, see `index`; to explain failures by class, use `paper-search failures --format text`; each attempt is in `runLog`.
+- The batch result gives only a summary, not each paper: `status`, `total`, `succeeded`, `failed`, `stoppedItems` (papers the user's stop left undone, when the user pressed "终止" (Stop) in the progress window), `stopped` (default and `entitled_only` modes: `true` when the batch was stopped so), `pdfToReview` (of `succeeded`, papers saved with a PDF to check: its first page did not show the paper; tell the user to open it, see "PDF 待核对" in `browser-download.md`), `failureClasses` (failures per class), `supplementsMissing` (papers with the PDF but with incomplete supplementary files), `folder` (the batch folder) and `index` (the list of each paper's result, `_run/article_index.csv`). For each paper's PDF, supplementary files and failure reason, see `index`; to explain failures by class, use `paper-search failures --format text`; each attempt is in `runLog`.
+- `failed` includes `stoppedItems`. When telling the user, give the failures as `failed` − `stoppedItems` and the stopped papers apart as "已终止" (Stopped), as the progress window and the command's last line ("成功 n，失败 n，已终止 n") do: they are not failures, and saying "go on" (接着下) downloads them again. With stopped papers, the reply's first line counts them apart too (`1/3 succeeded, 0 failed, 2 stopped`); with PDFs to check, it says so after the succeeded (`3/3 succeeded (1 PDF to check: …)`).
 
 ```bash
 paper-search run download_batch --json-args '{"items":[{"doi":"<DOI-1>","title":"<title 1>"},{"doi":"<DOI-2>"}],"folderName":"<batch folder name>","useSciHub":false}'
@@ -199,7 +214,7 @@ When an outside loop must call `download_with_fallback` paper by paper, pass `"b
 
 Command-line arguments use kebab-case; JSON arguments use the camelCase of the tool definitions. `--platform` / `source` choose the paper's metadata source, not the backend. `useSciHub`, `doi` and `title` exist on `download_with_fallback` and `download_batch` (in `items[]`), not on `download_paper` and its short form `download`. The backend path is optional configuration; it neither enables the school download backend nor changes its configuration; PaperSearch starts the configured backend (`PAPER_SEARCH_SCHOOL_EXECUTABLE`) with `run`; the user does not need to start a service before each download.
 
-Supported progress notices are bound to the current request and written to stderr as fixed text; by default stdout has only the final JSON, not a line-by-line progress stream. Old backends that send no notices give no guessed stages. A saved PDF still needs its identity checked; an error with `review.path` is not a successful download. Manual sign-in, screenshot previews bound to the request, and the boundaries for supplementary files are in `browser-download.md`.
+Supported progress notices are bound to the current request and written to stderr as fixed text; by default stdout has only the final JSON, not a line-by-line progress stream. Old backends that send no notices give no guessed stages. A saved PDF still needs its identity checked; an error with `review.path` is not a successful download, and `status: ok` with `review.saved` is a PDF to check, saved at `path` ("PDF 待核对" in `browser-download.md`). Manual sign-in, screenshot previews bound to the request, and the boundaries for supplementary files are in `browser-download.md`.
 
 The school download backend is installed, checked, updated and uninstalled only with `paper-search school install` / `status` / `update` / `uninstall`; do not make up other install commands, account sign-in flows or ways of choosing the backend. The backend has its own MCP stdio service; PaperSearch needs no separate MCP, global MCP configuration, resident process or port.
 
@@ -213,6 +228,8 @@ Configuration sources, by priority:
 2. `.env` in the current directory
 3. The user configuration file `~/.config/paper-search-cli/config.json`
 4. Built-in defaults for free sources
+
+So a value set in the shell wins over the one saved in the settings window or with `config set`: `doctor`, `config get` and `settings` then say "The shell environment sets KEY, over the value saved …" (`savedButOverridden`). Tell the user the window's change does not take effect until that variable is removed from their shell profile.
 
 Common configuration commands:
 

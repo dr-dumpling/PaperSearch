@@ -58,6 +58,8 @@ export type InstallStep = (typeof INSTALL_STEPS)[number];
 
 export interface InstallOptions {
   browser: InstallBrowser;
+  /** This run installs the extension for the first time (no finished install before it): the only one that turns it on. */
+  firstInstall?: boolean;
   /** Do not ask before installing or before replacing another configured backend, nor about system notifications
    * (the current setting is kept). */
   yes: boolean;
@@ -153,14 +155,22 @@ export function readInstallRecord(paths: RuntimePaths): InstallRecord | undefine
   }
 }
 
+/**
+ * ``browser`` left out (``school install`` without --browser, setup's question): the one the extension was installed
+ * with, chrome for a first install (settings audit, 2026-12-11: an ego user's reinstall was put back on chrome).
+ */
+export type InstallRequest = Omit<InstallOptions, "browser" | "firstInstall"> & { browser?: InstallBrowser };
+
 export async function installSchool(
   host: InstallerHost,
-  options: InstallOptions,
+  request: InstallRequest,
   context: InstallContext,
 ): Promise<{ status: "installed" | "already_installed" | "cancelled"; record?: InstallRecord; paths: RuntimePaths }> {
   const paths = runtimePaths(runtimeRoot(host.env, host.home), host.platform);
   if (adoptLegacyInstall(host, paths, context)) host.log(RENAMED);
   let record = readInstallRecord(paths);
+  const options: InstallOptions = { ...request, browser: request.browser ?? (record?.browser === "ego" ? "ego" : "chrome"),
+    firstInstall: !record?.finishedAt };
   if (record?.browser === "camoufox" && !options.force) {
     // Installed with Camoufox: its environment has no Patchright. Everything
     // from Python on is done again (ADR 0016).
@@ -653,7 +663,9 @@ async function writeConfig(
     }
   }
   context.setConfig("PAPER_SEARCH_SCHOOL_EXECUTABLE", paths.executable);
-  context.setConfig("PAPER_SEARCH_SCHOOL_ENABLED", "true");
+  // Turned on by the first install alone: a later one (--force, another browser) keeps the user's switch (settings audit,
+  // 2026-12-11: a reinstall turned back on an extension the user had turned off).
+  if (options.firstInstall) context.setConfig("PAPER_SEARCH_SCHOOL_ENABLED", "true");
   await check(host.run(paths.executable, ["config", "set", "browser_backend", options.browser],
     { env: { SCHOOL_DATA_DIR: context.dataDir } }), "写入浏览器设置失败");
 }

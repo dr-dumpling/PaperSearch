@@ -13,16 +13,21 @@ Each publisher, and each platform shared by several publishers (``atypon``,
 and one more module per site type when it has several (``elsevier/``,
 ``lww/``). ``base.py`` holds the shared base class and its defaults.
 
-Adding a publisher: subclass :class:`PublisherAdapter` in ``<name>/__init__.py``,
-decorate it with :func:`register`, and import the package below.
+Adding a publisher: subclass :class:`PublisherAdapter` in ``<name>/__init__.py`` and
+decorate it with :func:`register`. Every folder the package has is imported below, so an
+edition without some publishers' folders loads the others as they are.
 """
 
+from importlib import import_module
+from pkgutil import iter_modules
+
 from .base import PublisherAdapter, SupplementLink, adapter_class, adapter_for, register
-from . import (  # noqa: F401  (register the adapters)
-    acm, acs, aha_journals, aip, ams, annual_reviews, aps, asce, bmj, cnki, copernicus, dovepress, elsevier, frontiers, ieee,
-    iop, jama, karger, lww, mdpi, nejm, neurology, optica, oup, plos, pnas, royal_society, rsc, sage, science,
-    springer, taylor_francis, thieme, wiley, world_scientific)
+
+# Each folder registers its adapters as it is imported (in the order of their names, as listed before 2026-12-10).
+for _folder in iter_modules(__path__):
+    if _folder.ispkg:
+        import_module(f"{__name__}.{_folder.name}")
 # A platform whose publishers have no profile: its rules are registered for the site's run-time profile.
-from .platforms import jstage  # noqa: F401
+from .platforms import jstage  # noqa: E402,F401
 
 __all__ = ["PublisherAdapter", "SupplementLink", "adapter_class", "adapter_for", "register"]

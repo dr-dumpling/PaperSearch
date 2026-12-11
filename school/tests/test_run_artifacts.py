@@ -22,7 +22,6 @@ class RunArtifactsTests(unittest.TestCase):
         self.assertEqual(single["artifacts"]["state"], "sso_required")
         self.assertNotIn("fixture-secret", json.dumps(single))
         with patch.object(bridge, "_resolve_doi", return_value="https://onlinelibrary.wiley.com/doi/10.1002/x"), \
-             patch.object(bridge, "_try_session_broker", return_value=None), \
              patch.object(bridge, "_try_browser_batch_download", return_value=single):
             final = bridge._try_builtin_institutional("10.1002/x", Path("/tmp/out/x.pdf"),
                                                       {"publisher_institution_federation": "carsi"}, profile)
@@ -30,7 +29,7 @@ class RunArtifactsTests(unittest.TestCase):
 
     def test_backend_log_file_is_written_under_the_data_dir(self):
         import os
-        from paper_search_school import log as log_module
+        from paper_search_school.utils import log as log_module
         handler = log_module._file_handler()
         self.assertIsNotNone(handler)
         self.assertTrue(str(handler.baseFilename).startswith(os.environ["SCHOOL_DATA_DIR"]))

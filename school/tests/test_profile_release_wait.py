@@ -8,12 +8,31 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from paper_search_school.browser import backend
+from paper_search_school.engine.browser_session import BrowserSession
+
+
+def remove_folder(path):
+    """The test's folder removed; on Windows the file a killed process held open is let go a moment after the
+    process has ended, so a removal meanwhile is tried again for up to 5 s (the lockfile tests failed at their
+    cleanup now and then, "being used by another process", 2026-12-09)."""
+    import shutil
+    import time
+
+    for _ in range(50):
+        try:
+            shutil.rmtree(path)
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            time.sleep(0.1)
+    shutil.rmtree(path)
 
 
 class ProfileReleaseTests(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
-        self.dir = Path(tmp.name)
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(remove_folder, self.dir)
 
     def lock(self, pid):
         os.symlink(f"host.local-{pid}", self.dir / "SingletonLock")
@@ -102,7 +121,7 @@ class ProfileReleaseTests(unittest.TestCase):
 class BrowserStartRecordTests(unittest.TestCase):
     def test_the_start_line_says_who_held_the_profile_and_a_relaunch(self):
         from paper_search_school.engine.batch import PublisherBatchDownloader
-        line = PublisherBatchDownloader._browser_start_line
+        line = BrowserSession.browser_start_line
         self.assertEqual(line({"holder": "free", "waited": 0.0, "released": True, "seconds": 3.1}),
                          "profile free; launch 3.1 s")
         self.assertEqual(line({"holder": ".parentlock held", "waited": 4.2, "released": True, "seconds": 2.9,
@@ -124,14 +143,14 @@ class BrowserStartRecordTests(unittest.TestCase):
         later = DownloadResult(doi=doi, status="failed", state="sso_required", reason="sso_required")
         first, second = MagicMock(), MagicMock()
         downloader = MagicMock()
-        downloader._launch_context.side_effect = [first, second]
+        downloader.browser_session.launch_context.side_effect = [first, second]
         downloader.fetch_one.side_effect = [closed, later]
         with tempfile.TemporaryDirectory() as tmp, \
              patch("paper_search_school.engine.batch.PublisherBatchDownloader", return_value=downloader), \
              patch("paper_search_school.browser.backend.is_available", return_value=True):
             bridge._try_browser_batch_download(doi, P(tmp) / "x.pdf", {}, get_publisher_profile("oxfordacademic"))
         self.assertEqual(downloader.fetch_one.call_count, 2)
-        self.assertEqual(downloader._launch_context.call_args_list[1].kwargs, {"relaunch": "the browser closed at the first page"})
+        self.assertEqual(downloader.browser_session.launch_context.call_args_list[1].kwargs, {"relaunch": "the browser closed at the first page"})
         first.close.assert_called()
         second.close.assert_called_once()
         # Any other failure, or a later TargetClosedError, is not relaunched.

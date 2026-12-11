@@ -42,6 +42,11 @@ export interface ZoteroState {
 }
 /** What each thing in the way asks of the user. */
 export declare const ZOTERO_NEXT: Readonly<Record<ZoteroErrorCode, string>>;
+/**
+ * What each thing in the way asks, in the tools' own language: their first line reads "No collection "x" in Zotero.
+ * <this>", all in English (it read "…in Zotero Zotero 里没有这个分类。…", 2026-12-09). ``next`` stays the user's words.
+ */
+export declare const ZOTERO_NEXT_EN: Readonly<Record<ZoteroErrorCode, string>>;
 /** A failure as the tools report it: its code, what happened, what to do. */
 export declare function zoteroProblem(error: unknown): {
     ok: false;

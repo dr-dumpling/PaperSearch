@@ -71,47 +71,47 @@ def test_captcha_routes_do_not_match_articles_or_query_links(path, expected):
 
 def downloader(title="Article", body=""):
     d = PublisherBatchDownloader({})
-    d._title = Mock(return_value=title)
-    d._body_text = Mock(return_value=body)
-    d._publisher_access_blocked = Mock(return_value=False)
+    d.webpage.controls.title = Mock(return_value=title)
+    d.webpage.controls.body_text = Mock(return_value=body)
+    d.webpage.kinds.publisher_access_blocked = Mock(return_value=False)
     return d
 
 
 def test_interstitial_never_reads_body_or_publisher_block_dom():
     d = downloader(title="Just a moment...")
-    assert d._is_challenge_page(SimpleNamespace(url="https://journal.example/article"))
-    d._title.assert_called_once()
-    d._body_text.assert_not_called()
-    d._publisher_access_blocked.assert_not_called()
+    assert d.webpage.kinds.is_challenge_page(SimpleNamespace(url="https://journal.example/article"))
+    d.webpage.controls.title.assert_called_once()
+    d.webpage.controls.body_text.assert_not_called()
+    d.webpage.kinds.publisher_access_blocked.assert_not_called()
 
 
 def test_explicit_block_precedes_broader_verification_markers():
     d = downloader(title="Attention Required! | Cloudflare", body="Verify you are human")
-    d._publisher_access_blocked.return_value = True
-    assert not d._is_challenge_page(SimpleNamespace(url="https://journal.example/crawlprevention/governor"))
-    d._body_text.assert_not_called()
+    d.webpage.kinds.publisher_access_blocked.return_value = True
+    assert not d.webpage.kinds.is_challenge_page(SimpleNamespace(url="https://journal.example/crawlprevention/governor"))
+    d.webpage.controls.body_text.assert_not_called()
 
 
 def test_explicit_block_precedes_a_captcha_route():
     d = downloader(title="Captcha", body="IP address blocked")
-    d._publisher_access_blocked.return_value = True
-    assert not d._is_challenge_page(SimpleNamespace(url="https://journal.example/captcha/"))
-    d._body_text.assert_not_called()
+    d.webpage.kinds.publisher_access_blocked.return_value = True
+    assert not d.webpage.kinds.is_challenge_page(SimpleNamespace(url="https://journal.example/captcha/"))
+    d.webpage.controls.body_text.assert_not_called()
 
 
 def test_crawl_prevention_needs_no_additional_body_read_after_block_check():
     d = downloader()
-    assert d._is_challenge_page(SimpleNamespace(url="https://journal.example/crawlprevention/governor"))
-    d._publisher_access_blocked.assert_called_once()
-    d._body_text.assert_not_called()
+    assert d.webpage.kinds.is_challenge_page(SimpleNamespace(url="https://journal.example/crawlprevention/governor"))
+    d.webpage.kinds.publisher_access_blocked.assert_called_once()
+    d.webpage.controls.body_text.assert_not_called()
 
 
-@pytest.mark.parametrize("reader", ["_title", "_body_text"])
+@pytest.mark.parametrize("reader", ["title", "body_text"])
 def test_browser_timeouts_propagate_instead_of_becoming_no_challenge(reader):
     d = downloader()
-    getattr(d, reader).side_effect = watchdog.BrowserUnresponsive("stalled browser")
+    getattr(d.webpage.controls, reader).side_effect = watchdog.BrowserUnresponsive("stalled browser")
     with pytest.raises(watchdog.BrowserUnresponsive):
-        d._is_challenge_page(SimpleNamespace(url="https://journal.example/article"))
+        d.webpage.kinds.is_challenge_page(SimpleNamespace(url="https://journal.example/article"))
 
 
 def _kind_page(aws_script):

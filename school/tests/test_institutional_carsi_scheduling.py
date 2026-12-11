@@ -33,7 +33,7 @@ class CARSISchedulingTests(unittest.TestCase):
                 stack.enter_context(patch("socket.create_connection", side_effect=AssertionError("Network forbidden")))
                 stack.enter_context(patch.object(bridge, "_resolve_doi", return_value="https://example.org/article"))
                 legacy = [stack.enter_context(patch.object(bridge, name)) for name in
-                          ("_try_external_instsci", "_try_session_broker")]
+                          ("_try_external_instsci",)]
                 stack.enter_context(patch("paper_search_school.browser.backend.is_available", return_value=True))
                 downloader = MagicMock()
                 def publisher_result(*args):
@@ -70,9 +70,7 @@ class CARSISchedulingTests(unittest.TestCase):
                                                                 reason="sso_required")
             factory = stack.enter_context(patch("paper_search_school.engine.batch.PublisherBatchDownloader",
                                                 return_value=downloader))
-            broker = stack.enter_context(patch.object(bridge, "_try_session_broker"))
             result = bridge.try_institutional("10.99999/example", Path(temp) / "out.pdf", config)
-        broker.assert_not_called()  # manual CARSI: never the broker
         return result, factory, downloader
 
     def test_a_site_without_publisher_profile_runs_the_publisher_driver_with_the_shared_rules(self):

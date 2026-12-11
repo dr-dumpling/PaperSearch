@@ -33,6 +33,11 @@ const PROBES: Record<string, (v: Values) => Probe> = {
     judge: (status, data) => (status === 200 && data && typeof data === "object"
       ? (data.code === 200 ? "valid" : "invalid") : undefined),
   }),
+  SCIVERSE_API_TOKEN: (v) => ({
+    // The catalog of meta-search's fields: read-only, no search counted against the day's quota.
+    url: "https://api.sciverse.space/meta-catalog",
+    headers: { Authorization: `Bearer ${v.SCIVERSE_API_TOKEN}` },
+  }),
   SEMANTIC_SCHOLAR_API_KEY: (v) => ({
     url: "https://api.semanticscholar.org/graph/v1/paper/search",
     params: { query: "test", limit: "1", fields: "title" },
@@ -71,11 +76,6 @@ const PROBES: Record<string, (v: Values) => Probe> = {
     url: "https://api.core.ac.uk/v3/search/works/",
     params: { q: "test", limit: "1" },
     headers: { Authorization: `Bearer ${v.CORE_API_KEY}` },
-  }),
-  OPENAIRE_API_KEY: (v) => ({
-    url: "https://api.openaire.eu/search/researchProducts",
-    params: { keywords: "test", size: "1", format: "json" },
-    headers: { Authorization: `Bearer ${v.OPENAIRE_API_KEY}` },
   }),
   OPENALEX_API_KEY: (v) => ({
     url: "https://api.openalex.org/works",

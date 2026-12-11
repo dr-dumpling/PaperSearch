@@ -86,5 +86,5 @@ def test_the_engine_never_sends_an_idp_puzzle_to_the_service(monkeypatch):
     solve = Mock()
     monkeypatch.setattr(awswaf, "solve", solve)
     result = DownloadResult(doi="10.1000/example", status="failed")
-    assert downloader._automatic_challenge_step(fake, result, {}, time.time() + 60) is False
+    assert downloader.waits.verification._automatic_challenge_step(fake, result, {}, time.time() + 60) is False
     solve.assert_not_called()

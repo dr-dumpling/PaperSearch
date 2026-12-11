@@ -1,0 +1,5 @@
+# PaperSearch as a DeepSeek Harness plugin (package.json: dsh.bundle.patch).
+# The row mounts ./index.js, anchored beside this file, which offers the package's skills/ to DSH sessions.
+- insert:
+    - id: papersearch-skills
+      name: './index.js'

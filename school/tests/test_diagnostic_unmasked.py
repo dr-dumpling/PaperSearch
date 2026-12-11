@@ -2,7 +2,7 @@
 import unittest
 from types import SimpleNamespace
 
-from paper_search_school.download_diagnostics import serialize_download_result
+from paper_search_school.diagnostics.download_diagnostics import serialize_download_result
 
 SIGNED = "https://pdf.sciencedirectassets.com/271/main.pdf?X-Amz-Security-Token=fixture-token&X-Amz-Signature=abc"
 

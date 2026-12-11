@@ -395,6 +395,28 @@ describe("paper-search school install", () => {
     expect(renderStatusText(await schoolStatus(mac.host, mac.context))).toContain("  浏览器：ego lite");
   });
 
+  it("installs again with the browser it was installed with, and turns the extension on only the first time (settings audit, 2026-12-11)", async () => {
+    const mac = fakeMachine();
+    mkdirSync(join(mac.host.home, "Applications", "ego lite.app"), { recursive: true });
+    expect((await installSchool(mac.host, { ...YES, browser: "ego" }, mac.context)).status).toBe("installed");
+    expect(mac.config.PAPER_SEARCH_SCHOOL_ENABLED).toBe("true");
+    // The user turns it off; `school install --force` without --browser: ego still, off still.
+    mac.config.PAPER_SEARCH_SCHOOL_ENABLED = "false";
+    mac.calls.length = 0;
+    const { browser: _given, ...without } = YES;
+    const again = await installSchool(mac.host, { ...without, force: true }, mac.context);
+    expect([again.status, again.record?.browser]).toEqual(["installed", "ego"]);
+    expect(mac.calls).toContain("paper-search-school config set browser_backend ego");
+    expect(mac.calls).not.toContain("paper-search-school config set browser_backend chrome");
+    expect(mac.config.PAPER_SEARCH_SCHOOL_ENABLED).toBe("false");
+    // Already installed so: nothing done, nothing turned on.
+    expect((await installSchool(mac.host, without, mac.context)).status).toBe("already_installed");
+    expect(mac.config.PAPER_SEARCH_SCHOOL_ENABLED).toBe("false");
+    // A first install without --browser: Chrome.
+    const fresh = fakeMachine();
+    expect((await installSchool(fresh.host, without, fresh.context)).record?.browser).toBe("chrome");
+  });
+
   it("shows the school set after an install that skipped it", async () => {
     // Installed with --skip-school, the school set later with paper-search-school setup --institution
     // (Windows, 2026-11-11): the status reads the backend's settings now, not the install record.

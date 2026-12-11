@@ -19,7 +19,18 @@ const NETWORK_AGAIN = 3;
  * Only the paper's own stages: a supplementary file not answered is not worth the paper again.
  */
 export const SITE_UNREACHABLE_CODE = "publisher_unreachable";
+/** The publisher's own maintenance or outage page (IEEE Xplore's "temporarily unavailable"): held the same way (review 2026-12-08). */
+export const SITE_UNAVAILABLE_CODE = "publisher_temporarily_unavailable";
 export const SITE_AGAIN_MS = 15_000;
+/** The batch's line for each site code (the log's, not the window's). */
+const SITE_SAID = {
+    [SITE_UNREACHABLE_CODE]: `[批量] 出版社网站没有应答（连接被断开或打开超时）：${SITE_AGAIN_MS / 1000} 秒后重下这一篇`,
+    [SITE_UNAVAILABLE_CODE]: `[批量] 出版社网站暂时停止服务（它自己的维护或故障页面）：${SITE_AGAIN_MS / 1000} 秒后重下这一篇`,
+};
+/** The paper's own stage that ended on a site code, if any. */
+function siteCode(result) {
+    return result.attempts.find((attempt) => attempt.status === "error" && !!attempt.code && attempt.code in SITE_SAID)?.code;
+}
 /** doi.org or PubMed's E-utilities answering anything, any status: the network is up. */
 export async function networkReachable() {
     const answers = await Promise.all(["https://doi.org/", "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/einfo.fcgi"]
@@ -30,7 +41,8 @@ export async function networkReachable() {
 /**
  * "lost": the backend found neither doi.org nor PubMed; "suspect": a stage could not
  * reach its host (one site's trouble or the network's, the network to be looked at);
- * "site": the publisher's site did not answer the paper's own stage (``SITE_UNREACHABLE_CODE``).
+ * "site": the publisher's site did not answer the paper's own stage, or showed its own outage page
+ * (``SITE_UNREACHABLE_CODE``, ``SITE_UNAVAILABLE_CODE``).
  */
 export function networkSigns(result) {
     const codes = [...result.attempts.map((attempt) => attempt.code),
@@ -40,8 +52,7 @@ export function networkSigns(result) {
     if (result.attempts.some((attempt) => attempt.status === "error" && NETWORK_ERROR.test(attempt.message ?? ""))) {
         return "suspect";
     }
-    return result.status !== "ok" && result.attempts.some((attempt) => attempt.status === "error" && attempt.code === SITE_UNREACHABLE_CODE)
-        ? "site" : undefined;
+    return result.status !== "ok" && siteCode(result) ? "site" : undefined;
 }
 const WAIT_PHASE = "网络断了，等网络恢复后接着下";
 /** Waits as long as the network is gone, said once when it goes and once when it is back. */
@@ -76,7 +87,7 @@ export async function pastNetworkLoss(run, watch) {
             if (siteAgain)
                 break;
             siteAgain = true;
-            watch.log(`[批量] 出版社网站没有应答（连接被断开或打开超时）：${SITE_AGAIN_MS / 1000} 秒后重下这一篇`);
+            watch.log(SITE_SAID[siteCode(result) ?? SITE_UNREACHABLE_CODE]);
             await watch.pause(SITE_AGAIN_MS);
         }
         else

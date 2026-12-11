@@ -4,6 +4,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import Mock
 from paper_search_school.engine.batch import PublisherBatchDownloader
+from paper_search_school.engine.webpage.pdf_viewer import PdfViewer
 
 
 class ViewerChunkTransferTests(unittest.TestCase):
@@ -17,7 +18,7 @@ class ViewerChunkTransferTests(unittest.TestCase):
             if truncate:part=part[:-1]
             return 'data:application/pdf;base64,'+base64.b64encode(part).decode()
         page=Mock(evaluate=evaluate)
-        result=PublisherBatchDownloader._read_viewer_chunks(page,'fixture',len(body),output=output)
+        result=PdfViewer._read_viewer_chunks(page,'fixture',len(body),output=output)
         return result,calls
 
     def test_large_binary_pdf_is_exact_and_bridge_messages_are_bounded(self):

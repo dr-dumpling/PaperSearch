@@ -13,6 +13,7 @@ const EXPECTED_TOOL_NAMES = [
   "search_medrxiv",
   "search_semantic_scholar",
   "search_semantic_snippets",
+  "search_snippets",
   "get_paper_citations",
   "get_paper_references",
   "search_iacr",
@@ -127,6 +128,10 @@ const EXPECTED_SCHEMA_SUMMARY: Record<
       "publicationDateOrYear",
       "fields",
     ],
+  },
+  search_snippets: {
+    required: ["query"],
+    properties: ["query", "sources", "limit", "year"],
   },
   get_paper_citations: {
     required: [],

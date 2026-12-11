@@ -1,17 +1,39 @@
+/**
+ * How a blocking publisher's paper was left untried (blocked_paused), each said as it happened. Windows, 2026-12-10:
+ * PLOS answered three papers in a row with HTTP 429, the batch gave its other 7 up at once, no pause, no stop, and their
+ * note said "暂停 10 分钟再试时仍被拦截，或任务已终止". ``after_pause``: its papers paused, blocked again when tried once
+ * more; ``in_row``: ``{count}`` of its papers blocked one after another without 失败后自动重试, no pause; ``stopped``: the
+ * user stopped the batch while its papers were paused.
+ */
+export type BlockedUntried = "after_pause" | "in_row" | "stopped";
+export declare function blockedUntriedDetails(how: BlockedUntried, inRow: number): {
+    code: "blocked_paused";
+    message: string;
+};
+export declare function stoppedNote(code: string | undefined): string | undefined;
+/** ``code``'s own cause behind its merged wording; undefined where the wording says it all. */
+export declare function schoolReasonDetail(code: string | undefined): string | undefined;
+/** The wording with its code's own cause after it: "学校没有权限（出版社没开通本校）". */
+export declare function schoolReasonWithDetail(code: string | undefined, unknown?: string): string;
 export declare function schoolShortReason(code: string | undefined, unknown?: string): string;
 /**
- * 被网站拦截: the site blocked the current network, or its human verification was not passed. A
- * batch pauses the paper's publisher on it (batch.ts, user 2026-11-23).
+ * A supplementary file's failure in a few words. The main text's reasons that speak of the PDF ("没拿到 PDF") say
+ * 附录没下载成功 instead: the paper's PDF is saved (Windows, 2026-12-08: "附录未下全 1 篇：没取到 PDF 1").
  */
+export declare function supplementShortReason(code: string | undefined): string;
 export declare function blockedBySite(code: string | undefined): boolean;
 /**
  * The kinds of verification the backend tells apart on a verification page (browser/challenge/kinds.py
  * LABELS, the same keys and names): the record names the one a paper last waited on (the user, 2026-11-25).
  */
 export declare const CHALLENGE_TYPE_LABELS: Readonly<Record<string, string>>;
+export declare function unrecognisedVerification(code: string | undefined, trace?: {
+    challengeType?: unknown;
+}): boolean;
 export declare function schoolAttemptDetails(code: string, trace?: {
     stoppedHost?: string;
     challengeType?: string;
+    challengeHost?: string;
 }): {
     code: string;
     message: string;

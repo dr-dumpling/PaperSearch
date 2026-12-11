@@ -14,6 +14,8 @@ import unittest
 from pathlib import Path
 
 from paper_search_school.browser.batch_session import BatchBrowser, BatchThread, forget_downloads
+from paper_search_school.engine.article import Article, Settings
+from paper_search_school.publishers.profiles import ACS_PROFILE
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -43,17 +45,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 class Downloader:
-    """What BatchBrowser asks of a downloader: its config, its launch, the browser it ran in."""
+    """What BatchBrowser asks of a downloader: its config, and its browser session (``Session``)."""
 
     def __init__(self, config):
-        self.config = dict(config)
-        self.browser = None
+        self.article = Article(Settings(dict(config), ACS_PROFILE))
+        self.browser_session = Session(self.article)
 
-    def _launch_context(self, relaunch=""):
+
+class Session:
+    """What BatchBrowser asks of the downloader's browser session: its launch, the browser it ran in, the launch's
+    record."""
+
+    def __init__(self, article):
+        self.article = article
+        self.browser = None
+        self.browser_start = None
+
+    def launch_context(self, relaunch=""):
         from paper_search_school.browser.engine import get_persistent_context
         from paper_search_school.engine.batch_common import _resolve_profile_dir
 
-        context = get_persistent_context(_resolve_profile_dir(self.config, None), self.config)
+        config = self.article.settings.config
+        context = get_persistent_context(_resolve_profile_dir(config, None), config)
         self.browser = {"backend": "chrome"}
         return context
 

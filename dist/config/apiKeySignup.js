@@ -5,6 +5,7 @@
  */
 export const API_KEY_SIGNUP_URLS = {
     EASYSCHOLAR_KEY: "https://www.easyscholar.cc/",
+    SCIVERSE_API_TOKEN: "https://sciverse.space/tokens",
     SEMANTIC_SCHOLAR_API_KEY: "https://www.semanticscholar.org/product/api",
     CORE_API_KEY: "https://core.ac.uk/services/api",
     PUBMED_API_KEY: "https://ncbiinsights.ncbi.nlm.nih.gov/2017/11/02/new-api-keys-for-the-e-utilities/",
@@ -12,8 +13,7 @@ export const API_KEY_SIGNUP_URLS = {
     IEEE_API_KEY: "https://developer.ieee.org/docs/read/Searching_the_IEEE_Xplore_Metadata_API",
     ELSEVIER_API_KEY: "https://dev.elsevier.com/apikey/manage",
     SPRINGER_API_KEY: "https://dev.springernature.com/",
-    OPENAIRE_API_KEY: "https://develop.openaire.eu/",
-    OPENALEX_API_KEY: "https://openalex.org/settings/api",
+    OPENALEX_API_KEY: "https://openalex.org/settings/api-key",
 };
 export function apiKeySignupUrl(key) {
     return API_KEY_SIGNUP_URLS[key];

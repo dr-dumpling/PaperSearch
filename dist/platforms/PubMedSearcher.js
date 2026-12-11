@@ -5,8 +5,9 @@
 import axios from 'axios';
 import * as xml2js from 'xml2js';
 import { PaperFactory } from '../models/Paper.js';
-import { PaperSource } from './PaperSource.js';
+import { PaperSource, withSearchInfo, inTitleAbstract, yearRange, fourDigits } from './PaperSource.js';
 import { RateLimiter } from '../infrastructure/rate-limit/RateLimiter.js';
+import { ncbiKeylessPace } from './ncbiShared.js';
 import { ErrorHandler } from '../infrastructure/http/ErrorHandler.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
 import { logDebug } from '../utils/Logger.js';
@@ -36,6 +37,19 @@ function nlmAbbreviation(medlineCitation, articleData) {
 function pubmedIssns(articleData) {
     return listOf(articleData?.Journal?.ISSN).map(textOf).filter((issn) => /^\d{4}-\d{3}[\dX]$/i.test(issn));
 }
+/**
+ * The years as PubMed's query takes them: `2020` one year, `2018-2022` a range, `2018-` from 2018 on (to 3000), and
+ * `-2022` up to 2022 (from 1900), a form only PubMed reads. Anything else adds nothing.
+ */
+export function pubmedYears(year) {
+    const range = yearRange(year);
+    if (range) {
+        const [from, to] = range;
+        return ` AND ${from === to ? fourDigits(from) : `${fourDigits(from)}:${to === undefined ? 3000 : fourDigits(to)}`}[Publication Date]`;
+    }
+    const upTo = /^-(\d{4})$/.exec(year || '');
+    return upTo ? ` AND 1900:${upTo[1]}[Publication Date]` : '';
+}
 export class PubMedSearcher extends PaperSource {
     baseApiUrl;
     rateLimiter;
@@ -43,13 +57,10 @@ export class PubMedSearcher extends PaperSource {
     constructor(apiKey) {
         super('pubmed', 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils', apiKey);
         this.baseApiUrl = this.baseUrl;
-        // 根据是否有API密钥设置不同的速率限制
-        const requestsPerSecond = apiKey ? 10 : 3;
-        this.rateLimiter = new RateLimiter({
-            requestsPerSecond,
-            burstCapacity: requestsPerSecond,
-            debug: process.env.NODE_ENV === 'development'
-        });
+        // With a key, 10 a second of its own; without one, NCBI's 3 a second shared with PubMed Central (ncbiShared.ts).
+        this.rateLimiter = apiKey
+            ? new RateLimiter({ requestsPerSecond: 10, burstCapacity: 10, debug: process.env.NODE_ENV === 'development' })
+            : ncbiKeylessPace;
     }
     getCapabilities() {
         return {
@@ -68,9 +79,10 @@ export class PubMedSearcher extends PaperSource {
         try {
             logDebug(`PubMed Search Starting: query="${query}"`, options);
             // 第一步：使用ESearch获取PMID列表
-            const pmids = await this.searchPMIDs(query, options);
+            const { pmids, hits, queryRun } = await this.searchPMIDs(query, options);
+            const info = { ...(hits === undefined ? {} : { hits }), ...(queryRun ? { queryRun } : {}) };
             if (pmids.length === 0) {
-                return [];
+                return withSearchInfo([], info);
             }
             // 第二步：批量获取详细信息
             const papers = [];
@@ -79,7 +91,8 @@ export class PubMedSearcher extends PaperSource {
                 const batchPapers = await this.fetchPaperDetails(batch);
                 papers.push(...batchPapers);
             }
-            return papers;
+            // Records PubMed listed that neither EFetch nor ESummary gave back are counted, not dropped unseen.
+            return withSearchInfo(papers, { ...info, ...(papers.length < pmids.length ? { unread: pmids.length - papers.length } : {}) });
         }
         catch (error) {
             logDebug('PubMed Search Error:', error.message);
@@ -120,7 +133,14 @@ export class PubMedSearcher extends PaperSource {
             pmids = [pmids];
         }
         logDebug(`PubMed Found ${pmids.length} PMIDs:`, pmids.slice(0, 5));
-        return pmids;
+        // How many PubMed matched in all, and the query as PubMed ran it (its automatic term mapping).
+        const count = Number.parseInt(String(result.eSearchResult.Count ?? ''), 10);
+        const translation = result.eSearchResult.QueryTranslation;
+        return {
+            pmids,
+            ...(Number.isFinite(count) ? { hits: count } : {}),
+            ...(typeof translation === 'string' && translation.trim() ? { queryRun: translation.trim() } : {})
+        };
     }
     /**
      * 获取论文详细信息
@@ -143,18 +163,79 @@ export class PubMedSearcher extends PaperSource {
             headers: { 'User-Agent': USER_AGENT }
         }), { context: 'PubMed EFetch' });
         const result = await this.parseXmlResponse(response.data);
-        // 处理xml2js的单个元素vs数组问题
-        let articles = result.PubmedArticleSet?.PubmedArticle || [];
-        if (!Array.isArray(articles)) {
-            articles = [articles]; // 将单个对象转换为数组
+        const parsed = this.parsePubMedArticles(listOf(result.PubmedArticleSet?.PubmedArticle));
+        // A record EFetch's article parser cannot take (a book or a report, PubmedBookArticle; or
+        // anything else it fails on) still comes back, from ESummary: before 2026-12-07 such
+        // records were left out of the results without a word.
+        const found = new Set(parsed.map(paper => paper.paperId));
+        const missing = pmids.filter(pmid => !found.has(pmid));
+        const summaries = missing.length ? await this.fetchSummaries(missing) : [];
+        const byId = new Map([...parsed, ...summaries].map(paper => [paper.paperId, paper]));
+        return pmids.map(pmid => byId.get(pmid)).filter((paper) => !!paper);
+    }
+    /** Records from ESummary: title, authors, journal or book, date, DOI and PMCID. */
+    async fetchSummaries(pmids) {
+        try {
+            const found = await this.summariesByPmid(pmids);
+            return pmids.map(pmid => found.get(pmid)).filter((paper) => !!paper);
         }
-        return this.parsePubMedArticles(articles);
+        catch (error) {
+            logDebug('PubMed ESummary Error:', error?.message);
+            return [];
+        }
+    }
+    /** ESummary records by PMID; throws when the request fails. */
+    async summariesByPmid(pmids) {
+        const found = new Map();
+        if (!pmids.length)
+            return found;
+        await this.rateLimiter.waitForPermission();
+        const response = await ErrorHandler.retryWithBackoff(() => axios.get(`${this.baseApiUrl}/esummary.fcgi`, {
+            params: { db: 'pubmed', id: pmids.join(','), retmode: 'json', ...(this.apiKey ? { api_key: this.apiKey } : {}) },
+            timeout: TIMEOUTS.DEFAULT,
+            headers: { 'User-Agent': USER_AGENT }
+        }), { context: 'PubMed ESummary' });
+        const result = response.data?.result || {};
+        for (const pmid of pmids) {
+            const paper = this.parseSummary(result[pmid]);
+            if (paper)
+                found.set(pmid, paper);
+        }
+        return found;
+    }
+    parseSummary(summary) {
+        // A whole book or report has its name in booktitle and an empty title.
+        const title = String(summary?.title || summary?.booktitle || "").trim();
+        if (!summary?.uid || !title)
+            return null;
+        const ids = listOf(summary.articleids);
+        const idOf = (type) => ids.find(id => id.idtype === type)?.value || '';
+        const pmc = idOf('pmc');
+        const year = Number(String(summary.pubdate || '').match(/\d{4}/)?.[0]);
+        return PaperFactory.create({
+            paperId: String(summary.uid),
+            title: this.cleanText(title),
+            authors: listOf(summary.authors).map((author) => String(author?.name || '')).filter(Boolean),
+            abstract: '',
+            doi: idOf('doi'),
+            publishedDate: Number.isFinite(year) ? new Date(Date.UTC(year, 0, 1)) : null,
+            pdfUrl: pmc ? `https://www.ncbi.nlm.nih.gov/pmc/articles/${pmc}/pdf/` : '',
+            url: `https://pubmed.ncbi.nlm.nih.gov/${summary.uid}/`,
+            source: 'pubmed',
+            journal: String(summary.fulljournalname || summary.source || (summary.title ? summary.booktitle : '') || summary.publishername || ''),
+            volume: summary.volume || undefined,
+            issue: summary.issue || undefined,
+            pages: summary.pages || undefined,
+            year: Number.isFinite(year) ? year : undefined,
+            extra: { pmid: String(summary.uid), pmc: pmc || undefined }
+        });
     }
     /**
      * 构建搜索查询
      */
     buildSearchQuery(query, options) {
-        let searchQuery = query;
+        // The newest first are matched in the title or abstract (inTitleAbstract); relevance keeps PubMed's own mapping.
+        let searchQuery = options.sortBy === 'date' ? inTitleAbstract(query) : query;
         // 添加作者过滤
         if (options.author) {
             searchQuery += ` AND ${options.author}[Author]`;
@@ -164,23 +245,7 @@ export class PubMedSearcher extends PaperSource {
             searchQuery += ` AND "${options.journal}"[Journal]`;
         }
         // 添加年份过滤
-        if (options.year) {
-            if (options.year.includes('-')) {
-                const [startYear, endYear] = options.year.split('-');
-                if (startYear && endYear) {
-                    searchQuery += ` AND ${startYear}:${endYear}[Publication Date]`;
-                }
-                else if (startYear) {
-                    searchQuery += ` AND ${startYear}:3000[Publication Date]`;
-                }
-                else if (endYear) {
-                    searchQuery += ` AND 1900:${endYear}[Publication Date]`;
-                }
-            }
-            else {
-                searchQuery += ` AND ${options.year}[Publication Date]`;
-            }
-        }
+        searchQuery += pubmedYears(options.year);
         // 添加文献类型过滤
         if (options.publicationType && options.publicationType.length > 0) {
             const typeQuery = options.publicationType
@@ -250,7 +315,7 @@ export class PubMedSearcher extends PaperSource {
             // 提取标题
             const title = articleData.ArticleTitle || 'No title available';
             // 提取作者
-            const authors = this.extractAuthors(articleData.AuthorList?.Author || []);
+            const authors = this.extractAuthors(listOf(articleData.AuthorList?.Author));
             // 提取摘要
             const abstract = this.extractAbstract(articleData.Abstract);
             // 提取期刊信息
@@ -258,9 +323,11 @@ export class PubMedSearcher extends PaperSource {
             // 提取发布日期
             const publishedDate = this.extractPublishedDate(articleData.Journal.JournalIssue.PubDate);
             // 提取DOI和其他ID
+            // A record with one identifier (often an older one without a DOI) has an object here, not a
+            // list: spreading it threw, and the record was left out of the results (until 2026-12-07).
             const { doi, pmc } = this.extractArticleIds([
-                ...(articleData.ArticleIdList?.ArticleId || []),
-                ...(pubmedData.ArticleIdList?.ArticleId || [])
+                ...listOf(articleData.ArticleIdList?.ArticleId),
+                ...listOf(pubmedData?.ArticleIdList?.ArticleId)
             ]);
             // 提取页码
             const pages = articleData.Pagination?.MedlinePgn || '';
@@ -281,7 +348,7 @@ export class PubMedSearcher extends PaperSource {
                 volume: articleData.Journal.JournalIssue.Volume || undefined,
                 issue: articleData.Journal.JournalIssue.Issue || undefined,
                 pages: pages || undefined,
-                year: publishedDate?.getFullYear(),
+                year: publishedDate?.getUTCFullYear(),
                 extra: {
                     pmid: pmid,
                     pmc: pmc || undefined,
@@ -328,13 +395,15 @@ export class PubMedSearcher extends PaperSource {
         if (!abstractData) {
             return '';
         }
-        if (typeof abstractData.AbstractText === 'string') {
-            return abstractData.AbstractText;
-        }
-        if (Array.isArray(abstractData.AbstractText)) {
-            return abstractData.AbstractText.join(' ');
-        }
-        return '';
+        // Plain text, or one part per label (BACKGROUND, METHODS, …) given as {_: text, $: {Label}}.
+        return listOf(abstractData.AbstractText)
+            .map((part) => {
+            const text = textOf(part);
+            const label = typeof part === 'object' ? String(part?.$?.Label || '').trim() : '';
+            return label && text ? `${label}: ${text}` : text;
+        })
+            .filter(Boolean)
+            .join(' ');
     }
     /**
      * 提取发布日期
@@ -349,7 +418,9 @@ export class PubMedSearcher extends PaperSource {
         if (year) {
             const monthNum = month ? this.parseMonth(month) : 1;
             const dayNum = day ? parseInt(day, 10) : 1;
-            return new Date(parseInt(year, 10), monthNum - 1, dayNum);
+            // That day at midnight UTC: local time showed it a day early east of Greenwich (34812863,
+            // 2021 Nov 23, as 2021-11-22 on a Mac at UTC+8; the 1st of January as the 31st of December).
+            return new Date(Date.UTC(parseInt(year, 10), monthNum - 1, dayNum));
         }
         return null;
     }

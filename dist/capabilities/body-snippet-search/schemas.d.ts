@@ -13,8 +13,8 @@ export declare const SearchSemanticSnippetsSchema: z.ZodObject<{
 }, "strip", z.ZodTypeAny, {
     query: string;
     limit: number;
-    authors?: string | string[] | undefined;
     year?: string | undefined;
+    authors?: string | string[] | undefined;
     venue?: string | string[] | undefined;
     fieldsOfStudy?: string | string[] | undefined;
     fields?: string | string[] | undefined;
@@ -23,8 +23,8 @@ export declare const SearchSemanticSnippetsSchema: z.ZodObject<{
     publicationDateOrYear?: string | undefined;
 }, {
     query: string;
-    authors?: string | string[] | undefined;
     year?: string | undefined;
+    authors?: string | string[] | undefined;
     venue?: string | string[] | undefined;
     fieldsOfStudy?: string | string[] | undefined;
     limit?: number | undefined;
@@ -32,5 +32,21 @@ export declare const SearchSemanticSnippetsSchema: z.ZodObject<{
     paperIds?: string | string[] | undefined;
     minCitationCount?: number | undefined;
     publicationDateOrYear?: string | undefined;
+}>;
+export declare const SearchSnippetsSchema: z.ZodObject<{
+    query: z.ZodString;
+    sources: z.ZodOptional<z.ZodUnion<[z.ZodString, z.ZodArray<z.ZodString, "many">]>>;
+    limit: z.ZodDefault<z.ZodOptional<z.ZodNumber>>;
+    year: z.ZodOptional<z.ZodString>;
+}, "strip", z.ZodTypeAny, {
+    query: string;
+    limit: number;
+    year?: string | undefined;
+    sources?: string | string[] | undefined;
+}, {
+    query: string;
+    year?: string | undefined;
+    limit?: number | undefined;
+    sources?: string | string[] | undefined;
 }>;
 //# sourceMappingURL=schemas.d.ts.map

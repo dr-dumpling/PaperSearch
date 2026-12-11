@@ -7,6 +7,7 @@ import type { ConfigKey } from "./ConfigService.js";
  */
 export const API_KEY_SIGNUP_URLS: Readonly<Partial<Record<ConfigKey, string>>> = {
   EASYSCHOLAR_KEY: "https://www.easyscholar.cc/",
+  SCIVERSE_API_TOKEN: "https://sciverse.space/tokens",
   SEMANTIC_SCHOLAR_API_KEY: "https://www.semanticscholar.org/product/api",
   CORE_API_KEY: "https://core.ac.uk/services/api",
   PUBMED_API_KEY:
@@ -16,8 +17,7 @@ export const API_KEY_SIGNUP_URLS: Readonly<Partial<Record<ConfigKey, string>>> =
     "https://developer.ieee.org/docs/read/Searching_the_IEEE_Xplore_Metadata_API",
   ELSEVIER_API_KEY: "https://dev.elsevier.com/apikey/manage",
   SPRINGER_API_KEY: "https://dev.springernature.com/",
-  OPENAIRE_API_KEY: "https://develop.openaire.eu/",
-  OPENALEX_API_KEY: "https://openalex.org/settings/api",
+  OPENALEX_API_KEY: "https://openalex.org/settings/api-key",
 };
 
 export function apiKeySignupUrl(key: string): string | undefined {

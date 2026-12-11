@@ -1,4 +1,4 @@
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import * as z from "zod/v4";
@@ -19,6 +19,8 @@ const resultSource = argumentValue("--source") || "Publisher(Campus)";
 /** Ends the first download's wait (batch_browser_lanes) when the open-access lane reports beside it. */
 let reportBesideDownload = () => {};
 let downloadsSeen = 0;
+/** batch_browser_windows_exit: the papers downloading in this process's windows. */
+let windowsDownloading = 0;
 
 function log(event, detail = {}) {
   if (!logPath) return;
@@ -30,6 +32,7 @@ log("start", {
   dataDir: process.env.SCHOOL_DATA_DIR || null,
   parentSecretPresent: Boolean(process.env.PAPER_SEARCH_FAKE_PARENT_SECRET),
   ioEncoding: process.env.PYTHONIOENCODING || null,
+  version: process.env.PAPER_SEARCH_VERSION || null,
   argv: process.argv.slice(2),
 });
 
@@ -50,8 +53,7 @@ if (scenario === "stderr_noise") {
 if (
   [
     "exit_nonzero_after_list",
-    "slow_handshake",
-    "slow_initialize",
+    "initialize_hang",
     "tools_list_hang",
     "paginated_tools",
     "pagination_cycle",
@@ -127,7 +129,7 @@ if (
       return { content: [{ type: "text", text: '{"closed":true}' }] };
     });
   }
-  if (scenario === "batch_browser_windows") {
+  if (scenario.startsWith("batch_browser_windows")) {
     // 并行下载 (2026-11-29): a window for each paper downloading at once, one closing when no longer needed.
     downloadShape.window = z.number().int().nullable().optional();
     downloadShape.parallel = z.boolean().optional();
@@ -142,7 +144,7 @@ if (
     server.registerTool("school_switch_state", { description: "Schools to switch to, and the retry setting", inputSchema: {} }, async () => {
       log("call", { tool: "school_switch_state" });
       return { content: [{ type: "text", text: JSON.stringify({ on: false, schools: [], group: false, retry: true,
-        ...(scenario === "batch_browser_windows"
+        ...(scenario.startsWith("batch_browser_windows")
           ? { parallel: { publishers: 2, per_publisher: 1, prefixes: { "10.1000": "Fixture Press", "10.1": "bad" } } } : {}) }) }] };
     });
   }
@@ -180,6 +182,34 @@ if (
             await delay(100);
           }
           log("done", { tool: "school_download", identifier: args.identifier });
+        }
+
+        if (scenario.startsWith("batch_browser_windows_exit") && (scenario.endsWith("_always") || !existsSync(`${logPath}.exited`))) {
+          // 并行下载 (Windows, 2026-12-07): one window's browser call stuck, the backend exits (watchdog.py, code 75)
+          // under the other windows' papers; once, or every time (_always).
+          windowsDownloading += 1;
+          if (args.identifier.endsWith("/stuck")) {
+            while (windowsDownloading < 3) await delay(10);
+            writeFileSync(`${logPath}.exited`, "");
+            log("exit", { pid: process.pid });
+            process.exit(75);
+          }
+          // Still downloading when the backend exits under it, however long the third paper took to arrive.
+          await new Promise(() => {});
+        }
+
+        if (scenario === "batch_browser_site_down") {
+          // IEEE Xplore's maintenance page (Windows, 2026-12-08): /one shows it twice and is back at the batch's end,
+          // /two shows it every time. Counted in a file: a later backend of the batch counts on.
+          const counter = `${logPath}.down-${args.identifier.replace(/\W/g, "_")}`;
+          const seen = existsSync(counter) ? Number(readFileSync(counter, "utf8")) : 0;
+          writeFileSync(counter, String(seen + 1));
+          if (args.identifier.endsWith("/two") || seen < 2) {
+            return { content: [{ type: "text", text: JSON.stringify({
+              success: false, identifier: args.identifier, error_type: "publisher_temporarily_unavailable",
+              artifacts: { state: "publisher_temporarily_unavailable" },
+            }) }] };
+          }
         }
 
         if (scenario === "batch_browser_driver_lost" && args.identifier.endsWith("/first")) {
@@ -372,6 +402,7 @@ if (
           ...(scenario.endsWith("_later")
             ? { later: z.record(z.string(), z.union([z.number(), z.record(z.string(), z.array(z.string()))])).optional(),
               switch_to: z.string().optional() } : {}),
+          ...(scenario.endsWith("_hourly") ? { hourly: z.array(z.object({ publisher: z.string(), until: z.number() })).optional() } : {}),
         },
       },
       async (args) => {
@@ -417,8 +448,11 @@ async function runRawScenario(rawScenario) {
 
   async function handleRawMessage(message) {
     if (message.method === "initialize") {
-      if (rawScenario === "slow_handshake") await delay(300);
-      if (rawScenario === "slow_initialize") await delay(700);
+      if (rawScenario === "initialize_hang") {
+        // Never answered; the process ends with its input (the tests hold the client's clock meanwhile).
+        log("initialize");
+        return;
+      }
       writeResult(message.id, {
         protocolVersion: "2025-11-25",
         capabilities: { tools: { listChanged: false } },
@@ -430,7 +464,6 @@ async function runRawScenario(rawScenario) {
     if (message.method === "tools/list") {
       log("list", { cursor: message.params?.cursor ?? null });
       if (rawScenario === "tools_list_hang") return;
-      if (rawScenario === "slow_handshake") await delay(300);
       if (
         rawScenario.startsWith("pagination") ||
         rawScenario === "paginated_tools"

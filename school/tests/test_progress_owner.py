@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from paper_search_school import progress_reporter as progress
+from paper_search_school.ui import progress_reporter as progress
 
 
 class ProgressOwnerTests(unittest.TestCase):

@@ -5,7 +5,7 @@
 <h1 align="center">PaperSearch</h1>
 
 <p align="center"><b>軽量・全自動の AI 文献オールインワンツール</b><br>
-ひと言伝えるだけで、文献の検索・確認から全文と補足資料のダウンロードまで、AI がバックグラウンドで自動で済ませます。</p>
+文献探しやジャーナルの確認から、全文のダウンロード、Zotero への保存まで。AI にひと言伝えるだけで、バックグラウンドで自動で済ませます。</p>
 
 <p align="center"><a href="README.md">简体中文</a> | <a href="README.en.md">English</a> | <a href="README.zh-Hant.md">繁體中文</a> | 日本語 | <a href="README.ko.md">한국어</a> | <a href="README.fr.md">Français</a></p>
 
@@ -24,15 +24,17 @@
 
 PaperSearch は `paper-search` コマンドと同梱の Skill を提供します。インストールすると、Claude Code、Codex、DeepSeek、GLM、Kimi Code、Qwen Code、CodeBuddy など、ローカルのコマンドを実行できる AI ツールが次のことを代わりに行います：
 
-- **論文を検索**：PubMed、Crossref、OpenAlex、Semantic Scholar、arXiv など 20 以上のデータソースを一度に検索し、重複を DOI でまとめ、DOI を確認します。
-- **本文スニペットを検索**：Semantic Scholar が収録する論文本文から原文の文を探し、方法や結果の原文と出典を見つけます。
+- **論文を検索**：PubMed、OpenAlex、Crossref、arXiv、SSRN、ERIC など、キー不要のデータソース 30 近くを検索できます。分野（医学、工学、経済、社会科学、教育、人文など。[分野ごとの検索ソース](docs/guide.ja.md#検索ソース)を参照）に合わせてソースを選び、関連度の高い順・新しい順・被引用数の多い順で取れます。重複を DOI でまとめ、DOI を確認します。中国語の文献を探すときは CNKI も検索します（複数の条件の組み合わせ、出版年の指定、博士論文または修士論文だけの検索ができます）。
+  <br><img src="assets/images/06-search-flow.en.png" width="800" alt="分野ごとの検索：質問 → AI が分野グループを選ぶ → そのグループのソースを同時に検索（どのグループにも OpenAlex と Crossref が入ります）→ DOI で重複をまとめる → 総数とソースごとのヒット数。漏れなく探すときは分野横断グループを加えます">
+  <details><summary>11 の分野グループのソースを表示</summary><img src="assets/images/06-search-groups.en.png" width="460" alt="11 の分野グループとそのソース：医学、コンピュータ科学、工学、物理、数学、化学、経済、社会科学、教育、人文、分野横断。どのグループにも OpenAlex と Crossref が入り、* はキーが必要なソース"></details>
+- **本文スニペットを検索**：質問に答える論文本文の原文段落（方法、パラメータ、結果）を出典付きで探します。Sciverse または Semantic Scholar から全分野を検索し、どちらかのキーがあれば使えます（Sciverse を推奨）。
 - **雑誌の IF と四分位を調べる**：EasyScholar で JCR インパクトファクターと JCR 四分位を調べます。
 - **被引用と参考文献を調べる**：1 本の論文から、それを引用している研究と、それが引用している文献をたどります。
-- **全文と補足資料をダウンロード**：
+- **全文 PDF と補足資料をダウンロード**：
   - OA 論文：そのままダウンロードします。
   - 非 OA 論文：「[学校購読ダウンロード](#1-デスクトップ拡張機能)」（推奨）か [API キー](#2-api-キー) を設定して使います。
+  - CNKI の文献：学校の購読契約で PDF をダウンロードします（[デスクトップ拡張機能](#1-デスクトップ拡張機能)が必要）。使う前に[利用に関する声明](#利用に関する声明)をお読みください。
 - **Zotero に保存**：ダウンロードした論文を補足資料ごと、パソコンの Zotero に保存します。保存前にライブラリを確認するので二重には保存しません。PDF のないアイテムを探して補う、タグやコレクションを整理する、参考文献を書き出すこともできます。プラグインもアカウントも不要で、すべてパソコンの中で完結します。
-- **CNKI（中国知網）の検索とダウンロード**：CNKI を指定したときや中国語の文献を探すときに CNKI を検索します。複数の条件の組み合わせ、出版年の指定、博士論文または修士論文だけの検索ができ、学校の購読契約で PDF をダウンロードします（[デスクトップ拡張機能](#1-デスクトップ拡張機能)が必要）。使う前に [CNKI 利用に関する声明](#cnki-利用に関する声明)をお読みください。
 
 <p align="center"><img src="assets/images/01-overview.en.png" width="840" alt="PaperSearch でできること：論文検索、本文スニペット検索、雑誌の IF と四分位、被引用と参考文献、全文と補足資料のダウンロード、Zotero への保存"></p>
 
@@ -56,10 +58,9 @@ https://github.com/user-attachments/assets/57fcb287-843c-4730-b0c4-8091c3bedf7a
 
 ```text
 PaperSearch の Skill をインストールしてください：npx skills add dr-dumpling/PaperSearch -g -y
+Node.js 22 以上（Windows では Git も）がなければ、先にインストールしてください。
 インストールが終わったら、「/paper-search 設定を開始してください」と送って設定を始めるよう教えてください。
 ```
-
-Windows ではこのコマンドに Git が必要です。ない場合は先に [Git for Windows](https://git-scm.com/download/win) をインストールしてください。
 
 インストールできたら Skill を呼び出して、次の一文を送ります：
 
@@ -82,13 +83,13 @@ AI はインストールするかを一度だけ尋ね、同意するとコマ�
 インストール後は次の二通りです：
 
 - **デスクトップ拡張機能を入れた場合**：開いた設定ウィンドウの最初のページに 4 つのページが並びます。API key 以外は変えなくても使えます：
-  - **API key**：AI は「推奨設定」の 5 項目すべての入力を勧めます。YesCaptcha（サイトの認証で使用）、EasyScholar（インパクトファクターと四分位）、Semantic Scholar（本文スニペット検索）、Unpaywall のメールアドレス（無料の全文を探す）、Crossref のメールアドレス（DOI の確認）。キーごとに「テスト」で確認できます。
+  - **API key**：AI は推奨の 6 項目（「推奨設定」の 5 項目と「本文スニペット検索」の Sciverse）すべての入力を勧めます。YesCaptcha（サイトの認証で使用）、EasyScholar（インパクトファクターと四分位）、OpenAlex（論文検索、被引用文献と参考文献）、Sciverse（本文スニペット検索）、Unpaywall のメールアドレス（無料の全文を探す）、Crossref のメールアドレス（DOI の確認）。キーごとに「テスト」で確認できます。
   - **ダウンロード**：ダウンロード先の場所、並列か順次か。
   - **待機と通知**：学校のログインを待つ時間、システム通知。
   - **Zotero**：論文を Zotero に保存する場合は、ここで設定します。
 
   あとで変えるときは、AI に設定を開いてもらうか、カプセルの歯車を押します。
-- **入れていない場合**（グラフィカル画面のないコンピューター、または拡張機能を断った場合）：AI が EasyScholar、Semantic Scholar と 2 つの連絡用メールアドレスを勧めます（[API キー](#2-api-キー)も参照）。ターミナルで `paper-search setup` を実行して入力します（入力内容は表示されません）。入力後、AI がキーごとに使えるかテストし、既定のダウンロード先を尋ねます。
+- **入れていない場合**（グラフィカル画面のないコンピューター、または拡張機能を断った場合）：AI が EasyScholar、Sciverse と 2 つの連絡用メールアドレスを勧めます（[API キー](#2-api-キー)も参照）。ターミナルで `paper-search setup` を実行して入力します（入力内容は表示されません）。入力後、AI がキーごとに使えるかテストし、既定のダウンロード先を尋ねます。
 
 ### 4. 使い始める
 
@@ -217,7 +218,7 @@ paper-search school status --format text   # インストールできたか確�
 
 ### 2. API キー
 
-用途別に 4 つのグループに分かれています。必要なグループのキーを取得し（メールアドレスはそのまま入力するだけで、取得は不要です）、[クイックスタートの手順 3](#3-必要に応じて-api-キーを入力) のどちらかの方法で入力します。
+用途別に 5 つのグループに分かれています。必要なグループのキーを取得し（メールアドレスはそのまま入力するだけで、取得は不要です）、[クイックスタートの手順 3](#3-必要に応じて-api-キーを入力) のどちらかの方法で入力します。
 
 #### 推奨設定
 
@@ -225,10 +226,24 @@ paper-search school status --format text   # インストールできたか確�
 |---|---|---|
 | 学校購読ダウンロード時のサイトの認証 | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)（[取得ガイド](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)） |
 | インパクトファクターと四分位 | `EASYSCHOLAR_KEY` | [EasyScholar](https://www.easyscholar.cc/)（[取得ガイド](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN)） |
-| 本文スニペット検索 | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api)（[取得ガイド](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)） |
+| 論文検索、被引用文献と参考文献 | `OPENALEX_API_KEY` | [OpenAlex](https://openalex.org/settings/api-key)（[取得ガイド](https://docs.qq.com/aio/DTWF3bnV6S1BVSU1m)） |
 | ダウンロード時に無料の全文を探す | `PAPER_SEARCH_UNPAYWALL_EMAIL` | 取得不要（[Unpaywall の説明](https://unpaywall.org/products/api)） |
 | 論文検索と DOI の実在確認 | `CROSSREF_MAILTO` | 取得不要（[Crossref の説明](https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/)） |
 
+
+#### 本文スニペット検索（推奨）
+
+| 機能 | 入力するキー | 取得先 |
+|---|---|---|
+| より正確な本文スニペット検索、全分野対応 | `SCIVERSE_API_TOKEN` | [Sciverse](https://sciverse.space/tokens)（[取得ガイド](https://docs.qq.com/aio/DTVZXbkFKbmVIR0JS)） |
+| 本文スニペットを追加（申請に手間、任意） | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api)（[取得ガイド](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)） |
+
+#### 検索の高速化・安定化（任意）
+
+| ソース | 入力するキー | 取得先 |
+|---|---|---|
+| PubMed | `PUBMED_API_KEY` | [NCBI](https://ncbiinsights.ncbi.nlm.nih.gov/2017/11/02/new-api-keys-for-the-e-utilities/) |
+| CORE | `CORE_API_KEY` | [CORE](https://core.ac.uk/services/api) |
 
 #### 購読全文のダウンロード（任意）
 
@@ -245,15 +260,6 @@ paper-search school status --format text   # インストールできたか確�
 | IEEE Xplore | `IEEE_API_KEY` | [IEEE](https://developer.ieee.org/docs/read/Searching_the_IEEE_Xplore_Metadata_API) |
 | ScienceDirect、Scopus | `ELSEVIER_API_KEY`（上と同じキー） | [Elsevier](https://dev.elsevier.com/apikey/manage) |
 | Springer | `SPRINGER_API_KEY`（上と同じキー） | [Springer Nature](https://dev.springernature.com/) |
-
-#### 検索の高速化・安定化（任意）
-
-| ソース | 入力するキー | 取得先 |
-|---|---|---|
-| PubMed | `PUBMED_API_KEY` | [NCBI](https://ncbiinsights.ncbi.nlm.nih.gov/2017/11/02/new-api-keys-for-the-e-utilities/) |
-| OpenAlex（被引用が 1 万件を超えても全件表示） | `OPENALEX_API_KEY` | [OpenAlex](https://openalex.org/settings/api) |
-| CORE | `CORE_API_KEY` | [CORE](https://core.ac.uk/services/api) |
-| OpenAIRE | `OPENAIRE_API_KEY` | [OpenAIRE](https://develop.openaire.eu/) |
 
 設定は `~/.config/paper-search-cli/config.json` に保存され、本人だけが読めます。ダウンロード先、プロキシ、自動更新などのその他の設定は [使い方 · その他の設定](docs/guide.ja.md#その他の設定) を参照してください。
 
@@ -285,7 +291,7 @@ Zotero で一度ずつ、2 つの操作が必要です：
 
 ## その他のドキュメント
 
-[使い方](docs/guide.ja.md)：[コマンド例](docs/guide.ja.md#コマンド例)、[仕組み](docs/guide.ja.md#仕組み)、[検索ソース](docs/guide.ja.md#検索ソース)、[Agent Skill](docs/guide.ja.md#agent-skill)、[コマンド一覧](docs/guide.ja.md#コマンド一覧)、[トラブルシューティング](docs/guide.ja.md#トラブルシューティング)。ターミナルで `paper-search tools --pretty` を実行して、すべてのツールと引数を確認することもできます。
+[使い方](docs/guide.ja.md)：[コマンド例](docs/guide.ja.md#コマンド例)、[仕組み](docs/guide.ja.md#仕組み)、[検索ソース](docs/guide.ja.md#検索ソース)、[Agent Skill](docs/guide.ja.md#agent-skill)、[コマンド一覧](docs/guide.ja.md#コマンド一覧)、[トラブルシューティング](docs/guide.ja.md#トラブルシューティング)。ターミナルで `paper-search tools --pretty` を実行して、すべてのツールと引数を確認することもできます。個々のコマンドの書き方と引数は `paper-search <コマンド> --help` で確認できます。
 
 [更新履歴](CHANGELOG.md)（中国語）：各バージョンの変更を、インストールと設定、検索と確認、オープンダウンロード、学校購読ダウンロード、進捗ウィンドウ、ダウンロード結果、ドキュメントの 7 項目に分けて記載しています。
 
@@ -294,19 +300,18 @@ Zotero で一度ずつ、2 つの操作が必要です：
 次に取り組む予定のこと：
 
 1. **進捗カプセルの改善**：通知のタイミングをより正確にし、学校のログインページを自動で通過できるときは先に知らせないようにします。Windows でブラウザの起動時やページ切り替え時に一瞬前面に出ることを減らし、表示も改善します。
-2. **論文検索と本文スニペット検索のさらなる改善**：同種のツールのやり方を参考に、論文検索と本文スニペット検索の精度をさらに高めます。
 
 計画の全体は [ロードマップ](docs/ROADMAP.md)（英語）、仕組みとコード構成は [アーキテクチャ](docs/ARCHITECTURE.md)（英語）を参照してください。ほしい機能があれば [Issue](https://github.com/dr-dumpling/PaperSearch/issues/new/choose) や PR をお寄せください。ダウンロードの失敗や出版社への対応の要望は対応する Issue テンプレートを使ってください。出版社のルールを自分で追加する方法は [school/CONTRIBUTING.md](school/CONTRIBUTING.md) にあります。
 
-## CNKI 利用に関する声明
+## 利用に関する声明
 
-PaperSearch は、ユーザーが CNKI のウェブページで行う検索とダウンロードを自動化するだけで、ユーザー自身のパソコンのブラウザから、ユーザー本人または所属機関の正規の購読契約を通じて CNKI にアクセスします。本プロジェクトは CNKI からの一括ダウンロードを推奨せず、サポートもしません。CNKI が求めるセキュリティ認証はユーザー本人が行います。CNKI の利用規約と所属機関の規定を守り、ダウンロードした文献は個人の学習と研究にのみ使用してください。規定に反する利用の結果は利用者自身が負うものとします。
+PaperSearch は、出版社のウェブサイトや CNKI などのデータベースであなたが行う検索とダウンロードを自動化するだけです。あなたのパソコンのブラウザで、あなた本人または所属機関の正規の購読契約を使ってこれらのサイトにアクセスします。ペイウォールを回避することはなく、購読権限を提供することもありません。
+
+学校へのログインにはあなた自身のアカウントを使います。プログラムは既定で出版社ごとに 1 時間あたりのダウンロード件数を制限しており（CNKI にはさらに厳しい制限があります）、本プロジェクトは一括での収集を推奨しません。各出版社・データベース（CNKI を含む）の利用規約と所属機関の規定を守り、ダウンロードした文献は個人の学習と研究にのみ使用してください。規定に反する利用の結果は利用者自身が負うものとします。
 
 ## 謝辞
 
 - [LINUX DO コミュニティ](https://linux.do/) に感謝します：コマンド + Skill という方針とワークフローの改善は、コミュニティでの交流とオープンな共有から生まれました。
-- [openags/paper-search-mcp](https://github.com/openags/paper-search-mcp)：本プロジェクトはその考え方を参考にし、独立したコマンドラインツールに作り直しました。
-- [Rimagination/scansci-pdf](https://github.com/Rimagination/scansci-pdf)（MIT）：機関ダウンロードのバックエンド（`school/`）は、そのアーキテクチャ（CARSI などのフェデレーションへのログイン、出版社サイトの取得、セッションの再利用、PDF の取得）を参考にしています。
 
 ## ライセンス
 

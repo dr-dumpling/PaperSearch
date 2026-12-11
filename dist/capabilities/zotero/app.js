@@ -44,6 +44,25 @@ export const ZOTERO_NEXT = {
     zotero_bad_request: "参数不对，详见 message。",
     zotero_error: "Zotero 的回答不在预料之内，详见 message。",
 };
+/**
+ * What each thing in the way asks, in the tools' own language: their first line reads "No collection "x" in Zotero.
+ * <this>", all in English (it read "…in Zotero Zotero 里没有这个分类。…", 2026-12-09). ``next`` stays the user's words.
+ */
+export const ZOTERO_NEXT_EN = {
+    zotero_not_running: "Zotero is not open and could not be opened: the user opens Zotero.",
+    zotero_read_off: "The user ticks \"Allow other applications on this computer to communicate with Zotero\" in Zotero's Settings → Advanced.",
+    zotero_too_old: "This Zotero is too old: Zotero 10 or later is needed (Help → Check for Updates).",
+    zotero_write_needs_10: "Writing needs Zotero 10 or later (Help → Check for Updates).",
+    zotero_write_denied: "Deny was chosen in Zotero's dialog and nothing was written; to write, try again and choose Always Allow.",
+    zotero_write_once: "Allow was chosen once in Zotero's dialog and this writes more than once: try again and choose Always Allow.",
+    zotero_write_busy: "Zotero shows no more dialogs for now: try again in a minute.",
+    zotero_no_answer: "Zotero's dialog was not answered: try again and choose Always Allow in it.",
+    zotero_collection_unknown: "zotero_items without arguments lists every collection's name.",
+    zotero_collection_ambiguous: "Name it by its path (parent/child) or its key.",
+    zotero_item_unknown: "zotero_items finds an item's key by its DOI, words or collection.",
+    zotero_bad_request: "Change the parameters as the message says.",
+    zotero_error: "Zotero answered as not foreseen: see the message.",
+};
 /** A failure as the tools report it: its code, what happened, what to do. */
 export function zoteroProblem(error) {
     const code = error instanceof ZoteroError ? error.code : "zotero_error";

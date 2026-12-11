@@ -1,0 +1,1 @@
+{"version":3,"file":"setupPrompts.d.ts","sourceRoot":"","sources":["../../../src/management/config/setupPrompts.ts"],"names":[],"mappings":"AAAA,2GAA2G;AAC3G,OAAO,KAAK,EAAE,SAAS,EAAE,MAAM,+BAA+B,CAAC;AAE/D,MAAM,WAAW,WAAW;IAC1B,GAAG,EAAE,SAAS,CAAC;IACf,KAAK,EAAE,MAAM,CAAC;IACd,MAAM,EAAE,OAAO,CAAC;CACjB;AAED,eAAO,MAAM,qBAAqB,EAAE,WAAW,EA0C9C,CAAC"}

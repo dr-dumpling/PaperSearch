@@ -8,12 +8,12 @@
  */
 import axios from 'axios';
 import { PaperFactory } from '../models/Paper.js';
-import { PaperSource } from './PaperSource.js';
+import { PaperSource, yearRange, hasAuthor, withSearchInfo, relevancePool, orderPool } from './PaperSource.js';
 import { sanitizeDoi, withTimeout } from '../infrastructure/security/SecurityUtils.js';
 import { API_ENDPOINTS, DEFAULT_MAILTO, TIMEOUTS, USER_AGENT } from '../config/constants.js';
 import { logDebug } from '../utils/Logger.js';
 import { plainText } from '../utils/plainText.js';
-import { RateLimiter } from '../infrastructure/rate-limit/RateLimiter.js';
+import { withCrossref } from './crossrefShared.js';
 import { ErrorHandler } from '../infrastructure/http/ErrorHandler.js';
 import { RequestCache } from '../infrastructure/cache/RequestCache.js';
 /**
@@ -26,10 +26,26 @@ export function issuedMonth(issued) {
         return undefined;
     return typeof month === 'number' && month >= 1 && month <= 12 ? `${year}-${String(month).padStart(2, '0')}` : String(year);
 }
+/** Crossref record types that a search lists but are not papers (2026-12-07: peer reviews among the top ten). */
+const NOT_PAPERS = new Set(['peer-review', 'component', 'grant']);
+/**
+ * Every other Crossref record type (its `/types`, 30 in all, 2026-12-08), asked for by name: Crossref
+ * has no filter that leaves a type out, and one filter name given several times means any of them.
+ * Left out after fetching, the figures and peer reviews took most of a page ("perovskite solar cell
+ * stability": 13 of the first 15), and five papers asked for came back as two (2026-12-08).
+ */
+const PAPER_TYPES = [
+    'journal-article', 'proceedings-article', 'posted-content', 'book-chapter', 'book-section', 'book-part',
+    'book', 'monograph', 'edited-book', 'reference-book', 'reference-entry', 'book-track', 'book-set',
+    'book-series', 'report', 'report-component', 'report-series', 'dissertation', 'standard', 'dataset',
+    'database', 'journal', 'journal-volume', 'journal-issue', 'proceedings', 'proceedings-series', 'other'
+];
+/** At most this many requests for one search, the next only within this many ms of the first (45 s in all for Crossref in a search of several sources). */
+const CROSSREF_MAX_REQUESTS = 3;
+const CROSSREF_PAGING_MS = 20000;
 export class CrossrefSearcher extends PaperSource {
     client;
     mailto;
-    rateLimiter;
     cache;
     constructor(mailto) {
         super('crossref', 'https://api.crossref.org/works', undefined);
@@ -41,11 +57,6 @@ export class CrossrefSearcher extends PaperSource {
                 'Accept': 'application/json',
                 'User-Agent': `${USER_AGENT} (mailto:${this.mailto})`
             }
-        });
-        // Crossref polite pool: 50 req/s with mailto, conservative 3 req/s, burst=5
-        this.rateLimiter = new RateLimiter({
-            requestsPerSecond: 3,
-            burstCapacity: 5
         });
         this.cache = new RequestCache({
             maxSize: 100,
@@ -72,61 +83,99 @@ export class CrossrefSearcher extends PaperSource {
         return result.valid ? result.sanitized : null;
     }
     async search(query, options = {}) {
+        return this.searchFiltered(query, options);
+    }
+    /**
+     * A search with Crossref filters of the caller's besides the years (`prefix:10.2139` for one
+     * publisher's DOIs: the publisher routes, CrossrefPrefixSearcher).
+     */
+    async searchFiltered(query, options = {}, extraFilters = []) {
         const customOptions = options;
         const forceRefresh = customOptions.forceRefresh === true;
+        const cacheKey = this.cache.generateKey('crossref', query, { ...options, extraFilters });
         // Check cache first
         if (!forceRefresh) {
-            const cacheKey = this.cache.generateKey('crossref', query, options);
             const cached = this.cache.get(cacheKey);
             if (cached) {
                 return cached;
             }
         }
         const maxResults = Math.min(options.maxResults || 10, 1000);
+        // The newest or the most cited of the top papers by relevance, ordered here: Crossref's own
+        // order by date or citations takes any record with any one of the words, and the newest for
+        // "sarcopenia resistance training" were a VR robot prototype and vocational schooling (2026-12-08).
+        const ordered = options.sortBy === 'date' || options.sortBy === 'citations' ? options.sortBy : undefined;
+        const wanted = ordered ? relevancePool(maxResults) : maxResults;
+        // An author is a field query, which only weighs the ranking: the papers without that author are
+        // left out below, so more rows are asked for (the filter was not sent before 2026-12-07).
+        const rows = options.author ? Math.min(Math.max(wanted * 3, 50), 1000) : wanted;
         const params = {
-            query: query,
-            rows: maxResults,
-            mailto: this.mailto
+            query,
+            rows,
+            mailto: this.mailto,
+            ...(options.author ? { 'query.author': options.author } : {}),
+            sort: 'relevance',
+            order: !ordered && options.sortOrder === 'asc' ? 'asc' : 'desc'
         };
-        // Build filters
-        const filters = [];
+        // Build filters: the caller's, the years, and the record types that are papers.
+        const filters = [...extraFilters];
         // Year filter
         if (options.year) {
-            const yearMatch = options.year.match(/^(\d{4})(?:-(\d{4})?)?$/);
-            if (yearMatch) {
-                const startYear = yearMatch[1];
-                const endYear = yearMatch[2] || startYear;
-                if (startYear) {
-                    filters.push(`from-pub-date:${startYear}`);
-                }
-                if (endYear && endYear !== startYear) {
-                    filters.push(`until-pub-date:${endYear}`);
-                }
+            // One year is that year only (it used to mean "from that year on"); `2018-` is open-ended.
+            const years = yearRange(options.year);
+            if (years) {
+                filters.push(`from-pub-date:${years[0]}`);
+                if (years[1])
+                    filters.push(`until-pub-date:${years[1]}`);
             }
         }
-        // Add filters
-        if (filters.length > 0) {
-            params.filter = filters.join(',');
+        // The newest first put records dated 2117, 2108, ... (wrong dates) and issues still to come at the
+        // top (2026-12-07): nothing later than today, unless the years asked for end earlier.
+        if (options.sortBy === 'date' && !filters.some(filter => filter.startsWith('until-pub-date:'))) {
+            filters.push(`until-pub-date:${new Date().toISOString().slice(0, 10)}`);
         }
-        // Sorting
-        const sortMapping = {
-            'relevance': 'relevance',
-            'date': 'published',
-            'citations': 'is-referenced-by-count'
-        };
-        params.sort = sortMapping[options.sortBy || 'relevance'] || 'relevance';
-        params.order = options.sortOrder === 'asc' ? 'asc' : 'desc';
+        filters.push(...PAPER_TYPES.map(type => `type:${type}`));
+        params.filter = filters.join(',');
         try {
-            await this.rateLimiter.waitForPermission();
-            const response = await ErrorHandler.retryWithBackoff(() => this.client.get('', { params }), { context: 'Crossref search' });
-            if (response.status === 200 && response.data?.message?.items) {
-                const papers = this.parseSearchResponse(response.data);
-                // Cache results
-                const cacheKey = this.cache.generateKey('crossref', query, options);
-                this.cache.set(cacheKey, papers);
-                return papers;
+            const kept = [];
+            const seen = new Set();
+            let listed = 0;
+            let total;
+            const started = Date.now();
+            // Further pages while papers by the author asked for are still short, within a few requests.
+            for (let request = 0; request < CROSSREF_MAX_REQUESTS && (request === 0 || Date.now() - started < CROSSREF_PAGING_MS); request += 1) {
+                // Refused (429) when another search on this computer is asking Crossref too: wait as it says,
+                // or 2, 4, 8, 16 seconds, within the 45 s a search of several sources gives it.
+                const response = await ErrorHandler.retryWithBackoff(() => withCrossref(() => this.client.get('', { params: { ...params, ...(listed ? { offset: listed } : {}) } })), { context: 'Crossref search', maxRetries: 4, respectRetryAfter: true, maxDelayMs: 16000 });
+                if (response.status !== 200 || !Array.isArray(response.data?.message?.items)) {
+                    throw new Error(`Crossref answered HTTP ${response.status} without a list of works`);
+                }
+                const items = response.data.message.items;
+                // Crossref's total counts any one word: never reported, but it says whether there is more.
+                const count = Number(response.data.message['total-results']);
+                if (Number.isFinite(count))
+                    total = count;
+                listed += items.length;
+                for (const paper of this.parseSearchResponse(response.data)) {
+                    const key = (paper.doi || paper.paperId).toLowerCase();
+                    if (seen.has(key) || !hasAuthor(paper.authors, options.author))
+                        continue;
+                    seen.add(key);
+                    kept.push(paper);
+                }
+                if (kept.length >= wanted || items.length < rows)
+                    break;
             }
-            return [];
+            const found = kept.slice(0, wanted);
+            const papers = withSearchInfo(ordered ? orderPool(found, ordered, options.sortOrder === 'asc').slice(0, maxResults) : found, {
+                ...(total !== undefined ? { hits: total } : {}),
+                ...(ordered ? { pool: found.length } : {}),
+                // Fewer than asked for because records were left out, not because Crossref had no more.
+                ...(found.length < maxResults && listed > found.length ? { listed } : {})
+            });
+            // Cache results
+            this.cache.set(cacheKey, papers);
+            return papers;
         }
         catch (error) {
             this.handleHttpError(error, 'search');
@@ -140,8 +189,7 @@ export class CrossrefSearcher extends PaperSource {
         try {
             // Encode DOI for URL path (DOIs can contain special characters like /)
             const encodedDoi = encodeURIComponent(cleanDoi);
-            await this.rateLimiter.waitForPermission();
-            const response = await ErrorHandler.retryWithBackoff(() => this.client.get(`/${encodedDoi}`, { params: { mailto: this.mailto } }), { context: 'Crossref getPaperByDoi' });
+            const response = await ErrorHandler.retryWithBackoff(() => withCrossref(() => this.client.get(`/${encodedDoi}`, { params: { mailto: this.mailto } })), { context: 'Crossref getPaperByDoi' });
             if (response.status === 200 && response.data?.message) {
                 const paper = this.parsePaper(response.data.message);
                 // Extract references
@@ -240,6 +288,9 @@ export class CrossrefSearcher extends PaperSource {
         const papers = [];
         const items = data.message?.items || [];
         for (const item of items) {
+            // Not papers: a review report of a paper ("Review for …") and a figure's or table's DOI.
+            if (NOT_PAPERS.has(String(item?.type || '')))
+                continue;
             const paper = this.parsePaper(item);
             if (paper) {
                 papers.push(paper);
@@ -272,9 +323,12 @@ export class CrossrefSearcher extends PaperSource {
             // Extract publication date
             let publishedDate = null;
             let year;
-            const dateData = data['published-print'] ||
+            // The earliest of the print and online dates (`published`, `issued`), as Crossref's own
+            // date filter counts it; the print date first made a 2020 paper show as 2026.
+            const dateData = data['published'] ||
+                data['issued'] ||
                 data['published-online'] ||
-                data['published'] ||
+                data['published-print'] ||
                 data['created'];
             if (dateData && dateData['date-parts']?.[0]) {
                 const dateParts = dateData['date-parts'][0];

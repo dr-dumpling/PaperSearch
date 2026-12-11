@@ -5,6 +5,7 @@ from unittest.mock import Mock
 import pytest
 
 from paper_search_school.browser.challenge.services import solver as captcha
+from tests.thread_clock import SleepOnThisThread
 
 CONFIG = {"captcha_service": "yescaptcha", "captcha_service_url": "https://cn.yescaptcha.com",
           "captcha_key": "key-fixture", "captcha_timeout": 30, "captcha_max_per_run": 2}
@@ -121,12 +122,9 @@ def test_the_grid_question_is_answered_with_its_points():
                          "solution": {"clicks": [{"x": 10, "y": 20}, {"x": 30, "y": 40}]}})]
     post = Mock(side_effect=replies)
     import time
-    original = time.sleep
-    time.sleep = lambda _seconds: None
-    try:
+    from unittest.mock import patch
+    with patch.object(time, "sleep", new=SleepOnThisThread()):  # every thread's time: this test's alone
         points = captcha.solve_grid(b"grid-bytes", "Select all hats", CONFIG, post=post, kind="awswaf")
-    finally:
-        time.sleep = original
     assert points == [(10.0, 20.0), (30.0, 40.0)]
     assert all(call.kwargs["json"]["softID"] == 149362 for call in post.call_args_list)
     task = post.call_args_list[0].kwargs["json"]["task"]
@@ -188,6 +186,16 @@ def test_recaptcha_indices_are_not_interpreted_as_aws_pixel_points(objects, expe
     task = post.call_args.kwargs['json']['task']
     assert 'image' in task and 'queries' not in task
     assert task['question'] == '/m/0k4j'
+
+
+@pytest.mark.parametrize('solution,expected', [({'hasObject': True, 'type': 'single'}, True),
+                                               ({'hasObject': False, 'type': 'single'}, False),
+                                               ({'objects': [1], 'type': 'multi'}, None), ({'hasObject': 1}, None)])
+def test_a_recaptcha_new_tile_is_asked_on_its_own(solution, expected):
+    post = Mock(return_value=response({'status': 'ready', 'solution': solution}))
+    assert captcha.solve_single(b'png', '/m/0k4j', CONFIG, timeout=2, post=post) is expected
+    task = post.call_args.kwargs['json']['task']
+    assert task == {'type': 'ReCaptchaV2Classification', 'image': base64.b64encode(b'png').decode(), 'question': '/m/0k4j'}
 
 
 def test_creation_and_polling_share_one_deadline(monkeypatch):

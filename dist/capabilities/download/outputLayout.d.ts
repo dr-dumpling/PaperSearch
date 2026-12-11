@@ -1,4 +1,4 @@
-import type { Searchers } from '../../core/searchers.js';
+import type { Searchers } from '../../registry/searchers.js';
 import type { Paper } from '../../models/Paper.js';
 export type OutputMetadata = Partial<Pick<Paper, 'title' | 'journal' | 'year' | 'publishedDate'>> & {
     /** The journal's abbreviation ("Sci Transl Med"): NLM's, else the publisher's short title. */
@@ -9,6 +9,8 @@ export type OutputMetadata = Partial<Pick<Paper, 'title' | 'journal' | 'year' | 
     issn?: string[];
     /** The kind of literature the progress window says before the journal (a CNKI record's 期刊, 博士论文…); never in names. */
     kind?: string;
+    /** The repository that keeps a paper without a journal (a DataCite record's: Zenodo…), named in the journal's place. */
+    repository?: string;
 };
 /**
  * Where one paper's files go (user, 2026-11-11): main texts lie side by side in the download
@@ -47,9 +49,25 @@ export declare const DIAGNOSTICS_FOLDER = "diagnostics";
 export declare function safeComponent(value: string, limit: number): string;
 /** The journal, year and title a download is named with; ``{}`` when no source answers in time. */
 export declare function lookupOutputMetadata(searchers: Searchers, source: string, id: string): Promise<OutputMetadata>;
+/**
+ * The main text an earlier download saved for this paper in ``root``: its PDF in its own folder, or lying in ``root``,
+ * named for any download folder's length (its title cut elsewhere: the papers copied to another folder, a folder
+ * renamed), this folder's name first. A batch of the files or the Markdown alone puts them beside it: they went to a
+ * new folder (Windows, 2026-12-10: "Br J Surg_2026-10_Combined versus staged resection of synchronous" held the PDF,
+ * "…synchronous rectal cancer" got the files and the Markdown). Undefined when there is none.
+ */
+export declare function savedMainText(root: string, identity: string, metadata: OutputMetadata): string | undefined;
 export declare function createOutputLayout(root: string, identity: string, metadata: OutputMetadata, preprint?: boolean, placement?: OutputPlacement): OutputLayout;
 /** The layout with another folder for the paper (an existing download's, its supplementary files beside its main text). */
 export declare function inPaperDir(layout: OutputLayout, paperDir: string): OutputLayout;
+/**
+ * ``layout`` beside a main text saved before (``mainPath``, given or ``savedMainText``'s): in its folder; lying in
+ * ``root``, in the folder of the file's own name (another paper's of that name in this run takes name_2), which the main
+ * text moves into, not renamed; as it was when the main text is elsewhere. The file's name, not the one looked up now:
+ * its date or its title's cut may differ (Windows, 2026-12-10: 接着下 moved "Osteoarthritis Cartilage_2025-10_Effectiveness
+ * of exercise therapy in.pdf" into "…_2026-05_…", the issue's month where the PDF had been named with another).
+ */
+export declare function besideMainText(layout: OutputLayout, root: string, mainPath: string): OutputLayout;
 /** The paper's working folder is not left behind once nothing is in it (its main text lies in the download folder). */
 export declare function removeWorkFolder(layout: OutputLayout): void;
 /** A saved supplementary file came with this result: the paper keeps a folder of its own. */
@@ -63,13 +81,6 @@ export declare function savedSupplements(result: {
  * it is already in a folder of its own.
  */
 export declare function moveIntoPaperDir(mainPath: string, layout: OutputLayout): string;
-/**
- * A path with its links followed where it exists: the backend reports real paths
- * (macOS: /private/tmp), the caller may have named the same folder through a link (/tmp).
- */
-export declare function realPath(path: string): string;
-/** ``path`` lies under ``dir`` (not ``dir`` itself), links followed. */
-export declare function isInside(path: string, dir: string): boolean;
 /** Never overwrite an existing download, including a different revision of the same paper. */
 export declare function placeFile(source: string, target: string, ownedDir: string): string;
 /** Rewrite only known local record paths, never arbitrary page strings or URLs. */

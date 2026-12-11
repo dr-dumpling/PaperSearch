@@ -7,6 +7,8 @@ from unittest.mock import patch
 
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
 from paper_search_school.publishers.profiles import RSC_PROFILE
+from tests.support.components import set_settings
+from tests.thread_clock import SleepOnThisThread
 
 DOI = '10.1039/offline2026'
 ARTICLE = 'https://pubs.rsc.org/bm/article-abstract/9/4/1291/123/Offline-article'
@@ -47,7 +49,7 @@ class RscInstitutionTests(unittest.TestCase):
           <button onclick="location.href='/wrong'">Access through Synthetic University A</button>
           <a href="{CHOOSER}">Sign in via your Institution</a>'''
         self.page.goto(ARTICLE)
-        self.assertTrue(self.downloader._click_sso_entry(self.page, self.result))
+        self.assertTrue(self.downloader.login.entry_finder.click_sso_entry(self.page, self.result))
         self.page.wait_for_url(CHOOSER)
         self.assertEqual(self.requests, [ARTICLE, CHOOSER])
 
@@ -56,46 +58,46 @@ class RscInstitutionTests(unittest.TestCase):
                      'https://pubs.rsc.org/ExternalAuthentication/OIDCLogin'):
             self.html = f'<a href="{href}">Sign in via your Institution</a>'
             self.page.goto(ARTICLE)
-            self.assertFalse(self.downloader._click_sso_entry(self.page, self.result))
+            self.assertFalse(self.downloader.login.entry_finder.click_sso_entry(self.page, self.result))
             self.assertEqual(self.page.url, ARTICLE)
 
     def test_personal_form_input_is_preserved(self):
         self.html = f'<input name="user"><input type="password"><a href="{CHOOSER}">Institution</a>'
         self.page.goto(ARTICLE)
         self.page.locator('input[name=user]').fill('User input')
-        self.assertFalse(self.downloader._click_sso_entry(self.page, self.result))
+        self.assertFalse(self.downloader.login.entry_finder.click_sso_entry(self.page, self.result))
         self.assertEqual(self.page.locator('input[name=user]').input_value(), 'User input')
 
     def test_abstract_requires_access_and_account_or_error_pages_are_not_articles(self):
         self.page.goto(ARTICLE)
-        self.assertTrue(self.downloader._looks_logged_out(self.page))
-        self.assertFalse(self.downloader._article_access_available(self.page))
+        self.assertTrue(self.downloader.webpage.access.looks_logged_out(self.page))
+        self.assertFalse(self.downloader.webpage.access.article_access_available(self.page))
         for url in (CHOOSER, 'https://pubs.rsc.org/not-found',
                     'https://pubs.rsc.org/ExternalAuthentication/OIDCLogin',
                     ARTICLE.replace('pubs.rsc.org', 'pubs.rsc.org.evil.example')):
-            self.assertFalse(self.downloader._is_success_article_url(url))
-        self.assertTrue(self.downloader._is_success_article_url(ARTICLE.replace('article-abstract', 'article')))
-        self.assertTrue(self.downloader._is_success_article_url('https://pubs.rsc.org/en/content/articlelanding/2021/bm/offline'))
+            self.assertFalse(self.downloader.article.identity.is_success_article_url(url))
+        self.assertTrue(self.downloader.article.identity.is_success_article_url(ARTICLE.replace('article-abstract', 'article')))
+        self.assertTrue(self.downloader.article.identity.is_success_article_url('https://pubs.rsc.org/en/content/articlelanding/2021/bm/offline'))
 
     def test_remembered_configured_school_is_used(self):
         self.html = '''<button onclick="location.href='/configured'">Access through Synthetic University A</button>'''
         self.page.goto(CHOOSER)
-        self.assertTrue(self.downloader._select_institution(self.page, self.result))
+        self.assertTrue(self.downloader.login.choose_school.select_institution(self.page, self.result))
         self.page.wait_for_url('**/configured')
         self.assertIn('auto_remembered_entry', [e['state'] for e in self.result.events])
 
     def test_without_configured_school_change_institution_opens_once_and_never_chooses(self):
-        self.downloader.institution_query = ''
+        set_settings(self.downloader, institution_query='')
         self.html = '''<button class="sa-button js-sa-federated-login" onclick="location.href='/wrong'">Access through Synthetic University A</button>
           <iframe src="https://service.seamlessaccess.org/ps/"></iframe>
           <a class="js-sa-change-institution" href="#" onclick="document.querySelector('#panel').innerHTML='<input placeholder=Institution><button>Continue</button>';return false">Add or change institution</a>
           <div id="panel"></div>'''
         self.page.goto(CHOOSER)
-        self.downloader._select_institution(self.page, self.result)
+        self.downloader.login.choose_school.select_institution(self.page, self.result)
         field = self.page.get_by_placeholder('Institution')
         self.assertEqual(field.input_value(), '')
         field.fill('User institution choice')
-        self.downloader._select_institution(self.page, self.result)
+        self.downloader.login.choose_school.select_institution(self.page, self.result)
         self.assertEqual(field.input_value(), 'User institution choice')
         self.assertEqual(self.requests, [CHOOSER, 'https://service.seamlessaccess.org/ps/'])
         self.assertEqual(sum(e['state']=='seamlessaccess_chooser_opened' for e in self.result.events), 1)
@@ -104,10 +106,10 @@ class RscInstitutionTests(unittest.TestCase):
         self.html = '''<button class="sa-button js-sa-federated-login" onclick="location.href='https://sso.rsc.org/WAYF'">
             <span>Access through</span> <span>your institution</span></button>'''
         self.page.goto(CHOOSER)
-        self.assertFalse(self.downloader._select_institution(self.page, self.result))  # SeamlessAccess not loaded
+        self.assertFalse(self.downloader.login.choose_school.select_institution(self.page, self.result))  # SeamlessAccess not loaded
         self.html += '<iframe src="https://service.seamlessaccess.org/ps/"></iframe>'
         self.page.goto(CHOOSER)
-        self.assertTrue(self.downloader._select_institution(self.page, self.result))
+        self.assertTrue(self.downloader.login.choose_school.select_institution(self.page, self.result))
         self.assertEqual(self.page.url, 'https://sso.rsc.org/WAYF')
         self.assertEqual([e['detail'] for e in self.result.events if e['state'] == 'seamlessaccess_chooser_opened'], [CHOOSER])
 
@@ -121,8 +123,8 @@ class RscInstitutionTests(unittest.TestCase):
           <script>function pick(li) { document.getElementById('institution-search').value = li.textContent;
             document.getElementById('results').innerHTML = ''; document.getElementById('next').disabled = false; }</script>'''
         self.page.goto('https://sso.rsc.org/WAYF')
-        with patch('paper_search_school.engine.batch.time.sleep'):
-            self.assertTrue(self.downloader._select_institution(self.page, self.result))
+        with patch('time.sleep', new=SleepOnThisThread()):
+            self.assertTrue(self.downloader.login.choose_school.select_institution(self.page, self.result))
         self.page.wait_for_url('https://idp.synthetic-a.example/login')
         states = [e['state'] for e in self.result.events]
         self.assertIn('auto_institution_search', states)
@@ -134,7 +136,7 @@ class RscInstitutionTests(unittest.TestCase):
         self.page.goto('https://sso.rsc.org/WAYF')
         field = self.page.get_by_placeholder('Enter your institution name')
         field.fill('Typed by the user')
-        self.assertFalse(self.downloader._select_institution(self.page, self.result))
+        self.assertFalse(self.downloader.login.choose_school.select_institution(self.page, self.result))
         self.assertEqual(field.input_value(), 'Typed by the user')
         states = [e['state'] for e in self.result.events]
         self.assertIn('institution_selection_required', states)
@@ -149,17 +151,17 @@ class RscInstitutionTests(unittest.TestCase):
           <button class="sa-button js-sa-federated-login">Access through your institution</button>'''
         self.html = signed_in + notice
         self.page.goto(ARTICLE)
-        self.assertTrue(self.downloader._has_publisher_institution_session(self.page))
-        self.assertTrue(self.downloader._institution_pdf_entitlement_missing(self.page))
-        self.assertFalse(self.downloader._select_institution(self.page, self.result))
+        self.assertTrue(self.downloader.webpage.access.has_publisher_institution_session(self.page))
+        self.assertTrue(self.downloader.webpage.access.institution_pdf_entitlement_missing(self.page))
+        self.assertFalse(self.downloader.login.choose_school.select_institution(self.page, self.result))
         self.assertIsNone(self.page.evaluate("window.clicked"))
         self.html = f'<a class="institutional-login-link" href="{CHOOSER}">Sign in via your Institution</a>' + notice
         self.page.goto(ARTICLE)  # signed out: the same notice is no verdict on the school
-        self.assertFalse(self.downloader._has_publisher_institution_session(self.page))
-        self.assertFalse(self.downloader._institution_pdf_entitlement_missing(self.page))
+        self.assertFalse(self.downloader.webpage.access.has_publisher_institution_session(self.page))
+        self.assertFalse(self.downloader.webpage.access.institution_pdf_entitlement_missing(self.page))
 
     def test_institution_entry_appearing_after_silent_redirect_is_opened_once(self):
-        from paper_search_school.engine import batch_login
+        from paper_search_school.engine.login import login_steps as batch_login, login_flow
         # The silent sign-in callback moves on to the article by itself; the
         # article then shows the institution entry.
         self.html=('<a href="'+CHOOSER+'">Sign in via your Institution</a>'
@@ -177,8 +179,9 @@ class RscInstitutionTests(unittest.TestCase):
         # Replacing time.sleep on the shared module also ran user_action on
         # the browser-watchdog thread, consuming this test's login-loop budget.
         # Only the login loop simulates the user's action; other threads sleep.
-        with patch.object(batch_login,'time',SimpleNamespace(time=time.time,sleep=user_action)):
-            self.assertTrue(self.downloader._complete_login_from_current_page(self.page,self.result))
+        clock = SimpleNamespace(time=time.time, sleep=user_action)
+        with patch.object(batch_login, 'time', clock), patch.object(login_flow, 'time', clock):
+            self.assertTrue(self.downloader.login.complete_login_from_current_page(self.page,self.result))
         self.assertEqual(self.requests.count(CHOOSER),1)
         self.assertEqual(sum(e['state']=='sso_entry_clicked' for e in self.result.events),1)
 

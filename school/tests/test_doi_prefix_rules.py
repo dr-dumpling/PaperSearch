@@ -22,11 +22,9 @@ ALLOWED = {
     ("adapters/elsevier/__init__.py", "10.1182"): "one journal's check: ASH's Blood and Blood Advances, on ashpublications.org",
     ("adapters/frontiers/__init__.py", "10.3389"): "Frontiers DOIs carry the article number",
     ("adapters/plos/__init__.py", "10.1371"): "PLOS DOIs name the journal; its XML address takes only them",
-    ("engine/router.py", "10.1371"): "PLOS DOIs name the journal",
-    ("engine/router.py", "10.5194"): "Copernicus DOIs spell journal, volume, page and year",
-    ("engine/router.py", "10.3390"): "MDPI DOIs name the journal, read for its landing page",
-    ("engine/router.py", "10.1038"): "nature.com addresses carry only the suffix of a 10.1038 DOI",
-    **{("engine/pdf_guard.py", prefix): "a data or registration repository's DOI, not an article's"
+    ("adapters/mdpi/__init__.py", "10.3390"): "MDPI DOIs name the journal, read for its landing page",
+    ("adapters/springer/__init__.py", "10.1038"): "nature.com addresses carry only the suffix of a 10.1038 DOI",
+    **{("engine/article/pdf_identity_check.py", prefix): "a data or registration repository's DOI, not an article's"
        for prefix in ("10.17605", "10.5281", "10.6084", "10.5061", "10.17632", "10.7910")},
 }
 

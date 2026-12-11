@@ -318,6 +318,11 @@ export class SemanticScholarSearcher extends PaperSource {
     }
   }
 
+  /** Whether SEMANTIC_SCHOLAR_API_KEY is set: the snippet index needs it. */
+  hasApiKey(): boolean {
+    return Boolean(this.apiKey);
+  }
+
   async searchSnippets(options: SemanticSnippetSearchOptions): Promise<SemanticSnippetResult[]> {
     if (!this.apiKey) {
       throw new Error(`Semantic Scholar API key not configured; search_semantic_snippets needs SEMANTIC_SCHOLAR_API_KEY. ${apiKeyHint('SEMANTIC_SCHOLAR_API_KEY')}`);
@@ -515,7 +520,7 @@ export class SemanticScholarSearcher extends PaperSource {
       // 提取发表日期
       const publishedDate = item.publicationDate ? 
         this.parseDate(item.publicationDate) : 
-        (item.year ? new Date(item.year, 0, 1) : null);
+        (item.year ? new Date(Date.UTC(item.year, 0, 1)) : null);
 
       // 提取PDF URL
       let pdfUrl = '';

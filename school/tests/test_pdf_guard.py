@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pymupdf
 
-from paper_search_school.engine.pdf_guard import assess, classify, names_other_article, normalize_doi_text
+from paper_search_school.engine.article.pdf_identity_check import assess, classify, names_other_article, normalize_doi_text
 from paper_search_school.engine.router import is_supplementary_url
 from paper_search_school.publishers.profiles import infer_publisher_profile_from_url
 

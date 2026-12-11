@@ -2,7 +2,7 @@ import { Paper } from '../models/Paper.js';
 import { PaperSource, SearchOptions, DownloadOptions, PlatformCapabilities } from './PaperSource.js';
 export declare class OpenAIRESearcher extends PaperSource {
     private readonly client;
-    constructor(apiKey?: string);
+    constructor();
     getCapabilities(): PlatformCapabilities;
     search(query: string, options?: SearchOptions): Promise<Paper[]>;
     downloadPdf(_paperId: string, _options?: DownloadOptions): Promise<string>;

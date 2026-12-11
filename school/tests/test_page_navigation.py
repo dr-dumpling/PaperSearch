@@ -18,6 +18,7 @@ from paper_search_school.engine import supplements
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
 from paper_search_school.engine.batch_common import _DOCUMENT_STATE_JS, open_page
 from paper_search_school.publishers.profiles import ACS_PROFILE
+from paper_search_school.engine.webpage.controls import PageControls
 
 ARTICLE = "https://www.fixture-press.example/doi/10.1000/xyz"
 
@@ -194,14 +195,14 @@ class OpenPagePageTests(unittest.TestCase):
         }, 0); }""", isolated_context=False)
         page.wait_for_timeout(100)
         started = time.monotonic()
-        self.assertEqual(PublisherBatchDownloader._title(page), "")
+        self.assertEqual(PageControls.title(page), "")
         self.assertLess(time.monotonic() - started, 2.5)
         # Patchright's wait_for_function cannot see the page's own globals: poll its world.
         until = time.monotonic() + 5
         while page.evaluate("() => window.busy", isolated_context=False) is not False:
             self.assertLess(time.monotonic(), until)
             page.wait_for_timeout(50)
-        self.assertEqual(PublisherBatchDownloader._title(page), "Article title")
+        self.assertEqual(PageControls.title(page), "Article title")
 
     def test_svg_icon_titles_do_not_replace_the_document_title(self):
         context = self.browser.new_context(service_workers="block")
@@ -211,7 +212,7 @@ class OpenPagePageTests(unittest.TestCase):
             "<svg><title>Menu icon</title></svg><p>Article text</p>")))
         page = context.new_page()
         page.goto(ARTICLE)
-        self.assertEqual(PublisherBatchDownloader._title(page), "Article title")
+        self.assertEqual(PageControls.title(page), "Article title")
 
     def test_a_script_that_never_answers_does_not_hold_the_article(self):
         context = self.browser.new_context(service_workers="block")
@@ -266,7 +267,7 @@ class OpenPagePageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(page, "goto", side_effect=bounded_goto), \
                 patch.object(page, "close", side_effect=close_after_pending_requests), \
                 patch.object(supplements, "collect", return_value=[]) as collect:
-            downloader.collect_supplements(SimpleNamespace(new_page=lambda: page), doi, Path(tmp), result)
+            downloader.supplements.collect_supplements(SimpleNamespace(new_page=lambda: page), doi, Path(tmp), result)
         collect.assert_called_once()
         self.assertEqual([link.url for link in collect.call_args.args[1]], expected)
         self.assertLess(time.monotonic() - started, 9)

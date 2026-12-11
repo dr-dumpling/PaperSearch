@@ -10,8 +10,56 @@ import re
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from ...engine.router import _append_plos_candidates, _plos_journal_path_from_source
+from ...engine.router import _append_candidate, _clean
 from ..base import PublisherAdapter, SupplementLink, register
+
+
+PLOS_JOURNAL_PATHS = {
+    "pbio": "plosbiology",
+    "pcbi": "ploscompbiol",
+    "pclm": "climate",
+    "pdig": "digitalhealth",
+    "pgen": "plosgenetics",
+    "pgph": "globalpublichealth",
+    "pmed": "plosmedicine",
+    "pntd": "plosntds",
+    "pone": "plosone",
+    "ppat": "plospathogens",
+    "pstr": "sustainabilitytransformation",
+    "pwat": "water",
+}
+
+
+PLOS_DOI_JOURNAL_RE = re.compile(r"^10\.1371/journal\.([a-z0-9]+)\.", flags=re.IGNORECASE)
+
+
+def _append_plos_candidates(candidates: list[str], doi: str, source_url: str) -> None:
+    journal_path = _plos_journal_path_from_source(source_url) or _plos_journal_path_from_doi(doi)
+    if not journal_path:
+        return
+    _append_candidate(
+        candidates,
+        f"https://journals.plos.org/{journal_path}/article/file?id={doi}&type=printable",
+    )
+
+
+def _plos_journal_path_from_source(source_url: str) -> str:
+    parsed = urlparse(_clean(source_url))
+    host = (parsed.hostname or "").lower()
+    if host != "journals.plos.org":
+        return ""
+    parts = [part for part in parsed.path.split("/") if part]
+    if not parts or parts[0] == "article":
+        return ""
+    return parts[0]
+
+
+def _plos_journal_path_from_doi(doi: str) -> str:
+    match = PLOS_DOI_JOURNAL_RE.match(doi.strip())
+    if not match:
+        return ""
+    return PLOS_JOURNAL_PATHS.get(match.group(1).lower(), "")
+
 
 _SUPPLEMENT_ROWS_JS = """() => [...document.querySelectorAll('a[href]')].map(a => ({
     href: a.href, label: (a.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 240)

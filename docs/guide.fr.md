@@ -20,8 +20,8 @@ paper-search run get_paper_citations --arg doi="10.1038/nature12373" --pretty
 # Facteur d'impact et rang des revues (clé EasyScholar requise)
 paper-search journal-metrics "Nature" "BMJ" --pretty
 
-# Trouver comment les Methods sont rédigées dans le texte des articles (clé Semantic Scholar requise)
-paper-search run search_semantic_snippets --arg query="propensity score matching" --arg limit=3 --pretty
+# Trouver comment les Methods sont rédigées dans le texte des articles (clé Sciverse ou Semantic Scholar ; Sciverse recommandé)
+paper-search run search_snippets --arg query="propensity score matching" --arg limit=3 --pretty
 
 # Télécharger un article
 paper-search download "<DOI>" --platform crossref
@@ -52,12 +52,12 @@ Demande bibliographique de l'utilisateur
 │    └─ Références confirmées, texte intégral voulu → voir « Télécharger » ci-dessous
 ├─ Articles citants, références → paper-search run get_paper_citations / get_paper_references
 ├─ Facteur d'impact, rang → paper-search journal-metrics (clé EasyScholar requise)
-├─ Rédaction des Methods, paramètres → paper-search run search_semantic_snippets (clé Semantic Scholar requise)
+├─ Rédaction des Methods, paramètres → paper-search run search_snippets (clé Sciverse ou Semantic Scholar)
 ├─ Enregistrer dans Zotero, trouver les documents sans PDF → paper-search zotero / run zotero_* (le Zotero de l'ordinateur)
 │
 └─ Télécharger le texte, les annexes → paper-search download / run download_with_fallback / run download_batch
      Une même commande de téléchargement essaie dans l'ordre :
-     ├─ ① Accès libre (inclus par défaut) : téléchargement propre à la source, PMC, Unpaywall, API des éditeurs
+     ├─ ① Accès libre (inclus par défaut) : téléchargement propre à la source, PMC, Unpaywall, page de notice vers laquelle pointe le DOI, API des éditeurs
      ├─ ② Sci-Hub en secours (activé par défaut, désactivable ; seulement pour les articles publiés en 2021 ou avant)
      ├─ ③ Téléchargement via l'établissement (extension de bureau) : le navigateur se connecte à votre établissement via sa fédération d'identité académique ou OpenAthens, et récupère le PDF et les annexes sur le site de l'éditeur
      ├─ ④ Prépublication arXiv : seulement si aucune version publiée n'a été obtenue avant, et signalée comme prépublication
@@ -71,7 +71,7 @@ Demande bibliographique de l'utilisateur
 |---|---|---|
 | Utilisable directement ? | Dès l'installation | Installation séparée : `paper-search school install` |
 | Ce que vous obtenez | Le texte intégral en accès ouvert | Le texte intégral auquel votre établissement est abonné ; aussi les annexes, pour les éditeurs qui ont des règles |
-| Comment | Téléchargement direct par le programme, en quelques secondes en général, sans connexion : téléchargement propre à la source, lien PDF des métadonnées, PubMed Central, Unpaywall, API des éditeurs (vos propres clés Elsevier/Springer) ; en dernier, Sci-Hub en secours, activé par défaut, pour les articles publiés en 2021 ou avant | Ouvre Chrome, se connecte à votre établissement via sa fédération d'identité académique ou OpenAthens, et récupère le PDF sur le site de l'éditeur |
+| Comment | Téléchargement direct par le programme, en quelques secondes en général, sans connexion : téléchargement propre à la source, lien PDF des métadonnées, PubMed Central, Unpaywall, page de notice vers laquelle pointe le DOI (archives comme Zenodo ou archives institutionnelles des universités), API des éditeurs (vos propres clés Elsevier/Springer) ; en dernier, Sci-Hub en secours, activé par défaut, pour les articles publiés en 2021 ou avant | Ouvre Chrome, se connecte à votre établissement via sa fédération d'identité académique ou OpenAthens, et récupère le PDF sur le site de l'éditeur |
 | Ce que vous faites | Rien | Vous connecter à votre établissement dans le navigateur ; les vérifications sont passées automatiquement, et une alerte vous guide si une intervention manuelle est nécessaire |
 
 Les deux modes utilisent la même commande de téléchargement : l'accès libre est essayé d'abord ; s'il échoue, le droit d'accès de l'établissement prend le relais, à condition que l'extension de bureau soit installée.
@@ -91,25 +91,51 @@ Un lot peut être nommé avec `folderName` : son dossier prend alors ce nom, san
 
 ## Sources de recherche
 
+Pour chercher par discipline (`--sources <discipline>` ; un outil d'IA la choisit d'après votre question), chaque discipline interroge ces sources :
+
+| Discipline | `--sources` | Sources interrogées |
+|---|---|---|
+| Médecine, sciences de la vie | `medicine` | PubMed, Europe PMC, PubMed Central, OpenAlex, Crossref |
+| Informatique, IA | `cs` | OpenAlex, arXiv, OpenReview, ACM, Crossref, Semantic Scholar* |
+| Ingénierie | `engineering` | OpenAlex, Crossref, OSTI, arXiv, engrXiv, TechRxiv, DOAJ, IEEE Xplore* |
+| Physique | `physics` | arXiv, OpenAlex, Crossref, OSTI |
+| Mathématiques | `math` | arXiv, OpenAlex, Crossref |
+| Chimie, matériaux | `chemistry` | OpenAlex, Crossref, ChemRxiv, OSTI, DOAJ |
+| Économie, finance, gestion | `economics` | EconBiz, SSRN, NBER, OpenAlex, arXiv, Crossref |
+| Sciences sociales, psychologie, droit | `social` | OpenAlex, Crossref, prépublications OSF, SSRN, DOAJ |
+| Éducation | `education` | ERIC, EdArXiv, OpenAlex, Crossref, DOAJ |
+| Sciences humaines (histoire, philosophie, arts, littérature) | `humanities` | OpenAlex, Crossref, HAL, DOAJ, CORE |
+| Plusieurs disciplines ou incertain | `general` | Crossref, OpenAlex, CORE, OpenAIRE, DOAJ, Semantic Scholar* |
+
+* demande sa clé ; sans elle, la source n'est pas interrogée.
+
 | Catégorie | Sources | Clé API requise |
 |---|---|---|
-| Métadonnées académiques générales | Crossref, OpenAlex, Semantic Scholar, Google Scholar | Aucune (la recherche d'extraits de texte de Semantic Scholar en demande une) |
+| Métadonnées académiques générales | Crossref, OpenAlex, CORE, OpenAIRE, DOAJ, Semantic Scholar, Google Scholar | Aucune (OpenAlex permet environ 100 recherches par jour sans clé, dix fois plus avec une clé gratuite ; Semantic Scholar refuse la plupart des recherches sans clé, et sa recherche d'extraits de texte en exige une) |
 | Biomédecine | PubMed, PubMed Central, Europe PMC | Aucune (une clé PubMed relève les limites) |
-| Prépublications et actes de conférence | arXiv, bioRxiv, medRxiv, OpenReview, IACR ePrint | Aucune |
-| Informatique et ingénierie | DBLP, ACM, USENIX | Aucune |
-| Accès ouvert et archives | CORE, OpenAIRE, Unpaywall | Un e-mail pour Unpaywall ; facultative pour CORE et OpenAIRE |
-| Éditeurs et bases de citations | ScienceDirect, Scopus, Springer Nature, IEEE Xplore, Web of Science | Chacune sa clé (ScienceDirect et Scopus partagent la clé Elsevier) |
+| Ingénierie, physique, chimie | OSTI, arXiv, engrXiv, TechRxiv, ChemRxiv ; IEEE Xplore | Aucune ; IEEE demande sa clé |
+| Informatique | arXiv, OpenReview, ACM, DBLP, USENIX, IACR ePrint | Aucune |
+| Économie, finance, gestion | EconBiz, SSRN, NBER | Aucune |
+| Sciences sociales, psychologie, droit, éducation | ERIC, prépublications OSF (SocArXiv, PsyArXiv, EdArXiv, LawArXiv) | Aucune |
+| Sciences humaines et archives ouvertes | HAL, DOAJ, CORE | Aucune |
+| Autres prépublications | bioRxiv, medRxiv, Preprints.org, Research Square | Aucune |
+| Éditeurs et bases de citations | ScienceDirect, Scopus, Springer Nature, IEEE Xplore, Web of Science | Chacune demande sa clé (ScienceDirect et Scopus partagent la clé Elsevier) |
+| Recherche par DOI seulement | Unpaywall | Une adresse e-mail |
 | Indicateurs de revues | EasyScholar | Requise |
 
-- Les sources sans clé couvrent déjà les articles des grands éditeurs ; une clé ajoute la recherche propre à l'éditeur.
+- Par discipline : `--sources engineering` interroge les sources de l'ingénierie ; les autres disciplines sont `general`, `medicine`, `cs`, `physics`, `math`, `chemistry`, `economics`, `social`, `education`, `humanities`. Quand un outil d'IA cherche pour vous, il choisit la discipline d'après votre question.
+- SSRN, NBER, engrXiv, TechRxiv, ChemRxiv, Preprints.org, Research Square et ACM sont interrogés via Crossref, éditeur par éditeur : titres, auteurs et résumés, classés par pertinence.
+- Les sources sans clé couvrent déjà les articles des grands éditeurs ; une clé ajoute la recherche propre de l'éditeur.
 - Une seule source avec `--platform`, plusieurs avec `--sources a,b,c` ; `--sources no-key` est l'ensemble qui ne demande aucune clé (Crossref, PubMed, Europe PMC, arXiv, OpenReview).
-- Google Scholar est lu depuis ses pages web et déclenche facilement des vérifications ; il n'est pas dans `--sources all` : utilisez `--platform googlescholar` si besoin.
-- Quand plusieurs sources renvoient le même article, elles sont fusionnées par DOI ; si une prépublication arXiv est explicitement liée au DOI de sa version publiée, l'enregistrement publié est conservé.
-- Sci-Hub n'est pas une source de recherche ; il sert seulement de secours par DOI lors du téléchargement.
+- Chaque recherche donne d'abord le total après fusion des doublons, puis, source par source, le nombre de correspondances et les articles retenus (les plus pertinents par défaut ; OSTI ne donne que les plus récents) ; les sources qui n'ont pas pu être interrogées sont listées avec la raison (limite de débit, délai dépassé, etc.) ; s'il y a d'autres résultats, elle indique combien chaque source a donné d'abord. Les sources sans clé ne sont pas mentionnées.
+- Pour les plus récents ou les plus cités, ajoutez `--sort-by date` ou `--sort-by citations` (avec un outil d'IA, demandez simplement les articles les plus récents) ; une source qui ne trie pas ainsi donne les plus pertinents, et le compte rendu le précise.
+- Google Scholar et DBLP affichent souvent des pages de vérification (USENIX passe par DBLP) ; ils ne font donc pas partie de `--sources all`. Utilisez `--platform googlescholar` ou `--platform dblp` si nécessaire.
+- Un même article renvoyé par plusieurs sources est fusionné par DOI ; quand une prépublication arXiv est explicitement liée au DOI de sa version publiée, la notice publiée est conservée.
+- Sci-Hub n'est pas une source de recherche ; il ne sert que de solution de repli par DOI lors du téléchargement.
 
 ## Agent Skill
 
-Le Skill est publié avec le paquet npm (`skills/paper-search/`), entièrement en anglais ; il commence par un schéma de la logique générale et lit au besoin ces fichiers de référence : routage des fonctions et voies du téléchargement en accès libre, conventions des commandes, configuration (« Lance la configuration »), commandes de gestion, installation et usage du téléchargement via l'établissement, [tableau des éditeurs](../skills/paper-search/references/publisher-support.md), [tableau des fédérations](../skills/paper-search/references/federation-support.md), Zotero, dépannage. Il indique seulement à l'IA comment appeler `paper-search` ; il ne conserve ni clé, ni cookie, ni compte.
+Le Skill est publié avec le paquet npm (`skills/paper-search/`), entièrement en anglais ; il commence par un schéma de la logique générale et lit au besoin ces fichiers de référence : routage des fonctions et voies du téléchargement en accès libre, conventions des commandes, sources de recherche et groupes de disciplines, configuration (« Lance la configuration »), commandes de gestion, installation et usage du téléchargement via l'établissement, [tableau des éditeurs](../skills/paper-search/references/publisher-support.md), [tableau des fédérations](../skills/paper-search/references/federation-support.md), Zotero, dépannage. Il indique seulement à l'IA comment appeler `paper-search` ; il ne conserve ni clé, ni cookie, ni compte.
 
 Pour installer le Skill seul (Node.js 22 ou plus récent requis), lancez cette commande et choisissez vos outils d'IA :
 
@@ -144,8 +170,10 @@ Sans `--targets`, seuls les emplacements où le Skill est déjà installé sont 
 | `paper-search search` | Rechercher les métadonnées d'articles |
 | `paper-search journal-metrics` | Indicateurs de revues (EasyScholar) |
 | `paper-search download` | Télécharger le PDF d'un article vérifié |
+| `paper-search cnki` | Rechercher (`cnki search`) et télécharger (`cnki download`) la littérature chinoise sur CNKI (requiert l'extension de bureau) |
 | `paper-search run <outil>` | Appeler précisément un outil, paramètres avec `--arg` ou `--json-args` |
 | `paper-search failures` | Récapituler les raisons des échecs de téléchargement |
+| `paper-search runs` | Les derniers téléchargements lancés ; `paper-search runs show latest --format text` détaille pour chaque article les étapes, leur résultat et leur durée, et pour un lot en cours, combien d'articles sont terminés |
 | `paper-search update check` | Vérifier s'il existe une nouvelle version |
 | `paper-search update install` | Mettre à jour vers la nouvelle version (ou cliquer sur « Mettre à jour vers … » dans la page « À propos » de la fenêtre Réglages, qui met à jour tous les composants en une fois) |
 | `paper-search update notes` | Ce que chaque version a changé, en une phrase (`--since 0.8.2` pour les versions suivantes ; `0.8.3 --full` pour les notes complètes de cette version) ; les mêmes que « Nouveautés » dans la page « À propos » de la fenêtre Réglages après une vérification |
@@ -154,14 +182,14 @@ Sans `--targets`, seuls les emplacements où le Skill est déjà installé sont 
 | `paper-search setup` / `config` | Configurer les clés, le Skill et l'extension |
 | `paper-search settings` | Ouvrir la fenêtre Réglages : dossier de téléchargement, attente et alertes, clés API, Zotero (requiert l'extension de bureau) |
 | `paper-search uninstall` | Désinstaller : liste d'abord ce qui sera supprimé (extension de bureau et connexion à l'établissement, journaux d'exécution, configuration et clés API, Skill dans chaque outil d'IA), puis supprime tout en une fois après confirmation ; les articles téléchargés ne sont pas touchés ; `--dry-run` liste sans supprimer |
-| `paper-search doctor` | Bilan de santé : configuration, fonctions disponibles, état du Skill et de l'extension |
+| `paper-search doctor` | Bilan de santé : configuration, fonctions disponibles, état du Skill et de l'extension, mode de connexion (direct ou via un proxy) |
 | `paper-search status` | Indique si chaque source de recherche fonctionne ; `--validate` teste réellement les clés saisies |
 | `paper-search diagnostics` | Clés et réglages nécessaires à chaque fonction, et ceux déjà renseignés |
 | `paper-search skills` | État, différences et mise à jour du Skill |
 | `paper-search smoke` | Autotest hors ligne ou réel |
 | `paper-search tools` | Lister tous les noms d'outils et leurs paramètres |
 
-Les commandes renvoient du JSON par défaut ; `--pretty` le met en forme, `--format text` produit un rapport lisible. Liste complète : `paper-search tools --pretty` ou les [conventions des commandes](../skills/paper-search/references/cli-contract.md).
+Les commandes renvoient du JSON par défaut ; `--pretty` le met en forme, `--format text` produit un rapport lisible. Liste complète : `paper-search tools --pretty` ou les [conventions des commandes](../skills/paper-search/references/cli-contract.md). Syntaxe et paramètres d'une commande : `paper-search <commande> --help` (ou `paper-search help <commande>`).
 
 ## Autres réglages
 
@@ -171,7 +199,7 @@ Modifiez-les avec `paper-search config set <réglage> <valeur>`, ou lancez `pape
 |---|---|---|
 | `DEFAULT_DOWNLOAD_PATH` | Dossier où sont enregistrés par défaut les articles téléchargés | `PaperSearch` dans le dossier Téléchargements (`~/Downloads/PaperSearch` sous macOS, `C:\Users\<nom>\Downloads\PaperSearch` sous Windows) ; modifiable aussi sur la page « Téléchargements » de la fenêtre des réglages |
 | `PAPER_SEARCH_UNPAYWALL_EMAIL`, `CROSSREF_MAILTO` | E-mail de contact pour Unpaywall (recherche par DOI de PDF en accès ouvert) et pour l'accès prioritaire de Crossref | Généré automatiquement si laissé vide dans `paper-search setup` ; peut aussi se saisir dans la fenêtre Réglages |
-| `HTTP_PROXY`, `HTTPS_PROXY` | Proxy des requêtes de recherche et de téléchargement | Non défini |
+| `HTTP_PROXY`, `HTTPS_PROXY` | Proxy des requêtes de recherche et de téléchargement en accès libre ; les sites listés dans la variable d'environnement `NO_PROXY` sont joints directement. Le navigateur du téléchargement via l'établissement utilise le proxy du système | Non défini |
 | `GOOGLE_SCHOLAR_PROXY_URL` | Proxy de sortie pour Google Scholar ; si les accès directs sont bloqués à répétition, utilisez un proxy autorisé | Non défini |
 | `PAPER_SEARCH_SKILL_AUTO_UPDATE` | `false` : après une mise à niveau, le Skill installé n'est plus mis à jour automatiquement | Activé |
 | `PAPER_SEARCH_SCHOOL_AUTO_UPDATE` | `false` : après une mise à niveau, l'extension de bureau n'est plus mise à jour automatiquement ; lancez vous-même `paper-search school update` | Activé |

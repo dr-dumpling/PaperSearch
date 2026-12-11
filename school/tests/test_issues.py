@@ -3,7 +3,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from paper_search_school import issues
+from paper_search_school.diagnostics import issues
 
 
 class FakeTab:
@@ -64,7 +64,7 @@ class IssueReportTests(unittest.TestCase):
             issues.report("10.1/x", "delete")
 
     def test_cli_lists_and_resolves(self):
-        from paper_search_school import cli
+        from paper_search_school.entrypoints import cli
         folder = issues.report("10.1/x", "wrong_redirect", {})
         with patch("builtins.print") as out:
             self.assertEqual(cli.main(["issues"]), 0)

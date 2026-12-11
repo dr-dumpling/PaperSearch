@@ -3,7 +3,8 @@
  * 以及未登记规则的网站缺了什么。
  */
 import { classifyFailureCode } from "../../../../infrastructure/runlog/failureClass.js";
-import { schoolShortReason } from "../../../../infrastructure/school/index.js";
+import { schoolReasonDetail, schoolShortReason } from "../../../../infrastructure/school/index.js";
+import { tablesNote } from "./tablesNote.js";
 /**
  * Why a paper has no Markdown, in a few words and a class, named as a PDF's or the files'
  * failure is (user, 2026-11-16): a full text missing figures goes to the institutional
@@ -20,37 +21,45 @@ export function markdownMissing(markdown) {
     // PaperSearch Pro (pro.ts): not installed, or not usable now (it says why in the message).
     if (code === "markdown_pro_required")
         return { cls: classifyFailureCode(code), reason: "需要 Pro" };
-    if (code.startsWith("markdown_pro_"))
-        return { cls: classifyFailureCode(code), reason: "Pro 暂不可用" };
+    if (code.startsWith("markdown_pro_")) {
+        const detail = code === "markdown_pro_key_required" ? "缺密钥" : code === "markdown_pro_offline" ? "连不上 Pro 的服务器" : undefined;
+        return { cls: classifyFailureCode(code), reason: "Pro 暂不可用", ...(detail ? { detail } : {}) };
+    }
     const school = schoolShortReason(code, "");
-    if (school)
-        return { cls: classifyFailureCode(code), reason: school };
+    if (school) {
+        const detail = schoolReasonDetail(code);
+        return { cls: classifyFailureCode(code), reason: school, ...(detail ? { detail } : {}) };
+    }
     if (code === "institutional_not_run")
         return { cls: classifyFailureCode(code), reason: "没进行学校订阅下载" };
     // The page, opened through the school's login, showed no access: as a PDF the school has no subscription to.
-    if (code === "page_not_entitled")
-        return { cls: classifyFailureCode("entitlement_missing"), reason: schoolShortReason("entitlement_missing") };
-    // The PDF came through the school; the page has no full text of it (not yet online, or none at all).
+    if (code === "page_not_entitled") {
+        return { cls: classifyFailureCode("entitlement_missing"), reason: schoolShortReason("entitlement_missing"), detail: "学校没有订阅" };
+    }
+    // The PDF came through the school; the page has no full text of it (not yet online, or none at all). The user,
+    // 2026-12-11: the page's own shortfalls in one wording, the figures' and tables' in another, the cause after them.
     if (code === "page_no_fulltext")
-        return { cls: "external", reason: "文章页没有正文" };
+        return { cls: "external", reason: "网页没有全文", detail: "文章页没有正文" };
     if (code === "figures_missing")
-        return { cls: classifyFailureCode(code), reason: "图片没下载成功" };
-    if (code === "tables_missing")
-        return { cls: classifyFailureCode(code), reason: "表格没取到" };
+        return { cls: classifyFailureCode(code), reason: "图或表没取到", detail: "图片没下载成功" };
+    // Which tables and why, when the backend said how it got them ready (2026-12-11).
+    if (code === "tables_missing") {
+        return { cls: classifyFailureCode(code), reason: "图或表没取到", detail: tablesNote(markdown.tablesPrepared) ?? "表格没取到" };
+    }
     if (code === "page_not_supported")
-        return { cls: "unsupported", reason: "网站暂不支持转换" };
+        return { cls: "unsupported", reason: "网站暂未适配", detail: "网站暂不支持转换" };
     // A site not yet supported whose page did not convert completely (user, 2026-11-16).
     if (code === "unverified_incomplete")
-        return { cls: "unsupported", reason: "内容不完整" };
+        return { cls: "unsupported", reason: "图或表没取到", detail: "内容不完整" };
     if (code === "pmc_failed")
         return { cls: classifyFailureCode(code), reason: "PMC 没响应" };
     if (markdown.status === "abstract_only" || code === "abstract_only")
-        return { cls: "external", reason: "网页只有摘要" };
+        return { cls: "external", reason: "网页没有全文", detail: "网页只有摘要" };
     if (code === "no_doi")
         return { cls: "unsupported", reason: "没有有效 DOI" };
     if (markdown.status === "error")
         return { cls: "unexplained", reason: "转换出错" };
-    return { cls: "unsupported", reason: "没有可转换的全文" };
+    return { cls: "unsupported", reason: "网页没有全文", detail: "没有可转换的全文" };
 }
 /**
  * Where a page from a site not yet supported fell short: "ard.eular.org · 不完整：参考文献少 1 条，

@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 from paper_search_school.adapters.base import SupplementLink
 from paper_search_school.engine import supplement_transfer as transfer, supplements
 from paper_search_school.browser import watchdog
-from paper_search_school.entitlements import UserStoppedBatch
+from paper_search_school.settings.entitlements import UserStoppedBatch
 
 
 class StreamingTests(unittest.TestCase):

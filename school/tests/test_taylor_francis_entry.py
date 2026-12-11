@@ -49,16 +49,16 @@ class TaylorFrancisEntryTests(unittest.TestCase):
 
     def test_access_box_past_a_long_abstract_means_signed_out(self):
         self.page.goto(ARTICLE)
-        self.assertGreater(self.d._body_text(self.page, 200_000).lower().find("log in via your institution"), 5_000)
-        self.assertTrue(self.d._looks_logged_out(self.page))
-        self.assertFalse(self.d._article_access_available(self.page))
+        self.assertGreater(self.d.webpage.controls.body_text(self.page, 200_000).lower().find("log in via your institution"), 5_000)
+        self.assertTrue(self.d.webpage.access.looks_logged_out(self.page))
+        self.assertFalse(self.d.webpage.access.article_access_available(self.page))
         self.article_html = "<title>Readable article</title><h1>Article</h1><p>Full text</p>"
         self.page.goto(ARTICLE)
-        self.assertFalse(self.d._looks_logged_out(self.page))
+        self.assertFalse(self.d.webpage.access.looks_logged_out(self.page))
 
     def test_this_articles_institution_link_is_opened(self):
         self.page.goto(ARTICLE)
-        self.assertTrue(self.d._click_sso_entry(self.page, self.result))
+        self.assertTrue(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
         self.assertEqual(self.page.url, CHOOSER)
         self.assertEqual(self.requests, [ARTICLE, CHOOSER])
         self.assertIn(("sso_entry_clicked", "tandf-institution-link"),

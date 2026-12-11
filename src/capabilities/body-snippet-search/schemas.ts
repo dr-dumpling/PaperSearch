@@ -14,3 +14,12 @@ export const SearchSemanticSnippetsSchema = z
     fields: z.union([z.string(), z.array(z.string())]).optional()
   })
   .strip();
+
+export const SearchSnippetsSchema = z
+  .object({
+    query: z.string().min(1),
+    sources: z.union([z.string(), z.array(z.string())]).optional(),
+    limit: z.number().int().min(1).max(50).optional().default(5),
+    year: z.string().optional()
+  })
+  .strip();

@@ -1,4 +1,5 @@
-import { spawnSync } from "child_process";
+import { execFile, spawnSync } from "child_process";
+import { createServer } from "net";
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
@@ -139,6 +140,38 @@ describe("doctor command", () => {
     expect(result.stdout).not.toContain("elsevier-secret");
   });
 
+  // 联网方式 (user 2026-12-07): how search and open downloads connect, never a proxy's password.
+  it("says how it connects: direct, a proxy and where it is set, a local proxy left out", async () => {
+    const server = createServer((socket) => socket.destroy());
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const live = (server.address() as { port: number }).port;
+    const doctor = (extra: NodeJS.ProcessEnv) => {
+      const env: NodeJS.ProcessEnv = { ...process.env, ...isolatedHome(tempDir),
+        PAPER_SEARCH_CONFIG_FILE: join(tempDir, "config.json"), PAPER_SEARCH_HIDE_SETUP_HINT: "1",
+        PAPER_SEARCH_SCHOOL_ENABLED: "false", ...extra };
+      for (const name of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"]) {
+        if (!(name in extra)) delete env[name];
+      }
+      return new Promise<{ stdout: string; stderr: string }>((resolve) => {
+        execFile(process.execPath, [join(process.cwd(), "node_modules/tsx/dist/cli.mjs"), "src/cli.ts", "doctor", "--format", "text"],
+          { cwd: process.cwd(), env, encoding: "utf8" }, (_error, stdout, stderr) => resolve({ stdout, stderr }));
+      });
+    };
+    try {
+      expect((await doctor({})).stdout).toContain("联网方式：直连（没有设代理；代理软件开着 TUN 时会经过它）");
+      const proxied = await doctor({ HTTPS_PROXY: `http://user:secret@127.0.0.1:${live}`, NO_PROXY: "cnki.net" });
+      expect(proxied.stdout).toContain(`联网方式：经代理 http://127.0.0.1:${live}（来自环境变量 HTTPS_PROXY；NO_PROXY 里的网站和本机地址直连）`);
+      expect(proxied.stdout).not.toContain("secret");
+      writeFileSync(join(tempDir, "config.json"), JSON.stringify({ HTTP_PROXY: `http://127.0.0.1:${live}` }));
+      expect((await doctor({})).stdout).toContain(`联网方式：经代理 http://127.0.0.1:${live}（来自 PaperSearch 设置 HTTP_PROXY）`);
+      rmSync(join(tempDir, "config.json"));
+      const closed = await doctor({ HTTPS_PROXY: "http://127.0.0.1:9" });
+      expect(closed.stdout).toContain("联网方式：直连（没有设代理；代理软件开着 TUN 时会经过它；本机代理 127.0.0.1:9 连不上，这次没用）");
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
   it("reports a broken config file as a plain error with its path", () => {
     const configFile = join(tempDir, "config.json");
     writeFileSync(configFile, '{\n  "EASYSCHOLAR_KEY": "secret-value"\n}\\n');
@@ -183,6 +216,7 @@ describe("doctor command", () => {
           PAPER_SEARCH_CONFIG_FILE: join(tempDir, "config.json"),
           PAPER_SEARCH_HIDE_SETUP_HINT: "1",
           EASYSCHOLAR_KEY: "",
+          SCIVERSE_API_TOKEN: "",
           SEMANTIC_SCHOLAR_API_KEY: "",
           PAPER_SEARCH_SCHOOL_ENABLED: "false",
         },
@@ -193,6 +227,9 @@ describe("doctor command", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(
       "To enable: get EASYSCHOLAR_KEY at https://www.easyscholar.cc/, then run paper-search setup EASYSCHOLAR_KEY",
+    );
+    expect(result.stdout).toContain(
+      "To enable: get SCIVERSE_API_TOKEN at https://sciverse.space/tokens, then run paper-search setup SCIVERSE_API_TOKEN",
     );
     expect(result.stdout).toContain(
       "To enable: get SEMANTIC_SCHOLAR_API_KEY at https://www.semanticscholar.org/product/api, then run paper-search setup SEMANTIC_SCHOLAR_API_KEY",

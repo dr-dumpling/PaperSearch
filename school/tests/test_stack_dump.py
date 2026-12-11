@@ -9,7 +9,7 @@ from unittest.mock import patch
 from types import SimpleNamespace
 import tempfile
 
-from paper_search_school import log
+from paper_search_school.utils import log
 
 
 class PortableStackDumpTests(unittest.TestCase):

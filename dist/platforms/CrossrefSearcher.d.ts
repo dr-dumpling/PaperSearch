@@ -18,7 +18,6 @@ export declare function issuedMonth(issued: {
 export declare class CrossrefSearcher extends PaperSource {
     private client;
     private mailto;
-    private readonly rateLimiter;
     private readonly cache;
     constructor(mailto?: string);
     getCapabilities(): PlatformCapabilities;
@@ -29,6 +28,11 @@ export declare class CrossrefSearcher extends PaperSource {
      */
     private cleanAndValidateDoi;
     search(query: string, options?: SearchOptions): Promise<Paper[]>;
+    /**
+     * A search with Crossref filters of the caller's besides the years (`prefix:10.2139` for one
+     * publisher's DOIs: the publisher routes, CrossrefPrefixSearcher).
+     */
+    searchFiltered(query: string, options?: SearchOptions, extraFilters?: string[]): Promise<Paper[]>;
     getPaperByDoi(doi: string): Promise<Paper | null>;
     getCitations(doi: string): Promise<Paper[]>;
     getReferences(doi: string): Promise<Paper[]>;

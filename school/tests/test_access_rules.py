@@ -71,29 +71,29 @@ class SessionTests(unittest.TestCase):
                      long_page + "\nYou have full access to this article via Hong Mu-lan University.",
                      "Access provided by 红木兰大学", "Access ByHong Mu lan University",
                      "Logged in through your institution: Hong Mu-lan University"):
-            self.assertTrue(self.d()._has_publisher_institution_session(page(WILEY, body)), body[-60:])
+            self.assertTrue(self.d().webpage.access.has_publisher_institution_session(page(WILEY, body)), body[-60:])
 
     def test_another_school_generic_words_help_and_quotes_are_not_our_session(self):
         d = self.d()
-        d._item_result = SimpleNamespace(events=[])
-        d._event = lambda r, state, detail="": r.events.append({"state": state, "detail": detail})
-        self.assertEqual(d._institution_session(page(WILEY, "Brought to you by: Peking University")), "other")
+        d.article.paper.item_result = SimpleNamespace(events=[])
+        d.article.events.event = lambda r, state, detail="": r.events.append({"state": state, "detail": detail})
+        self.assertEqual(d.webpage.access.institution_session(page(WILEY, "Brought to you by: Peking University")), "other")
         for body in ("You have full access to this article via your institution.",
                      "FAQ\nYou have full access to this article via Hong Mu-lan University.",
                      '"Access provided by Hong Mu-lan University"',
                      "Provided by the Springer Nature SharedIt content-sharing initiative",
                      "Department of Medicine, Hong Mu-lan University"):
-            self.assertIsNone(self.d()._institution_session(page(WILEY, body)), body)
+            self.assertIsNone(self.d().webpage.access.institution_session(page(WILEY, body)), body)
 
     def test_header_labels_name_the_school(self):
         # Wiley's society and main sites show the school next to the logo (2026-11-02).
-        self.assertTrue(self.d()._has_publisher_institution_session(page(WILEY, labels=["Hong Mu lan University"])))
+        self.assertTrue(self.d().webpage.access.has_publisher_institution_session(page(WILEY, labels=["Hong Mu lan University"])))
         for labels in (["Institutional Login"], ["Log in via your institution"], ["Find your institution"]):
-            self.assertFalse(self.d()._has_publisher_institution_session(page(WILEY, labels=labels)), labels)
-        self.assertEqual(self.d()._institution_session(page(WILEY, labels=["Peking University"])), "other")
+            self.assertFalse(self.d().webpage.access.has_publisher_institution_session(page(WILEY, labels=labels)), labels)
+        self.assertEqual(self.d().webpage.access.institution_session(page(WILEY, labels=["Peking University"])), "other")
 
     def test_session_only_on_the_publishers_own_site(self):
-        self.assertFalse(self.d()._has_publisher_institution_session(
+        self.assertFalse(self.d().webpage.access.has_publisher_institution_session(
             page("https://onlinelibrary.wiley.com.example.invalid/doi/10.1002/x", "Brought to you by: Hong Mu-lan University")))
 
 
@@ -103,11 +103,13 @@ class VerdictTests(unittest.TestCase):
 
     def test_old_signed_in_pages_without_full_text_sections_are_in(self):
         # J Physiol 1965, BJH 1980, SID Symposium Digest: only "Full Access" by the title (2026-11-02).
-        self.assertEqual(self.d()._access_verdict(page(WILEY, "PDF", badges=["Full Access"])), "in")
-        self.assertEqual(self.d()._access_verdict(page(WILEY, "PDF", sections=True)), "in")
+        self.assertEqual(self.d().webpage.access.access_verdict(page(WILEY, "PDF", badges=["Full Access"])), "in")
+        self.assertEqual(self.d().webpage.access.access_verdict(page(WILEY, "PDF", sections=True)), "in")
 
     def test_nothing_either_way_is_unknown(self):
-        self.assertEqual(self.d()._access_verdict(page(WILEY, "Abstract\nPDF\nRead the full text\nInstitutional Login")),
+        self.assertEqual(self.d().webpage.access.access_verdict(page(WILEY, "Abstract\nPDF\nRead the full text\nInstitutional Login")),
+                         "unknown")
+        self.assertEqual(self.d().webpage.access.access_verdict(page(WILEY, "No subscription is required to view this content.")),
                          "unknown")
 
     def test_offers_denials_gates_and_password_fields_are_out(self):
@@ -115,27 +117,29 @@ class VerdictTests(unittest.TestCase):
                        {"body": "Purchase options *\nPDF download + Online access\nUSD 68.00"}, {"body": "Issue Purchase"},
                        {"body": "This is a preview of subscription content, log in via an institution."},
                        {"body": "You do not currently have access to this content."},
+                       {"body": "A subscription to Fixture Video is required to view this content. Sign in or start your free trial."},
+                       {"body": "Access restricted. Please log in or start a trial to view this content."},
                        {"offers": ["Buy this article ($64)"]}, {"gate": "Access through Hong Mu-lan University"},
                        {"password": True}, {"paywall": True}, {"denial_panel": True}):
             body = kwargs.pop("body", "")
-            self.assertEqual(self.d()._access_verdict(page(WILEY, body, **kwargs)), "out", (body, kwargs))
+            self.assertEqual(self.d().webpage.access.access_verdict(page(WILEY, body, **kwargs)), "out", (body, kwargs))
 
     def test_abstract_only_views_are_out_and_the_session_wins(self):
         d = self.d("oxford academic")
         abstract = "https://academic.oup.com/brain/article-abstract/91/1/1/123"
-        self.assertEqual(d._access_verdict(page(abstract, "Abstract", badges=["Free access"])), "out")
-        self.assertEqual(d._access_verdict(page(abstract, "Brought to you by: Hong Mu-lan University")), "in")
+        self.assertEqual(d.webpage.access.access_verdict(page(abstract, "Abstract", badges=["Free access"])), "out")
+        self.assertEqual(d.webpage.access.access_verdict(page(abstract, "Brought to you by: Hong Mu-lan University")), "in")
 
     def test_reader_access_beats_offers_and_the_session_beats_everything(self):
-        self.assertEqual(self.d()._access_verdict(page(WILEY, "Buy article PDF", badges=["Open Access"])), "in")
-        self.assertEqual(self.d()._access_verdict(
+        self.assertEqual(self.d().webpage.access.access_verdict(page(WILEY, "Buy article PDF", badges=["Open Access"])), "in")
+        self.assertEqual(self.d().webpage.access.access_verdict(
             page(WILEY, "Brought to you by: Hong Mu-lan University\nBuy article PDF")), "in")
 
 
 class DenialTests(unittest.TestCase):
     def d(self, config=SCHOOL):
         d = PublisherBatchDownloader(dict(config), profile=get_publisher_profile("oxford academic"))
-        d._item_result = SimpleNamespace(events=[])
+        d.article.paper.item_result = SimpleNamespace(events=[])
         return d
 
     ARTICLE = "https://academic.oup.com/aje/article-abstract/122/2/253/76983"
@@ -144,18 +148,32 @@ class DenialTests(unittest.TestCase):
         # Brain 1968 and AJE 1985 chose the school three times (2026-11-02).
         url = self.ARTICLE + "?redirectedFrom=fulltext&login=true#no-access-message"
         d = self.d()
-        self.assertFalse(d._institution_pdf_entitlement_missing(page(url, "Abstract")))  # not signed in yet: sign in
-        d._item_result.events.append({"state": "institution_selected", "detail": "Hong Mu-lan University"})
-        self.assertFalse(d._institution_pdf_entitlement_missing(page(url, "Abstract")))
-        d._item_result._visited_idp = True
-        self.assertTrue(d._institution_pdf_entitlement_missing(page(url, "Abstract")))
-        self.assertTrue(d._institution_pdf_entitlement_missing(
+        self.assertFalse(d.webpage.access.institution_pdf_entitlement_missing(page(url, "Abstract")))  # not signed in yet: sign in
+        d.article.paper.item_result.events.append({"state": "institution_selected", "detail": "Hong Mu-lan University"})
+        self.assertFalse(d.webpage.access.institution_pdf_entitlement_missing(page(url, "Abstract")))
+        d.article.paper.item_result._visited_idp = True
+        self.assertTrue(d.webpage.access.institution_pdf_entitlement_missing(page(url, "Abstract")))
+        self.assertTrue(d.webpage.access.institution_pdf_entitlement_missing(
             page(self.ARTICLE, "Abstract\nYou do not currently have access to this article.")))
+
+    def test_content_not_part_of_the_subscription_is_no_entitlement_once_signed_in(self):
+        # wintest49 run 20261211-172428 (a video site's encyclopedia entry, signed in through the school): "This
+        # content is not a part of your subscription. Start your free trial", said 待适配 · 没找到学校入口.
+        for line in ("This content is not a part of your subscription. Start your free trial",
+                     "This content is not part of your subscription.",
+                     "This article is not included in your institution\u2019s subscription."):
+            self.assertEqual(rules.denial_line(["Method Article", line, "A study"]), (line, ""), line)
+        self.assertFalse(rules.has_denial_line("If this content is not part of your subscription, contact your librarian."))
+        body = "Research\nThis content is not a part of your subscription. Start your free trial\nMethod Article"
+        d = self.d()
+        self.assertFalse(d.webpage.access.institution_pdf_entitlement_missing(page(self.ARTICLE, body)))  # not signed in
+        d.article.paper.item_result._visited_idp = True
+        self.assertTrue(d.webpage.access.institution_pdf_entitlement_missing(page(self.ARTICLE, body)))
 
     def test_a_denial_naming_the_school_needs_no_session(self):
         body = "Hong Mu-lan University does not subscribe to this content on ScienceDirect."
-        self.assertTrue(self.d()._institution_pdf_entitlement_missing(page(self.ARTICLE, body)))
-        self.assertFalse(self.d()._institution_pdf_entitlement_missing(page(self.ARTICLE, body.replace("Hong Mu-lan", "Peking"))))
+        self.assertTrue(self.d().webpage.access.institution_pdf_entitlement_missing(page(self.ARTICLE, body)))
+        self.assertFalse(self.d().webpage.access.institution_pdf_entitlement_missing(page(self.ARTICLE, body.replace("Hong Mu-lan", "Peking"))))
 
     def test_a_denial_naming_an_institution_on_nature_com_is_read_and_checked_by_the_schools_login(self):
         # Nature Cities (Windows 2026-11-24): the name in <strong> with no spaces around it, a consortium's,
@@ -166,9 +184,9 @@ class DenialTests(unittest.TestCase):
                              (line, "Example Consortium Academic"))
         body = "Access options\nAccess to this article viaExample Consortium Academicis not available.\nChange institution"
         d = self.d()
-        self.assertFalse(d._institution_pdf_entitlement_missing(page(self.ARTICLE, body)))
-        d._item_result._visited_idp = True
-        self.assertTrue(d._institution_pdf_entitlement_missing(page(self.ARTICLE, body)))
+        self.assertFalse(d.webpage.access.institution_pdf_entitlement_missing(page(self.ARTICLE, body)))
+        d.article.paper.item_result._visited_idp = True
+        self.assertTrue(d.webpage.access.institution_pdf_entitlement_missing(page(self.ARTICLE, body)))
         self.assertFalse(rules.has_denial_line("If access via your institution is not available, contact us."))
 
     def test_conditional_quoted_and_help_copy_is_no_denial(self):
@@ -181,29 +199,29 @@ class DenialTests(unittest.TestCase):
     def test_snapshot_without_denial_needs_no_more_browser_reads(self):
         d = self.d()
         p = page(self.ARTICLE.replace("article-abstract", "article"), "Open Access\nFull text", badges=["Open Access"])
-        snapshot = d._access_snapshot(p)
+        snapshot = d.webpage.access.access_snapshot(p)
         p.title.side_effect = AssertionError("unnecessary live title read")
         p.evaluate.side_effect = AssertionError("unnecessary live DOM read")
         p.locator.side_effect = AssertionError("unnecessary live text read")
-        self.assertFalse(d._institution_pdf_entitlement_missing(p, snapshot=snapshot))
+        self.assertFalse(d.webpage.access.institution_pdf_entitlement_missing(p, snapshot=snapshot))
 
     def test_denial_snapshot_still_checks_for_a_verification_page(self):
         d = self.d()
         p = page(self.ARTICLE, "You do not currently have access to this article.")
-        snapshot = d._access_snapshot(p)
-        d._school_login_done = MagicMock(return_value=True)
+        snapshot = d.webpage.access.access_snapshot(p)
+        d.article.places.school_login_done = MagicMock(return_value=True)
         for challenge in (True, False):
             with self.subTest(challenge=challenge):
-                d._is_challenge_page = MagicMock(return_value=challenge)
-                self.assertEqual(d._institution_pdf_entitlement_missing(p, snapshot=snapshot), not challenge)
-                d._is_challenge_page.assert_called_once_with(p)
+                d.webpage.kinds.is_challenge_page = MagicMock(return_value=challenge)
+                self.assertEqual(d.webpage.access.institution_pdf_entitlement_missing(p, snapshot=snapshot), not challenge)
+                d.webpage.kinds.is_challenge_page.assert_called_once_with(p)
 
     def test_without_snapshot_verification_precedes_reading_the_document(self):
         d = self.d()
         p = page(self.ARTICLE)
-        d._is_challenge_page = MagicMock(return_value=True)
-        d._access_snapshot = MagicMock(side_effect=AssertionError("do not inspect a verification page"))
-        self.assertFalse(d._institution_pdf_entitlement_missing(p))
+        d.webpage.kinds.is_challenge_page = MagicMock(return_value=True)
+        d.webpage.access.access_snapshot = MagicMock(side_effect=AssertionError("do not inspect a verification page"))
+        self.assertFalse(d.webpage.access.institution_pdf_entitlement_missing(p))
 
 
 if __name__ == "__main__":

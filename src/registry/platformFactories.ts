@@ -4,6 +4,13 @@ import { ArxivSearcher } from '../platforms/ArxivSearcher.js';
 import { BioRxivSearcher, MedRxivSearcher } from '../platforms/BioRxivSearcher.js';
 import { CORESearcher } from '../platforms/CORESearcher.js';
 import { CrossrefSearcher } from '../platforms/CrossrefSearcher.js';
+import { CROSSREF_ROUTES, CrossrefPrefixSearcher } from '../platforms/CrossrefPrefixSearcher.js';
+import { DOAJSearcher } from '../platforms/DOAJSearcher.js';
+import { EconBizSearcher } from '../platforms/EconBizSearcher.js';
+import { ERICSearcher } from '../platforms/ERICSearcher.js';
+import { HALSearcher } from '../platforms/HALSearcher.js';
+import { OSFPreprintsSearcher, OSF_SERVERS } from '../platforms/OSFPreprintsSearcher.js';
+import { OSTISearcher } from '../platforms/OSTISearcher.js';
 import { DBLPSearcher } from '../platforms/DBLPSearcher.js';
 import { EuropePMCSearcher } from '../platforms/EuropePMCSearcher.js';
 import { GoogleScholarSearcher } from '../platforms/GoogleScholarSearcher.js';
@@ -30,6 +37,11 @@ export interface PlatformFactoryContext {
 
 export type PlatformFactory = (context: PlatformFactoryContext) => PaperSource;
 
+/** The Crossref searcher made first (the registry lists Crossref first), so its cache is shared. */
+function crossrefOf({ env, instances }: PlatformFactoryContext): CrossrefSearcher {
+  return instances.crossref instanceof CrossrefSearcher ? instances.crossref : new CrossrefSearcher(env.CROSSREF_MAILTO);
+}
+
 export const PLATFORM_FACTORIES: Record<string, PlatformFactory> = {
   crossref: ({ env }) => new CrossrefSearcher(env.CROSSREF_MAILTO),
   openalex: () => new OpenAlexSearcher(),
@@ -52,10 +64,20 @@ export const PLATFORM_FACTORIES: Record<string, PlatformFactory> = {
   unpaywall: () => new UnpaywallSearcher(),
   dblp: () => new DBLPSearcher(),
   ieee: ({ env }) => new IEEESearcher(env.IEEE_API_KEY),
-  acm: ({ env }) => new ACMSearcher(env.CROSSREF_MAILTO),
+  acm: context => new ACMSearcher(crossrefOf(context)),
   usenix: ({ instances }) => {
     const dblp = instances.dblp instanceof DBLPSearcher ? instances.dblp : new DBLPSearcher();
     return new USENIXSearcher(dblp);
   },
-  openreview: () => new OpenReviewSearcher()
+  openreview: () => new OpenReviewSearcher(),
+  ...Object.fromEntries(
+    Object.entries(CROSSREF_ROUTES).map(([id, route]) => [id, (context: PlatformFactoryContext) => new CrossrefPrefixSearcher(id, route, crossrefOf(context))])
+  ),
+  osti: () => new OSTISearcher(),
+  econbiz: () => new EconBizSearcher(),
+  eric: () => new ERICSearcher(),
+  doaj: () => new DOAJSearcher(),
+  hal: () => new HALSearcher(),
+  osf: () => new OSFPreprintsSearcher('osf'),
+  ...Object.fromEntries(Object.keys(OSF_SERVERS).map(id => [id, () => new OSFPreprintsSearcher(id)]))
 };

@@ -9,6 +9,10 @@ Cloudflare clearance apply, and saves them next to the main text:
 
 Every file is recorded, including the ones that failed or were skipped, with
 the reason. Limits keep one article from stalling a batch.
+
+``Supplements`` (``d.supplements``, plan §5.4) is the downloader's step for them: the article's page opened in a new
+tab, the links read there once the page has parsed (``wait_page_parsed``), ``collect`` run, a file the browser
+downloads or shows taken from a tab of its own.
 """
 from __future__ import annotations
 
@@ -24,8 +28,14 @@ from urllib.parse import unquote, urlparse
 from ..adapters.base import SupplementLink
 from ..browser.watchdog import BrowserUnresponsive, BrowserOperationTimeout
 from ..browser import watchdog
-from .. import progress_reporter
-from ..entitlements import UserMarkedNoEntitlement, UserSkippedArticle, UserStoppedBatch
+from ..ui import progress_reporter
+from ..settings.entitlements import UserMarkedNoEntitlement, UserSkippedArticle, UserStoppedBatch
+from ..adapters import page_rules
+from . import access_rules
+from .article import Events
+from .supplement_transfer import SupplementTooLarge
+from .batch_common import (DownloadResult, PublisherAccessBlocked, PublisherContentError, PublisherServerError,
+                           _is_browser_error, _is_network_failure, goto_retrying, open_page, settle, wait_until_parsed)
 
 MAX_FILES = 50
 # No size cap on a file written to disk (user, 2026-11-17: a 310 MB data file is the paper's too,
@@ -34,17 +44,11 @@ MAX_FILES = 50
 VIEWER_MAX_BYTES = 1024 * 1024 * 1024
 # No progress for this long ends the collection; active transfers refresh it.
 TIME_BUDGET_SEC = 180
-# Still bounded even when a server trickles bytes forever; below the MCP cap.
+# Still bounded even when a server trickles bytes forever; below PaperSearch's limit for one call.
 MAX_COLLECTION_SEC = 900
 REQUEST_TIMEOUT_MS = 60_000
 # The connection dropped before any answer: worth one more request.
 _DROPPED_CONNECTION = ("socket disconnected", "socket hang up", "ECONNRESET", "EPIPE")
-
-
-class SupplementTooLarge(ValueError):
-    def __init__(self, size: int):
-        self.size = size
-        super().__init__("attachment exceeds file size limit")
 
 
 def supplements_dir(output_dir: Path, doi: str) -> Path:
@@ -302,3 +306,338 @@ def collect(request: Any, links: Iterable[SupplementLink], output_dir: Path, doi
         if progress is not None:
             progress(sum(1 for f in files if f.get("status") == "saved"))
     return files
+
+
+def wait_page_parsed(page: Any, result: Any = None) -> None:
+    """A page's HTML parsed through before its supplementary files are read (``wait_until_parsed``); a wait is in the
+    run log, how long, or that it ran out (no silent 15 s)."""
+    outcome, seconds = wait_until_parsed(page)
+    if outcome == "waited":
+        Events.event(result, "supplements_page_parsed", f"waited {seconds:.1f} s for the rest of the page")
+    elif outcome == "script":
+        Events.event(result, "supplements_page_parse_script",
+                     f"waited {seconds:.1f} s; the rest of the page waits on a script that has not loaded")
+    elif outcome == "timed_out":
+        Events.event(result, "supplements_page_parse_timeout",
+                     f"{seconds:.0f} s without the whole page; its links read as they were")
+
+
+class Supplements:
+    """An article's supplementary files, collected after its main text (``d.supplements``): its page opened in a
+    new tab of the logged-in context, the files the adapter lists there (or read on the article page before its PDF)
+    fetched with the browser's session (``collect``), a file the browser downloads or shows in its viewer taken from
+    a tab of its own.
+
+    Plan §5.4, layer 3: built with the article, the web page, the waits and the FulltextReader, and given the
+    downloader's own as functions read when called: the proxy of a browser context (``context_proxy``), the article
+    recorded for choosing the adapter (``track_article_for_adapter``), the article's page (``article_url``, which
+    CNKI's driver overrides)."""
+
+    def __init__(self, article: Any, webpage: Any, waits: Any, fulltext_reader: Any, *,
+                 context_proxy: Callable[[Any], str | None], track_article_for_adapter: Callable[[Any, str], None],
+                 article_url: Callable[[str], str]) -> None:
+        self.article = article
+        self.webpage = webpage
+        self.waits = waits
+        self.fulltext_reader = fulltext_reader
+        self.context_proxy = context_proxy
+        self.track_article_for_adapter = track_article_for_adapter
+        self.article_url = article_url
+
+    @property
+    def adapter(self) -> Any:
+        """The current article's adapter (the one Places asks the downloader for)."""
+        return self.article.places.adapter
+
+    def _download_in_new_tab(self, page: Any, url: str, *, result: DownloadResult | None = None) -> tuple[Path, str]:
+        """Open the file in a new tab, as typed in the address bar, and take what
+        the browser downloads. Clicks on the page were flaky after the first
+        file (a later file's download never started); new tabs took 8 of 8
+        (Taylor & Francis with ego, 2026-11-01)."""
+        from .page_activity import transfer
+
+        tab = page.context.new_page()
+        path = None
+        completed = False
+        try:
+            activity = getattr(result, "_page_activity", None)
+            if activity is not None:
+                activity.observe(tab)
+            downloads = []
+            tab.on("download", lambda item: downloads.append(item))
+            deadline = time.monotonic() + 60
+            try:
+                referer = str(page.url)
+                goto_retrying(tab, url, timeout_ms=60_000, wait_until="load",
+                              **({"referer": referer} if referer.startswith(("http://", "https://")) else {}))
+            except Exception as exc:
+                if not _is_browser_error(exc):
+                    raise
+            with tempfile.NamedTemporaryFile(prefix="papersearch-supplement-", suffix=".part", delete=False) as fh:
+                path = Path(fh.name)
+            while time.monotonic() < deadline:
+                if result is not None:
+                    self.waits.user_requests.check_user_decision(result, tab)
+                if downloads:
+                    download = downloads[0]
+                    with transfer(result):
+                        download.save_as(str(path))
+                    name = download.suggested_filename
+                    download.delete()
+                    completed = True
+                    return path, name
+                if self.webpage.pdf_viewer.pdf_viewer_present(tab):
+                    # Inline attachments produce no download event. Reuse the
+                    # native reader, copying at most 1 MiB across each bridge
+                    # call directly to disk, under the attachment size limit.
+                    with transfer(result):
+                        saved = self.webpage.pdf_viewer.capture_loaded_pdf_viewer(tab, url, output=path, max_bytes=VIEWER_MAX_BYTES)
+                    if saved == path:
+                        completed = True
+                        return path, Path(unquote(urlparse(url).path)).name or "supplement.pdf"
+                tab.wait_for_timeout(min(250, max(1, int((deadline - time.monotonic()) * 1000))))
+            raise TimeoutError("attachment download or native PDF was not ready")
+        finally:
+            if path is not None and not completed:
+                path.unlink(missing_ok=True)
+            tab.close()
+
+    def collect_supplements(self, context: Any, doi: str, output_dir: Path,
+                            result: "DownloadResult", *, manifest_dir: Path | None = None) -> list[dict[str, Any]]:
+        """Open the article page in a new tab of ``context`` (already logged in)
+        and download every supplementary file the adapter lists there."""
+        from .supplement_transfer import browser_request
+
+        self.article.paper.run_dir = manifest_dir or self.article.paper.run_dir
+        self.article.events.phase(result, "supplements")
+        main_state = result.state
+        progress_reporter.update(part="supplements", supplements_saved=0, supplements_total=None)
+        try:
+            page = context.new_page()
+        except Exception as exc:
+            if not _is_browser_error(exc):
+                raise
+            # The browser was closed meanwhile (during the login wait, SID Symposium
+            # Digest 2026-11-02): no supplements, and the article keeps its result.
+            self.article.events.event(result, "supplements_skipped", f"browser closed: {type(exc).__name__}")
+            return [{"status": "skipped", "reason": "browser_closed", "url": "", "label": ""}]
+        user_watch = self.waits.user_requests.start_user_watch(page, result)
+        try:
+            with watchdog.operation(self.waits.deadlines.page_wait_sec, "supplement_discovery"):
+                self.track_article_for_adapter(page, doi)
+                links: list = []
+                # The journal's own article page the main text came from (cell.com,
+                # journal-of-hepatology.eu) lists every file it has: no detour to the
+                # platform, also when it lists none.
+                final_url = str(getattr(result, "final_url", "") or "")
+                own_page = [final_url] if final_url and self.adapter.is_article_page_url(final_url) else []
+                candidates = self.adapter.supplements_page_urls(doi) or [self.article_url(doi)]
+                incomplete = ""
+                listed = getattr(result, "_listed_supplements", None)
+                if listed is not None:
+                    # Read on the article page before its PDF: no second load (none when it
+                    # listed none: Optica's articles without any, 8 to 27 s each, 2026-11-26).
+                    links = list(listed)
+                    self.article.events.event(result, "supplements_listed_on_article", str(len(links)))
+                for url in ([] if listed is not None else dict.fromkeys(own_page + candidates)):
+                    open_page(page, url, timeout_ms=60_000)
+                    if self.webpage.kinds.challenge_shell(page) or self.webpage.kinds.is_challenge_page(page):
+                        if not self._passed_verification(page, result):
+                            self.article.events.event(result, "supplements_failed", "verification not completed")
+                            return [{"status": "failed", "reason": "challenge_timeout", "url": url, "label": ""}]
+                    settle(page, 2_000)
+                    while True:
+                        # The initial check can finish on a blank redirect, and
+                        # the adapter can trigger a later navigation. Neither is
+                        # evidence that the article has no supplementary files.
+                        self.waits.navigation.wait_for_page_text(page, result)
+                        if not self._passed_verification(page, result):
+                            self.article.events.event(result, "supplements_failed", "verification not completed")
+                            return [{"status": "failed", "reason": "challenge_timeout", "url": url, "label": ""}]
+                        self.waits.navigation.wait_for_page_text(page, result)
+                        if self.webpage.kinds.challenge_shell(page) or self.webpage.kinds.is_challenge_page(page):
+                            continue
+                        links = self._settled_supplement_links(page, doi, result)
+                        if not (self.webpage.kinds.challenge_shell(page) or self.webpage.kinds.is_challenge_page(page)):
+                            break
+                    self.webpage.access.snapshot(page, result, "supplements page")
+                    if links is None:
+                        self.article.events.event(result, "supplements_not_supported", self.article.settings.profile.name)
+                        return [{"status": "skipped", "reason": "supplements_not_supported", "url": url, "label": ""}]
+                    # An identity-provider redirect can finish after verification.
+                    # An empty login page is no evidence about the article's files.
+                    limited = "" if links else self.webpage.kinds.site_limit_text(page)
+                    if limited:  # the site's limit on requests, not a page without files (PLOS's 429, 2026-12-10)
+                        incomplete = f"http_429: {limited[:160]}"
+                        continue  # its other pages may answer
+                    if not links:
+                        again, server = self._past_server_error(page, doi, url, result)
+                        if server:
+                            incomplete = f"publisher_temporarily_unavailable: {server[:160]}"
+                            continue  # its other pages may answer
+                        links = again or links
+                    if not links and self.article.places.is_auth_page(str(getattr(page, "url", "") or "")):
+                        incomplete = "login_required"
+                        continue  # The next journal/platform entry may still work.
+                    closed = self._closed_to_a_visit_for_files(page) if not links else ""
+                    if closed:
+                        incomplete = f"login_required: {closed}"
+                        continue
+                    incomplete = ""
+                    if links or url in own_page:
+                        break
+                if incomplete:
+                    self.article.events.event(result, "supplements_failed", incomplete)
+                    return [{"status": "failed", "reason": incomplete.split(":", 1)[0], "url": "", "label": ""}]
+                self.article.events.event(result, "supplements_found", str(len(links)))
+                progress_reporter.update(supplements_total=len(links))
+            if self.article.settings.config.get("fulltext") and listed is None:
+                # --fulltext on a visit for the attachments alone: the article page it opened (none
+                # was when the files were read before the PDF: a blank tab is no page to read).
+                self.fulltext_reader.remember_fulltext_page(page, doi, result)
+            files = []
+            if links:
+                with browser_request(page, self.article.settings.config, proxy=self.context_proxy(context)) as request:
+                    files = collect(request, links, Path(output_dir), doi,
+                                                manifest_dir=manifest_dir,
+                                                target_dir=Path(output_dir) / "supplements" if self.article.settings.config.get("diagnostics_dir") else None,
+                                                download=lambda url: self._download_in_new_tab(page, url, result=result),
+                                                activity=user_watch.activity.progress,
+                                                progress=lambda saved: progress_reporter.update(supplements_saved=saved))
+            saved = sum(1 for f in files if f.get("status") == "saved")
+            self.article.events.event(result, "supplements_saved", f"{saved}/{len(files)}")
+            return files
+        except PublisherContentError as exc:
+            # The site's server failing (PublisherServerError: its error page, a verification passed and never answered) is
+            # tried again later; the publisher's own content error is not.
+            self.article.events.event(result, "supplements_failed", str(exc))
+            reason = "publisher_temporarily_unavailable" if isinstance(exc, PublisherServerError) else "publisher_content_error"
+            return [{"status": "failed", "reason": reason, "url": "", "label": ""}]
+        except watchdog.BrowserUnresponsive as exc:
+            reason = ("browser_operation_timeout" if isinstance(exc, watchdog.BrowserOperationTimeout)
+                      else "browser_unresponsive")
+            self.article.events.event(result, "supplements_failed", reason)
+            return [{"status": "failed", "reason": reason, "url": "", "label": ""}]
+        except UserMarkedNoEntitlement as exc:
+            reason = ("batch_stopped" if isinstance(exc, UserStoppedBatch) else
+                      "user_skipped" if isinstance(exc, UserSkippedArticle) else "user_marked_no_entitlement")
+            self.article.events.event(result, "supplements_skipped", reason)
+            if not result.ok:
+                result.reason = result.state = reason
+            return [{"status": "skipped", "reason": reason, "url": "", "label": ""}]
+        except PublisherAccessBlocked as blocked:
+            # The publisher paused access (BJSM, 2026-11-01): the article ends as
+            # blocked when its main text failed, so the batch stops as for any block.
+            self.article.events.event(result, "publisher_access_blocked", f"supplements: {str(blocked)[:300]}")
+            self.webpage.access.snapshot(page, result, "supplements: publisher access blocked")
+            if not result.ok:
+                result.reason = result.state = "publisher_access_blocked"
+            return [{"status": "failed", "reason": "publisher_access_blocked", "url": "", "label": ""}]
+        except Exception as exc:
+            if not _is_browser_error(exc):
+                raise
+            self.article.events.event(result, "supplements_failed", f"{type(exc).__name__}: {str(exc)[:160]}")
+            # The site did not answer, not the error's class name ("Error": pubs.acs.org
+            # closed the connection on every try, Windows 2026-11-07).
+            reason = "publisher_unreachable" if _is_network_failure(exc) else type(exc).__name__
+            return [{"status": "failed", "reason": reason, "url": "", "label": ""}]
+        finally:
+            user_watch.set()
+            watchdog.clear_interrupt()
+            if result.ok:
+                result.state = main_state
+            self.article.events.close_phase(result)
+            try:
+                page.close()
+            except Exception:
+                pass
+
+    def files_of_visit(self, downloader: Any, context: Any, batch: Any, record: Any, output_dir: Path, result: Any,
+                       run_dir: Path) -> list:
+        """The article's files (``collect_supplements``). The article page closed to a visit for its files alone
+        (``_closed_to_a_visit_for_files``): the download's own steps up to the article's access first (``login``: the
+        school's login, no PDF), then the files again; without access after it, they fail with the login's reason
+        (``entitlement_missing``: 没权限, the batch's other saved schools tried at its end; Windows 2026-12-10, OUP and
+        another site said 没有附录 behind their paywalls). Once a visit."""
+        files = self.collect_supplements(context, record.doi, output_dir, result, manifest_dir=run_dir)
+        if not (str(self.article.settings.config.get("supplements") or "") == "only" and len(files) == 1
+                and files[0].get("status") == "failed" and files[0].get("reason") == "login_required"):
+            return files
+        with self.article.settings.access_only():
+            signed = downloader.fetch_one(batch.page if batch is not None else context, record, run_dir)
+        result.events.extend(signed.events)  # what the login did, in the files' record
+        if signed.state != "access_ready":
+            return [{"status": "failed", "reason": signed.reason or signed.state or "login_required", "url": "", "label": ""}]
+        return self.collect_supplements(context, record.doi, output_dir, result, manifest_dir=run_dir)
+
+    def _passed_verification(self, page: Any, result: Any) -> bool:
+        """A verification on the page read for the files, waited out on its own time (its deadline): not on the 60 s
+        the step has to find them (ACS, wintest44 2026-12-10: Cloudflare's check took 28 s of them, the step ran out
+        of time as browser_operation_timeout). The step's time goes on after it."""
+        with watchdog.pause_operation():
+            return self.waits.verification.wait_for_challenge(page, result)
+
+    def _past_server_error(self, page: Any, doi: str, url: str, result: Any) -> tuple[list | None, str]:
+        """The page read for the files is the publisher's error page (PLOS behind Google's front end, 2026-12-10: its
+        502 page counted no file, 没有附录, while each article had 1 to 38): opened once more after 5 s. ``(files, "")``
+        when it answers then, ``(None, its words)`` when the error stays, ``(None, "")`` for any other page."""
+        error = self.waits.navigation.server_error_text(page)
+        if not error:
+            return None, ""
+        self.article.events.event(result, "gateway_error_page", error[:160])
+        time.sleep(5)  # the publisher's server did not answer: a moment before asking again
+        open_page(page, url, timeout_ms=60_000)
+        settle(page, 2_000)
+        self.waits.navigation.wait_for_page_text(page, result)
+        error = self.waits.navigation.server_error_text(page)
+        return (None, error) if error else (self._settled_supplement_links(page, doi, result), "")
+
+    def _closed_to_a_visit_for_files(self, page: Any) -> str:
+        """On a visit for the files alone (no school login before it), why the article page listing none shows no access
+        (``PageAccess.access_decision``): a paywall, an abstract-only view, the site's signed-out page; "" otherwise.
+        Its files may be behind it: not 没有附录 (Windows 2026-12-10: OUP's "You do not currently have access to this
+        article." and another site's preview said so, and 15 minutes later, the publisher's session still in the browser, each
+        article had a file)."""
+        if str(self.article.settings.config.get("supplements") or "") != "only":
+            return ""
+        verdict, basis, evidence = self.webpage.access.access_decision(page)
+        return f"{basis}: {evidence}"[:200] if verdict == access_rules.OUT and basis != "login_page" else ""
+
+    def _settled_supplement_links(self, page: Any, doi: str, result: Any = None) -> Any:
+        """The adapter's links once the page has stopped navigating (ScienceDirect
+        moves /pii/ to /abs/pii/ by script after the document has loaded). A site
+        without a rule of its own gets the shared one (``page_supplements``); a
+        Figshare resource set aside is recorded on ``result``, not returned."""
+        wait_page_parsed(page, result)
+        for attempt in range(3):
+            try:
+                from .page_supplements import listed_files
+
+                own = self.adapter.supplement_links(page, doi)
+                if own is None:
+                    own = listed_files(page, doi) or None
+                external = page_rules.external_supplement_links(page, doi)
+                if result is not None:
+                    for link in external or ():
+                        if link.set_aside:
+                            self.article.events.event(result, "supplements_set_aside", f"{link.set_aside} {link.url}")
+                external = [link for link in external or () if not link.set_aside] or None
+                if own and external and result is not None:
+                    # The page's own files listed: a shared repository's resource that could not be read is another place
+                    # of the files, not one missing (PLOS, 2026-12-10: Figshare's API refusing this network, every paper
+                    # said 附录未下全 though its own S files were all saved). Only without the page's own is it said.
+                    for link in external:
+                        if link.error:
+                            self.article.events.event(result, "supplements_external_unread", f"{link.error} {link.url}")
+                    external = [link for link in external if not link.error] or None
+                if own is None and external is None:
+                    # No rule found files, but the page itself may say there are none.
+                    return [] if page_rules.declares_no_supplements(page, doi) else None
+                return list(dict.fromkeys([*(own or []), *(external or [])]))
+            except Exception as exc:
+                if (attempt == 2 or not _is_browser_error(exc)
+                        or "Execution context was destroyed" not in str(exc)):
+                    raise
+                page.wait_for_load_state("domcontentloaded", timeout=30_000)
+                settle(page, 2_000)
+        return None

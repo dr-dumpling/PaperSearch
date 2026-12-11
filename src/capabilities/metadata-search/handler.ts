@@ -1,5 +1,5 @@
 import { normalizeArxivId } from '../../infrastructure/arxiv.js';
-import type { Searchers } from '../../core/searchers.js';
+import type { Searchers } from '../../registry/searchers.js';
 import { TIMEOUTS } from '../../config/constants.js';
 import { PaperFactory, type Paper } from '../../models/Paper.js';
 import { PaperSource, type SearchOptions } from '../../platforms/PaperSource.js';
@@ -10,7 +10,31 @@ import {
   getPlatformMetadata,
   resolvePlatformId
 } from '../../registry/platformMetadata.js';
-import { searchMultipleSources } from './MultiSourceSearchService.js';
+import { dedupePapers, describeSourceSearch, searchMultipleSources, summarizeSourceSearch } from './MultiSourceSearchService.js';
+import type { MultiSourceSearchResult } from './types.js';
+
+/**
+ * The first line of the answer is its message, and the command line takes the first `[` or `{`
+ * in the text as the start of the data: the line keeps none (PubMed's query, `"knee"[MeSH Terms]`,
+ * made the answer unreadable there). The query a source ran is in `source_details`.
+ */
+function messageLine(text: string): string {
+  return text.replace(/[[{]/g, '(').replace(/[\]}]/g, ')');
+}
+
+/** The first line of a search of several sources: how many papers, how many sources, what to look at. */
+function multiSourceHeadline(result: MultiSourceSearchResult): string {
+  const failed = result.failed_sources.length;
+  return `Found ${result.total} papers across ${result.sources_used.length - failed} source(s)`
+    + (failed ? `; ${failed} could not be searched` : '')
+    + (result.truncated ? '; some sources have more' : '')
+    + '. Report it by `summary`, line by line.';
+}
+
+/** `PubMed: 215 matches; took the top 10 by relevance.` for the first line of a one-source search. */
+function oneSourceLine(source: string, papers: Paper[], options: SearchOptions): string {
+  return messageLine(`${summarizeSourceSearch(source, describeSourceSearch(source, papers, options), options.author)}.`);
+}
 
 function jsonTextResponse(text: string) {
   return {
@@ -49,10 +73,11 @@ export async function handleGenericSearch(platform: string, args: any, searchers
   const { query, ...searchOptions } = args;
   const results = await searcher.search(query, searchOptions as SearchOptions);
   const displayName = getPlatformMetadata(platform)?.displayName || platform;
+  const line = oneSourceLine(resolvedPlatform, results, searchOptions as SearchOptions);
 
   return jsonTextResponse(
-    `Found ${results.length} ${displayName} papers.\n\n${JSON.stringify(
-      results.map((paper: Paper) => PaperFactory.toDict(paper)),
+    `Found ${results.length} ${displayName} papers. ${line}\n\n${JSON.stringify(
+      dedupePapers(results).map((paper: Paper) => PaperFactory.toDict(paper)),
       null,
       2
     )}`
@@ -90,12 +115,9 @@ export async function handleSearchPapers(args: any, searchers: Searchers) {
     sortOrder
   };
 
-  if (platform === 'all') {
-    const result = await searchMultipleSources(searchers, query, sources || 'all', searchOptions);
-    return jsonTextResponse(`Found ${result.total} papers across ${result.sources_used.length} source(s).\n\n${JSON.stringify(result, null, 2)}`);
-  } else if (sources) {
-    const result = await searchMultipleSources(searchers, query, sources, searchOptions);
-    return jsonTextResponse(`Found ${result.total} papers across ${result.sources_used.length} source(s).\n\n${JSON.stringify(result, null, 2)}`);
+  if (platform === 'all' || sources) {
+    const result = await searchMultipleSources(searchers, query, platform === 'all' ? sources || 'all' : sources, searchOptions);
+    return jsonTextResponse(`${multiSourceHeadline(result)}\n${messageLine(result.summary)}\n\n${JSON.stringify(result, null, 2)}`);
   } else {
     const resolvedPlatform = resolvePlatformId(platform);
     const searcher = (searchers as any)[resolvedPlatform];
@@ -104,10 +126,11 @@ export async function handleSearchPapers(args: any, searchers: Searchers) {
     }
 
     const platformResults = await (searcher as PaperSource).search(query, searchOptions);
-    results.push(...platformResults.map((paper: Paper) => PaperFactory.toDict(paper)));
+    // The same paper twice in one source's list (OpenAIRE, CORE: two records of one work) is shown once.
+    results.push(...dedupePapers(platformResults).map((paper: Paper) => PaperFactory.toDict(paper)));
+    const line = oneSourceLine(resolvedPlatform, platformResults, searchOptions);
+    return jsonTextResponse(`Found ${results.length} papers. ${line}\n\n${JSON.stringify(results, null, 2)}`);
   }
-
-  return jsonTextResponse(`Found ${results.length} papers.\n\n${JSON.stringify(results, null, 2)}`);
 }
 
 /** At most this many DOIs are looked up at the same time; each source keeps its own rate limit. */

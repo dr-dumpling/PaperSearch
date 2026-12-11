@@ -1,10 +1,17 @@
+/** How long a search of several sources waits for Crossref and the sources searched through it. */
+const CROSSREF_WAIT_MS = 45000;
 export const PLATFORM_METADATA = [
     {
         id: 'crossref',
         displayName: 'Crossref',
+        sorts: ['date', 'citations'],
+        listOrder: 'relevance',
         sourceKind: 'official-api',
         defaultInAll: true,
         noKeyDefault: true,
+        hitCount: 'ranked',
+        // Crossref took 5 to 15 seconds a search on 2026-12-07; the default 15 s wait lost it in most groups.
+        searchTimeoutMs: CROSSREF_WAIT_MS,
         supportedOptions: ['maxResults', 'year', 'author', 'sortBy', 'sortOrder'],
         schemaKind: 'crossref',
         supportsDoiLookup: true,
@@ -15,9 +22,12 @@ export const PLATFORM_METADATA = [
     {
         id: 'openalex',
         displayName: 'OpenAlex',
+        sorts: ['date', 'citations'],
+        listOrder: 'relevance',
         sourceKind: 'official-api',
         defaultInAll: true,
-        supportedOptions: ['maxResults', 'year'],
+        hitCount: 'exact',
+        supportedOptions: ['maxResults', 'year', 'author', 'sortBy'],
         schemaKind: 'openalex',
         optionalConfigKeys: [['OPENALEX_API_KEY']],
         supportsDoiLookup: true,
@@ -28,9 +38,12 @@ export const PLATFORM_METADATA = [
     {
         id: 'pubmed',
         displayName: 'PubMed',
+        sorts: ['date'],
+        listOrder: 'relevance',
         sourceKind: 'official-api',
         defaultInAll: true,
         noKeyDefault: true,
+        hitCount: 'exact',
         optionalConfigKeys: [['PUBMED_API_KEY'], ['NCBI_EMAIL'], ['NCBI_TOOL']],
         supportedOptions: ['maxResults', 'year', 'author', 'journal', 'sortBy'],
         schemaKind: 'pubmed',
@@ -43,8 +56,11 @@ export const PLATFORM_METADATA = [
         id: 'pmc',
         aliases: ['pubmed_central'],
         displayName: 'PubMed Central',
+        sorts: ['date'],
+        listOrder: 'relevance',
         sourceKind: 'official-api',
         defaultInAll: true,
+        hitCount: 'exact',
         supportedOptions: ['maxResults', 'year'],
         schemaKind: 'pmc-style',
         supportsDoiLookup: true,
@@ -61,10 +77,15 @@ export const PLATFORM_METADATA = [
         id: 'europepmc',
         aliases: ['europe_pmc'],
         displayName: 'Europe PMC',
+        sorts: ['date', 'citations'],
+        listOrder: 'relevance-recent',
         sourceKind: 'official-api',
         defaultInAll: true,
         noKeyDefault: true,
-        supportedOptions: ['maxResults', 'year'],
+        hitCount: 'exact',
+        // Europe PMC takes up to half a minute to answer at times (2026-12-07: 4 to 33 s, and 503s).
+        searchTimeoutMs: 75000,
+        supportedOptions: ['maxResults', 'year', 'author', 'sortBy'],
         schemaKind: 'pmc-style',
         supportsDoiLookup: true,
         isRepository: true,
@@ -79,6 +100,8 @@ export const PLATFORM_METADATA = [
     {
         id: 'arxiv',
         displayName: 'arXiv',
+        sorts: ['date'],
+        listOrder: 'relevance',
         sourceKind: 'official-api',
         defaultInAll: true,
         noKeyDefault: true,
@@ -95,9 +118,14 @@ export const PLATFORM_METADATA = [
     {
         id: 'biorxiv',
         displayName: 'bioRxiv',
+        sorts: ['date', 'citations'],
+        listOrder: 'relevance-recent',
         sourceKind: 'official-api',
         defaultInAll: true,
-        supportedOptions: ['maxResults', 'days', 'category'],
+        supportedOptions: ['maxResults', 'year', 'author', 'days', 'category', 'sortBy'],
+        // Words are searched through Europe PMC (its preprints), with its hit count and its wait.
+        hitCount: 'exact',
+        searchTimeoutMs: 75000,
         schemaKind: 'biorxiv',
         capabilityProfileSources: [
             { group: 'metadata_free', order: 70 },
@@ -108,9 +136,14 @@ export const PLATFORM_METADATA = [
     {
         id: 'medrxiv',
         displayName: 'medRxiv',
+        sorts: ['date', 'citations'],
+        listOrder: 'relevance-recent',
         sourceKind: 'official-api',
         defaultInAll: true,
-        supportedOptions: ['maxResults', 'days', 'category'],
+        supportedOptions: ['maxResults', 'year', 'author', 'days', 'category', 'sortBy'],
+        // Words are searched through Europe PMC (its preprints), with its hit count and its wait.
+        hitCount: 'exact',
+        searchTimeoutMs: 75000,
         schemaKind: 'medrxiv',
         capabilityProfileSources: [
             { group: 'metadata_free', order: 80 },
@@ -121,8 +154,11 @@ export const PLATFORM_METADATA = [
     {
         id: 'semantic',
         displayName: 'Semantic Scholar',
+        listOrder: 'relevance',
         sourceKind: 'official-api',
         defaultInAll: true,
+        hitCount: 'ranked',
+        worksOnlyWithKey: true,
         optionalConfigKeys: [['SEMANTIC_SCHOLAR_API_KEY']],
         supportedOptions: ['maxResults', 'year', 'fieldsOfStudy', 'sortBy'],
         schemaKind: 'semantic-scholar',
@@ -146,8 +182,11 @@ export const PLATFORM_METADATA = [
     {
         id: 'core',
         displayName: 'CORE',
+        listOrder: 'relevance',
         sourceKind: 'official-api',
         defaultInAll: true,
+        // Any one word matches (2026-12-07): its total is not the number of relevant works.
+        hitCount: 'ranked',
         optionalConfigKeys: [['CORE_API_KEY']],
         supportedOptions: ['maxResults', 'year'],
         schemaKind: 'core',
@@ -165,7 +204,6 @@ export const PLATFORM_METADATA = [
         displayName: 'OpenAIRE',
         sourceKind: 'official-api',
         defaultInAll: true,
-        optionalConfigKeys: [['OPENAIRE_API_KEY']],
         supportedOptions: ['maxResults', 'year'],
         schemaKind: 'pmc-style',
         isRepository: true,
@@ -198,6 +236,7 @@ export const PLATFORM_METADATA = [
         id: 'webofscience',
         aliases: ['wos'],
         displayName: 'Web of Science',
+        sorts: ['date', 'citations'],
         sourceKind: 'official-api',
         defaultInAll: true,
         configKeys: [['WOS_API_KEY']],
@@ -214,7 +253,7 @@ export const PLATFORM_METADATA = [
         sourceKind: 'official-api',
         defaultInAll: true,
         configKeys: [['ELSEVIER_API_KEY']],
-        supportedOptions: ['maxResults', 'year', 'author', 'journal', 'openAccess'],
+        supportedOptions: ['maxResults', 'year', 'author', 'openAccess'],
         schemaKind: 'sciencedirect',
         capabilityProfileSources: [{ group: 'metadata_entitled', order: 20 }],
         capabilityGroups: ['metadata_search', 'pdf_discovery']
@@ -248,7 +287,8 @@ export const PLATFORM_METADATA = [
         id: 'scihub',
         displayName: 'Sci-Hub',
         sourceKind: 'html',
-        defaultInAll: true,
+        // Looks up a DOI or URL only, and is not a search source (Skill): never part of `all`.
+        defaultInAll: false,
         supportedOptions: ['maxResults'],
         schemaKind: 'scihub',
         capabilityProfileSources: [{ group: 'pdf_scihub', order: 10 }],
@@ -258,7 +298,8 @@ export const PLATFORM_METADATA = [
         id: 'unpaywall',
         displayName: 'Unpaywall',
         sourceKind: 'official-api',
-        defaultInAll: true,
+        // Looks up a DOI only: a search of `all` gave it nothing to do (2026-12-07).
+        defaultInAll: false,
         configKeys: [['PAPER_SEARCH_UNPAYWALL_EMAIL', 'UNPAYWALL_EMAIL']],
         supportedOptions: ['maxResults'],
         schemaKind: 'unpaywall',
@@ -270,8 +311,11 @@ export const PLATFORM_METADATA = [
     {
         id: 'dblp',
         displayName: 'DBLP',
+        listOrder: 'relevance',
         sourceKind: 'official-api',
-        defaultInAll: true,
+        // Out of `all` while DBLP answers with a bot check page (2026-12-07, on every network tried);
+        // named on its own it is still searched and says so when it fails.
+        defaultInAll: false,
         directTool: true,
         toolName: 'search_dblp',
         supportedOptions: ['maxResults', 'year', 'author', 'journal', 'sortBy', 'sortOrder'],
@@ -283,6 +327,8 @@ export const PLATFORM_METADATA = [
     {
         id: 'ieee',
         displayName: 'IEEE Xplore',
+        sorts: ['date', 'citations'],
+        listOrder: 'relevance',
         sourceKind: 'official-api',
         defaultInAll: true,
         directTool: true,
@@ -297,8 +343,11 @@ export const PLATFORM_METADATA = [
     {
         id: 'acm',
         displayName: 'ACM Digital Library',
+        sorts: ['date', 'citations'],
+        listOrder: 'relevance',
         sourceKind: 'metadata-proxy',
         defaultInAll: true,
+        searchTimeoutMs: CROSSREF_WAIT_MS,
         directTool: true,
         toolName: 'search_acm',
         supportedOptions: ['maxResults', 'year', 'author', 'sortBy', 'sortOrder'],
@@ -311,7 +360,8 @@ export const PLATFORM_METADATA = [
         id: 'usenix',
         displayName: 'USENIX',
         sourceKind: 'metadata-proxy',
-        defaultInAll: true,
+        // Searched through DBLP: out of `all` with it.
+        defaultInAll: false,
         directTool: true,
         toolName: 'search_usenix',
         supportedOptions: ['maxResults', 'year', 'author', 'journal', 'sortBy', 'sortOrder'],
@@ -333,9 +383,62 @@ export const PLATFORM_METADATA = [
         capabilityProfileSources: [{ group: 'metadata_free', order: 170 }],
         capabilityGroups: ['metadata_search'],
         description: 'Search public OpenReview notes using OpenReview APIs'
-    }
+    },
+    // The publisher routes through Crossref (CrossrefPrefixSearcher): not in `all`, which has Crossref
+    // itself; in the subject groups and when named. Crossref ranks by relevance: no total is reported.
+    ...[
+        ['ssrn', 'SSRN', 'SSRN working papers (economics, law, management) through Crossref, DOI prefix 10.2139', 180],
+        ['nber', 'NBER', 'NBER working papers (economics) through Crossref, DOI prefix 10.3386', 190],
+        ['engrxiv', 'engrXiv', 'engrXiv engineering preprints through Crossref, DOI prefix 10.31224', 200],
+        ['techrxiv', 'TechRxiv', 'TechRxiv (IEEE) preprints through Crossref, DOI prefix 10.36227', 210],
+        ['chemrxiv', 'ChemRxiv', 'ChemRxiv chemistry preprints through Crossref, DOI prefix 10.26434', 220],
+        ['preprintsorg', 'Preprints.org', 'Preprints.org (MDPI) preprints through Crossref, DOI prefix 10.20944', 230],
+        ['researchsquare', 'Research Square', 'Research Square preprints through Crossref, DOI prefix 10.21203', 240]
+    ].map(([id, displayName, description, order]) => ({
+        id,
+        displayName,
+        sourceKind: 'metadata-proxy',
+        defaultInAll: false,
+        hitCount: 'ranked',
+        listOrder: 'relevance',
+        sorts: ['date', 'citations'],
+        searchTimeoutMs: CROSSREF_WAIT_MS,
+        supportedOptions: ['maxResults', 'year', 'author', 'sortBy', 'sortOrder'],
+        schemaKind: 'generic',
+        capabilityProfileSources: [{ group: 'metadata_free', order }],
+        capabilityGroups: ['metadata_search'],
+        description
+    })),
+    // Keyword sources added 2026-12-07 for engineering, economics, education, open-access journals,
+    // the humanities and social-science preprints: public JSON, no key, a total for every search.
+    ...[
+        ['osti', 'OSTI.gov', 'US Department of Energy records: energy, engineering, physical sciences, with technical reports', 250, true],
+        ['econbiz', 'EconBiz', 'Economics and business, with working papers (ZBW)', 260, true],
+        ['eric', 'ERIC', 'Education research (US Institute of Education Sciences)', 270, true],
+        ['doaj', 'DOAJ', 'Articles of open-access journals in every field', 280, true],
+        ['hal', 'HAL', 'France\'s open archive, every field, strong in the humanities and social sciences', 290, true],
+        ['osf', 'OSF Preprints', 'Preprints on OSF: SocArXiv, PsyArXiv, EdArXiv, LawArXiv and others', 300, true],
+        ['socarxiv', 'SocArXiv', 'Social-science preprints (OSF)', 310, false],
+        ['psyarxiv', 'PsyArXiv', 'Psychology preprints (OSF)', 320, false],
+        ['edarxiv', 'EdArXiv', 'Education preprints (OSF)', 330, false],
+        ['lawarxiv', 'LawArXiv', 'Law preprints (OSF)', 340, false]
+    ].map(([id, displayName, description, order, inAll]) => ({
+        id,
+        displayName,
+        sourceKind: 'official-api',
+        defaultInAll: inAll,
+        hitCount: 'exact',
+        // OSTI lists the newest first whatever is asked, ERIC by relevance whatever is asked; the others
+        // rank by relevance and can list the newest first.
+        listOrder: id === 'osti' ? 'newest' : 'relevance',
+        sorts: id === 'osti' || id === 'eric' ? [] : ['date'],
+        supportedOptions: id === 'osti' || id === 'eric' ? ['maxResults', 'year', 'author'] : ['maxResults', 'year', 'author', 'sortBy'],
+        schemaKind: 'generic',
+        capabilityProfileSources: [{ group: 'metadata_free', order }],
+        capabilityGroups: ['metadata_search'],
+        description
+    }))
 ];
-export const SEARCH_PLATFORM_IDS = PLATFORM_METADATA.map(platform => platform.id);
 export const SEARCH_PLATFORM_VALUES = PLATFORM_METADATA.flatMap(platform => [
     platform.id,
     ...(platform.aliases || [])
@@ -352,6 +455,29 @@ const NO_KEY_SOURCE_IDS = PLATFORM_METADATA
     .filter(platform => platform.noKeyDefault)
     .map(platform => platform.id);
 export const NO_KEY_SOURCE_ALIASES = ['no-key', 'no_key', 'free'];
+export const SOURCE_BUNDLES = [
+    { id: 'general', aliases: ['multidisciplinary'], sources: ['crossref', 'openalex', 'core', 'openaire', 'doaj', 'semantic'] },
+    { id: 'medicine', aliases: ['med', 'bio', 'biology', 'life', 'health', 'biomedicine'], sources: ['pubmed', 'europepmc', 'pmc', 'openalex', 'crossref'] },
+    { id: 'cs', aliases: ['ai', 'computing', 'computer-science'], sources: ['openalex', 'arxiv', 'openreview', 'acm', 'crossref', 'semantic'] },
+    { id: 'engineering', aliases: ['eng'], sources: ['openalex', 'crossref', 'osti', 'arxiv', 'engrxiv', 'techrxiv', 'doaj', 'ieee'] },
+    { id: 'physics', aliases: [], sources: ['arxiv', 'openalex', 'crossref', 'osti'] },
+    { id: 'math', aliases: ['mathematics'], sources: ['arxiv', 'openalex', 'crossref'] },
+    { id: 'chemistry', aliases: ['chem', 'materials'], sources: ['openalex', 'crossref', 'chemrxiv', 'osti', 'doaj'] },
+    { id: 'economics', aliases: ['econ', 'finance', 'business', 'management'], sources: ['econbiz', 'ssrn', 'nber', 'openalex', 'arxiv', 'crossref'] },
+    { id: 'social', aliases: ['social-science', 'psychology', 'law', 'sociology', 'politics'], sources: ['openalex', 'crossref', 'osf', 'ssrn', 'doaj'] },
+    { id: 'education', aliases: ['edu'], sources: ['eric', 'edarxiv', 'openalex', 'crossref', 'doaj'] },
+    { id: 'humanities', aliases: ['history', 'philosophy', 'arts', 'literature'], sources: ['openalex', 'crossref', 'hal', 'doaj', 'core'] }
+];
+const BUNDLE_BY_NAME = new Map();
+for (const bundle of SOURCE_BUNDLES) {
+    for (const name of [bundle.id, ...bundle.aliases])
+        BUNDLE_BY_NAME.set(name, bundle);
+}
+/** The sources of a subject group by its name or an alias; undefined for any other word. */
+export function getSourceBundle(name) {
+    const bundle = BUNDLE_BY_NAME.get(name.trim().toLowerCase());
+    return bundle ? [...bundle.sources] : undefined;
+}
 const VIRTUAL_CAPABILITY_PROFILE_SOURCES = [
     { group: 'pdf_open_access', source: 'openalex_oa_metadata', order: 90 },
     { group: 'pdf_open_access', source: 'semantic_open_access_pdf', order: 100 },

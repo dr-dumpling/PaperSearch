@@ -7,6 +7,10 @@ import {
   normalizeDownloadResult,
   SchoolToolResultError,
 } from "../../src/infrastructure/school/SchoolResultNormalizer.js";
+import { classifyFailureCode } from "../../src/infrastructure/runlog/failureClass.js";
+import { schoolShortReason } from "../../src/infrastructure/school/index.js";
+import { markdownMissing } from "../../src/capabilities/download/content/markdown/shortfall.js";
+import { tablesNote } from "../../src/capabilities/download/content/markdown/tablesNote.js";
 
 describe("SchoolResultNormalizer", () => {
   it("keeps the wait of a rate-limited article as a number, and only there", () => {
@@ -162,6 +166,14 @@ describe("SchoolResultNormalizer", () => {
       .toMatchObject({ kind: "attempt_error", code: "page_no_fulltext" });
     expect(normalizeDownloadResult(textResult({ success: true, fulltext_page_not_saved: "fulltext_denied" }), "10.1000/example"))
       .toMatchObject({ kind: "attempt_error", code: "page_not_entitled" });
+    // The publisher's own error page where the article page was read: 外部原因 · 网站出错, not a page without its text
+    // nor 原因不明 · 中途卡住 (2026-12-11).
+    const errorPage = normalizeDownloadResult(textResult({ success: true, fulltext_page_not_saved: "publisher_temporarily_unavailable" }),
+      "10.1000/example");
+    expect(errorPage).toMatchObject({ kind: "attempt_error", code: "publisher_temporarily_unavailable" });
+    const code = (errorPage as { code: string }).code;
+    expect([classifyFailureCode(code), schoolShortReason(code)]).toEqual(["external", "网站出错"]);
+    expect(markdownMissing({ status: "unavailable", code, message: "" })).toMatchObject({ cls: "external", reason: "网站出错" });
     // Anything else in its place is no reason.
     expect(() => normalizeDownloadResult(textResult({ success: true, fulltext_page_not_saved: "Page text: <b>secret</b>" }), "10.1000/example"))
       .toThrow(expect.objectContaining({ code: "invalid_download_result" }));
@@ -181,6 +193,37 @@ describe("SchoolResultNormalizer", () => {
       images: [{ url: "https://example.org/f1.jpg" }],
       formulaImages: [{ url: "https://example.org/eq1.gif", file: join(outputDir, "x_fulltext_page/images/eq1.gif") }],
     } });
+  });
+
+  it("takes how the page's tables were got ready, as one plain line (BMJ's adapter, 2026-12-11)", () => {
+    const outputDir = mkdtempSync(join(tmpdir(), "papersearch-prepared-"));
+    mkdirSync(join(outputDir, "x_fulltext_page"), { recursive: true });
+    writeFileSync(join(outputDir, "x_fulltext_page/article.html"), "x");
+    const page = (prepared: unknown) => ({ file: join(outputDir, "x_fulltext_page/article.html"),
+      url: "https://bmjopen.bmj.com/content/16/10/e100001", images: [], prepared });
+    const read = (prepared: unknown) =>
+      (normalizeDownloadResult(textResult({ success: true, fulltext_page: page(prepared) }), "10.1136/x", outputDir) as
+        { fulltextPage?: { prepared?: string } }).fulltextPage;
+    expect(read("0/2 tables; T1 http 429, T2 http 429")).toMatchObject({ prepared: "0/2 tables; T1 http 429, T2 http 429" });
+    // No address, no line breaks; anything but text left out (an older backend sends none).
+    expect(read("1/2 tables;\n T2 http 403 https://bmjopen.bmj.com/x")?.prepared).toBe("1/2 tables; T2 http 403");
+    expect(read(3)).not.toHaveProperty("prepared");
+    expect(read(undefined)).not.toHaveProperty("prepared");
+  });
+
+  it("says which tables a page lacked and why in plain words, and an unknown line as it is (tablesNote)", () => {
+    expect(tablesNote("0/2 tables; T1 http 429, T2 http 429")).toBe("缺表 T1、T2（网站答 429）");
+    expect(tablesNote("1/4 tables; T2 timed out, a table no link, T4 no table in the answer"))
+      .toBe("缺表 T2（超时） · 无编号的表（页面上没有表格链接） · T4（网站没给表格）");
+    expect(tablesNote("0/3 tables; T1 not fetched, T2 no time left, T3 not fetched")).toBe("缺表 T1、T3（请求出错） · T2（时间用完）");
+    // Every table got: the one missing is not one the backend got ready.
+    expect(tablesNote("2/2 tables")).toBeUndefined();
+    expect(tablesNote(undefined)).toBeUndefined();
+    // Not the shape known: as it is, rather than failing.
+    expect(tablesNote("0/2 tables; T1 refused")).toBe("0/2 tables; T1 refused");
+    expect(tablesNote("tables: none")).toBe("tables: none");
+    // Another site's report of its preparation, not of tables (a count): no note of tables from it.
+    expect(tablesNote("12")).toBeUndefined();
   });
 
   it("does not turn a failure carrying file/source into success", () => {
@@ -217,6 +260,21 @@ describe("SchoolResultNormalizer", () => {
       expect(thrown).toMatchObject({ code: "invalid_download_result" });
     },
   );
+
+  it("keeps a tool error's own text, its paths and addresses left out", () => {
+    // Windows, 2026-12-08: a backend tool raised while clearing the last school's sign-in; the record kept no reason.
+    let thrown: unknown = undefined;
+    try {
+      normalizeDownloadResult({ isError: true, content: [{ type: "text", text: "Error executing tool school_download: "
+        + "[WinError 2] cannot find the file: C:\\Users\\someone\\AppData\\Local Storage at https://example.org/x" }] },
+      "10.1000/example");
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(SchoolToolResultError);
+    expect(thrown).toMatchObject({ code: "invalid_download_result",
+      detail: "Error executing tool school_download: [WinError 2] cannot find the file: … Storage at …" });
+  });
 
   it("ignores raw hints and URLs in business failures", () => {
     const outcome = normalizeDownloadResult(

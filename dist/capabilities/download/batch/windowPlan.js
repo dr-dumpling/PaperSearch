@@ -11,12 +11,12 @@
  *   when that publisher alone has papers left does the batch wait for it.
  * - Papers come in at any time (the open-access lane hands over those it missed).
  * - One publisher: its DOI prefix, those of one publisher joined by the backend's table of publishers' prefixes.
+ * - A paper that cannot start now (``startable``: its DOI downloading in another window) waits; the window takes the
+ *   publisher's next paper, or another publisher's.
  *
  * Both numbers 1 is the batch as before, one paper after another. This file holds the rules alone (no browser, no
  * backend); download/batch/batch.ts runs the windows.
  */
-/** Serial: one paper after another. */
-export const SERIAL = { publishers: 1, perPublisher: 1 };
 /** Whether ``setting`` lets more than one paper run at once. */
 export function isParallel(setting) {
     return !!setting && setting.publishers * setting.perPublisher > 1;
@@ -38,19 +38,22 @@ export function publisherKey(doi, prefixes = {}) {
 /**
  * The batch's browser lane under the rules above: papers added as they come, taken by the windows, done.
  * ``pick``: which of a publisher's waiting papers a window takes (the first, unless told otherwise).
+ * ``startable``: whether a waiting paper may start now; one that may not stays waiting, its place kept.
  */
 export class WindowPlan {
     setting;
     keyOf;
     now;
     pick;
+    startable;
     publishers = new Map();
     seen = 0;
-    constructor(setting, keyOf, now = Date.now, pick = () => 0) {
+    constructor(setting, keyOf, now = Date.now, pick = () => 0, startable = () => true) {
         this.setting = setting;
         this.keyOf = keyOf;
         this.now = now;
         this.pick = pick;
+        this.startable = startable;
     }
     publisher(key) {
         let found = this.publishers.get(key);
@@ -124,7 +127,8 @@ export class WindowPlan {
      * The next paper for a window set free, with ``open`` windows downloading now (the one asking not among them): of the
      * publishers with papers waiting, fewer windows than 同一出版社 and not held by their hourly limit, the one with the
      * most papers waiting (the first come for a tie). A publisher none of whose papers is running is taken only while
-     * fewer than 不同出版社 publishers are. None when the windows are as many as ``target`` allows, or none such is left.
+     * fewer than 不同出版社 publishers are; one whose waiting papers none may start now (``startable``) is passed over.
+     * None when the windows are as many as ``target`` allows, or none such is left.
      */
     take(open = this.running) {
         if (open >= this.target())
@@ -140,6 +144,8 @@ export class WindowPlan {
                 continue;
             if (!publisher.running && busy >= this.setting.publishers)
                 continue;
+            if (!publisher.waiting.some((item) => this.startable(item)))
+                continue;
             if (!chosen || publisher.waiting.length > chosen[1].waiting.length
                 || (publisher.waiting.length === chosen[1].waiting.length && publisher.seen < chosen[1].seen)) {
                 chosen = entry;
@@ -148,7 +154,9 @@ export class WindowPlan {
         if (!chosen)
             return undefined;
         const [key, publisher] = chosen;
-        const at = Math.max(0, Math.min(publisher.waiting.length - 1, this.pick(publisher.waiting, key)));
+        const picked = Math.max(0, Math.min(publisher.waiting.length - 1, this.pick(publisher.waiting, key)));
+        const at = this.startable(publisher.waiting[picked]) ? picked
+            : publisher.waiting.findIndex((item) => this.startable(item));
         const [item] = publisher.waiting.splice(at, 1);
         publisher.running += 1;
         return { item, key };
@@ -173,6 +181,11 @@ export class WindowPlan {
         const publisher = this.publishers.get(key);
         if (publisher)
             delete publisher.hourlyUntil;
+    }
+    /** The publishers with papers waiting that their hourly limit holds now, and until when, the first to go first. */
+    hourlyHolds() {
+        return [...this.publishers].filter(([, publisher]) => publisher.waiting.length && this.held(publisher))
+            .map(([key, publisher]) => ({ key, until: publisher.hourlyUntil })).sort((a, b) => a.until - b.until);
     }
     /**
      * Papers wait and none can start only because their publishers are at their hourly limit, no window downloading:

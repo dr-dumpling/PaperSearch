@@ -7,8 +7,12 @@ from paper_search_school.adapters import adapter_class
 from paper_search_school.adapters import cnki
 from paper_search_school.adapters.cnki import CnkiAdapter, fsso_login_url
 from paper_search_school.engine.batch import PublisherBatchDownloader
+from paper_search_school.engine.browser_session import BrowserSession
 from paper_search_school.publishers.profiles import get_publisher_profile, infer_publisher_profile_from_url
 from paper_search_school.publishers.site import site_profile
+from paper_search_school.engine.webpage.kinds import PageKinds
+from tests.support.components import stand_in_methods
+from tests.thread_clock import SleepOnThisThread
 
 ENTITY = "https://idp.example.edu.cn/idp/shibboleth"
 ARTICLE = "https://kns.cnki.net/kcms2/article/abstract?v=abc&uniplatform=NZKPT"
@@ -40,7 +44,7 @@ class ProfileTests(unittest.TestCase):
         self.assertIsNotNone(site_profile("10.19378/x", ARTICLE))
 
     def test_pages_of_the_site(self):
-        adapter = CnkiAdapter(downloader())
+        adapter = CnkiAdapter(downloader().adapter_context)
         self.assertTrue(adapter.is_success_article_url(ARTICLE))
         self.assertFalse(adapter.is_success_article_url("https://kns.cnki.net/kns8s/defaultresult/index"))
         self.assertTrue(adapter.is_article_pdf_url("https://bar.cnki.net/bar/download/order?id=x"))
@@ -56,32 +60,32 @@ class SignInTests(unittest.TestCase):
                          "https%3A%2F%2Fidp.example.edu.cn%2Fidp%2Fshibboleth")
         d = downloader(idp_entity_id=ENTITY)
         result = SimpleNamespace(events=[], article_url=ARTICLE)
-        d._event = lambda r, state, detail="": r.events.append({"state": state, "detail": detail})
+        d.article.events.event = lambda r, state, detail="": r.events.append({"state": state, "detail": detail})
         page = page_at(SIGN_IN)
         with patch.object(cnki, "open_page") as opened:
-            self.assertTrue(CnkiAdapter(d).own_institution_entry(page, result))
+            self.assertTrue(CnkiAdapter(d.adapter_context).own_institution_entry(page, result))
             opened.assert_called_once_with(page, fsso_login_url(ENTITY), timeout_ms=60_000)
             states = [e["state"] for e in result.events]
             # "IP 登录" not on the page: noted once, then the school's sign-in.
             self.assertEqual(states, ["cnki_ip_login", "login_page_opened", "institution_selected"])
             # Once per article.
-            self.assertFalse(CnkiAdapter(d).own_institution_entry(page, result))
+            self.assertFalse(CnkiAdapter(d.adapter_context).own_institution_entry(page, result))
             opened.assert_called_once()
 
     def test_without_a_saved_school_cnkis_school_list_is_the_users(self):
         d = downloader()
         result = SimpleNamespace(events=[{"state": "cnki_ip_login", "detail": ""}], article_url=ARTICLE)
-        d._event = lambda r, state, detail="": r.events.append({"state": state, "detail": detail})
+        d.article.events.event = lambda r, state, detail="": r.events.append({"state": state, "detail": detail})
         with patch.object(cnki, "open_page") as opened:
-            self.assertTrue(CnkiAdapter(d).own_institution_entry(page_at(SIGN_IN), result))
+            self.assertTrue(CnkiAdapter(d.adapter_context).own_institution_entry(page_at(SIGN_IN), result))
         self.assertEqual(opened.call_args.args[1], "https://fsso.cnki.net/")
         self.assertNotIn("institution_selected", [e["state"] for e in result.events])
 
     def test_other_sites_are_the_engines(self):
         d = downloader(idp_entity_id=ENTITY)
         result = SimpleNamespace(events=[], article_url=ARTICLE)
-        self.assertIsNone(CnkiAdapter(d).own_institution_entry(page_at("https://idp.example.edu.cn/login"), result))
-        self.assertIsNone(CnkiAdapter(d).own_institution_entry(page_at("https://fsso.cnki.net/"), result))
+        self.assertIsNone(CnkiAdapter(d.adapter_context).own_institution_entry(page_at("https://idp.example.edu.cn/login"), result))
+        self.assertIsNone(CnkiAdapter(d.adapter_context).own_institution_entry(page_at("https://fsso.cnki.net/"), result))
 
 
 EXPORT = {"code": 1, "msg": "返回成功", "data": [
@@ -195,7 +199,7 @@ class BrowserMissingTests(unittest.TestCase):
         from paper_search_school import cnki as search
 
         with patch("paper_search_school.browser.backend.find_chrome", return_value=None), \
-                patch.object(search.CnkiDownloader, "_launch_context") as launched:
+                patch.object(BrowserSession, "launch_context") as launched:
             answer = search.search("骨关节炎", config={"output_dir": "/tmp"})
         launched.assert_not_called()
         self.assertEqual((answer["success"], answer["reason"]), (False, "browser_missing"))
@@ -244,12 +248,12 @@ class CajOnlyTests(unittest.TestCase):
             return c
 
         d = downloader()
-        d._event = lambda r, state, detail="": r.events.append({"state": state, "detail": detail})
+        d.article.events.event = lambda r, state, detail="": r.events.append({"state": state, "detail": detail})
         for texts, ended in ((["CAJ下载", "章节下载"], True), (["章节下载"], False)):
             result = DownloadResult(doi="cnki:x", status="failed")
             page = SimpleNamespace(url=ARTICLE, locator=MagicMock(return_value=SimpleNamespace(
                 all=lambda texts=texts: [control(t) for t in texts])))
-            self.assertFalse(CnkiAdapter(d).open_pdf_entry(page, result))
+            self.assertFalse(CnkiAdapter(d.adapter_context).open_pdf_entry(page, result))
             self.assertEqual(result.reason == adapter_module.CAJ_ONLY, ended)
         self.assertIn(adapter_module.CAJ_ONLY, CnkiAdapter.failure_kinds)
 
@@ -271,7 +275,7 @@ class KindTests(unittest.TestCase):
 
 class HourlyLimitTests(unittest.TestCase):
     def test_cnki_never_more_than_50_an_hour_whatever_the_setting(self):
-        from paper_search_school import rate_limit
+        from paper_search_school.engine import rate_limit
 
         for setting, cnki, other in ((100, 50, 100), (1000, 50, 1000), (30, 30, 30), (0, 50, 0)):
             config = {"publisher_hourly_limit": setting}
@@ -282,7 +286,8 @@ class HourlyLimitTests(unittest.TestCase):
     def test_the_hourly_wait_tool_says_cnkis_limit(self):
         import json
         import tempfile
-        from paper_search_school import rate_limit, server
+        from paper_search_school.engine import rate_limit
+        from paper_search_school.entrypoints import server
 
         with tempfile.TemporaryDirectory() as data, \
                 patch.object(server, "load_config", return_value={"publisher_hourly_limit": 200}), \
@@ -306,21 +311,22 @@ class VerificationTests(unittest.TestCase):
 
     def test_a_second_verification_within_ten_minutes_ends_the_run(self):
         from paper_search_school import cnki
-        from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
+        from paper_search_school.engine.batch import DownloadResult
+        from paper_search_school.engine.waits.verification import VerificationWaits
 
         d = cnki.CnkiDownloader({})
-        d._snapshot = lambda *a, **k: None
+        d.webpage.access.snapshot = lambda *a, **k: None
         result = DownloadResult(doi="cnki:x", status="failed")
         page = SimpleNamespace(url="https://kns.cnki.net/verify/home?captchaType=blockPuzzle")
         self.addCleanup(cnki._verifications.clear)
         cnki._verifications.clear()
-        with patch.object(cnki.CnkiDownloader, "_is_challenge_page", return_value=True), \
-                patch.object(PublisherBatchDownloader, "_wait_for_challenge", return_value=True) as shared:
-            self.assertTrue(d._wait_for_challenge(page, result))
+        with patch.object(PageKinds, "is_challenge_page", return_value=True), \
+                patch.object(VerificationWaits, "wait_for_challenge", return_value=True) as shared:
+            self.assertTrue(d.waits.verification.wait_for_challenge(page, result))
             # The same article's again (its PDF step after the school's login): counted once an article.
-            self.assertTrue(d._wait_for_challenge(page, result))
+            self.assertTrue(d.waits.verification.wait_for_challenge(page, result))
             following = DownloadResult(doi="cnki:y", status="failed")
-            self.assertFalse(d._wait_for_challenge(page, following))
+            self.assertFalse(d.waits.verification.wait_for_challenge(page, following))
         self.assertEqual(shared.call_count, 2)
         self.assertEqual(following.reason, cnki.VERIFICATION_REPEATED)
 
@@ -329,7 +335,7 @@ class ArticleGapTests(unittest.TestCase):
     def test_cnkis_articles_are_10_to_20_seconds_apart(self):
         import tempfile
         from pathlib import Path
-        from paper_search_school import rate_limit
+        from paper_search_school.engine import rate_limit
 
         self.assertEqual(adapter_class("CNKI").article_gap_sec, (10.0, 20.0))
         self.assertIsNone(adapter_class("Elsevier").article_gap_sec)
@@ -346,21 +352,31 @@ class ArticleGapTests(unittest.TestCase):
     def test_the_download_waits_its_gap_and_notes_its_end(self):
         import tempfile
         from pathlib import Path
-        from paper_search_school import rate_limit
+        from paper_search_school.engine import rate_limit
         from paper_search_school.engine import bridge
+
+        import threading
+
+        # time.sleep is the process's: the backend's batch thread sleeps between its idle passes all through the test
+        # run, so only this thread's waits count (a full run counted one more, 2026-12-08).
+        here, waits = threading.get_ident(), []
+
+        def sleep(seconds):
+            if threading.get_ident() == here:
+                waits.append(seconds)
 
         with tempfile.TemporaryDirectory() as data, \
                 patch.object(rate_limit, "gap_path", return_value=Path(data) / "gap.json"), \
                 patch.object(rate_limit, "ledger_path", return_value=Path(data) / "rate.json"), \
                 patch.object(bridge, "_try_browser_batch_download", side_effect=[{"success": True}, RuntimeError("x")]), \
-                patch.object(bridge.time, "sleep") as slept:
+                patch.object(bridge.time, "sleep", new=SleepOnThisThread(side_effect=sleep)):
             self.assertEqual(bridge._try_publisher_identifier("cnki:" + "a" * 20, Path(data) / "a.pdf", {}, "cnki"),
                              {"success": True})
-            slept.assert_not_called()
+            self.assertEqual(waits, [])
             with self.assertRaises(RuntimeError):  # the end noted all the same
                 bridge._try_publisher_identifier("cnki:" + "b" * 20, Path(data) / "b.pdf", {}, "cnki")
-            self.assertEqual(slept.call_count, 1)
-            self.assertTrue(9 <= slept.call_args.args[0] <= 20)
+            self.assertEqual(len(waits), 1)
+            self.assertTrue(9 <= waits[0] <= 20)
             self.assertTrue(rate_limit.gap_wait("CNKI", (10.0, 20.0)) > 0)
 
 
@@ -408,7 +424,7 @@ class CombinedSearchTests(unittest.TestCase):
     def test_what_a_combined_search_cannot_take_ends_it_before_the_browser(self):
         from paper_search_school import cnki
 
-        with patch.object(cnki.CnkiDownloader, "_launch_context") as launched:
+        with patch.object(BrowserSession, "launch_context") as launched:
             for options in ({"conditions": [{"field": "TI", "values": ["综述"], "op": "NOT"}]},
                             {"conditions": [{"field": "SU", "values": ["x"]}], "year_from": 2024, "year_to": 2020},
                             {"conditions": [{"field": "SU", "values": ["x"]}], "degree": "master", "kind": "journal"},
@@ -424,8 +440,8 @@ class CombinedSearchTests(unittest.TestCase):
         from paper_search_school.engine.batch import DownloadResult
 
         d = cnki.CnkiDownloader({})
-        d._passed_verification = lambda page, result: True
-        d._click_control = MagicMock()
+        stand_in_methods(d, _passed_verification=lambda page, result: True)
+        d.webpage.controls.click_control = MagicMock()
         page = MagicMock(url=pages.EXPERT_PAGE)
         page.evaluate.return_value = True
         result = DownloadResult(doi="cnki-search", status="failed")
@@ -438,17 +454,17 @@ class CombinedSearchTests(unittest.TestCase):
         page.evaluate.assert_any_call(pages.DATE_SET_JS, ["#datebox1", "2024-12-31"])
         # Years asked for and no year boxes: ended, never searched without them.
         page.evaluate.return_value = False
-        d._click_control.reset_mock()
+        d.webpage.controls.click_control.reset_mock()
         with patch.object(cnki, "open_page"), patch.object(cnki, "settle"):
             self.assertFalse(d._search_on_expert_page(page, result, "SU='膝骨关节炎'", (2022, 0)))
         self.assertEqual(result.reason, cnki.DATE_BOXES_MISSING)
-        d._click_control.assert_not_called()
+        d.webpage.controls.click_control.assert_not_called()
 
     def test_the_search_tool_declares_the_combined_search(self):
         import asyncio
-        from paper_search_school import server
+        from paper_search_school.entrypoints import server
 
-        tools = asyncio.run(server.mcp_app.list_tools())
+        tools = asyncio.run(server.tool_server.list_tools())
         properties = next(t for t in tools if t.name == "school_cnki_search").input_schema["properties"]
         self.assertTrue({"query", "conditions", "year_from", "year_to", "degree"} <= set(properties))
 

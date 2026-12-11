@@ -13,7 +13,7 @@
  */
 import axios from 'axios';
 import { sanitizeDoi, escapeQueryValue, withTimeout } from '../infrastructure/security/SecurityUtils.js';
-import { PaperSource } from './PaperSource.js';
+import { PaperSource, yearRange, fourDigits } from './PaperSource.js';
 import { PaperFactory } from '../models/Paper.js';
 import { RateLimiter } from '../infrastructure/rate-limit/RateLimiter.js';
 import { ErrorHandler } from '../infrastructure/http/ErrorHandler.js';
@@ -21,6 +21,14 @@ import { downloadPdfFromUrl, safeFilename } from '../infrastructure/pdf/PdfDownl
 import { QuotaManager } from '../utils/QuotaManager.js';
 import { logDebug, logWarn } from '../utils/Logger.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
+/** The years as Springer's query takes them: `year:2020`, or `year:2018 TO 2022` (`TO *` from a year on). */
+export function springerYears(year) {
+    const range = yearRange(year);
+    if (!range)
+        return '';
+    const [from, to] = range;
+    return from === to ? ` year:${fourDigits(from)}` : ` year:${fourDigits(from)} TO ${to === undefined ? '*' : fourDigits(to)}`;
+}
 export class SpringerSearcher extends PaperSource {
     metadataClient;
     openAccessClient;
@@ -100,16 +108,8 @@ export class SpringerSearcher extends PaperSource {
                 const sanitizedJournal = this.sanitizeQueryValue(options.journal);
                 params.q += ` pub:"${sanitizedJournal}"`;
             }
-            if (options.year) {
-                // Year filter may cause 403 for some API keys
-                if (options.year.includes('-')) {
-                    const [startYear, endYear] = options.year.split('-');
-                    params.q += ` year:${startYear} TO ${endYear || '*'}`;
-                }
-                else {
-                    params.q += ` year:${options.year}`;
-                }
-            }
+            // Year filter may cause 403 for some API keys
+            params.q += springerYears(options.year);
             if (customOptions.subject) {
                 // Subject filter may cause 403 for some API keys
                 const sanitizedSubject = this.sanitizeQueryValue(customOptions.subject);
@@ -166,13 +166,10 @@ export class SpringerSearcher extends PaperSource {
             if (error.response?.status === 403) {
                 // Some filters require premium access
                 logWarn('Springer API returned 403 - some filters may require premium access');
-                // Try a simpler query without advanced filters
+                // It used to search again without the year and subject and return those papers as if
+                // they matched (until 2026-12-07); the user is told instead.
                 if (options.year || customOptions.subject) {
-                    logDebug('Retrying without year/subject filters...');
-                    const simpleOptions = { ...options };
-                    delete simpleOptions.year;
-                    delete simpleOptions.subject;
-                    return this.search(query, simpleOptions);
+                    throw new Error('Springer refused the year or subject filter (HTTP 403: it needs premium access); search without it, or use another source');
                 }
                 this.handleHttpError(error, 'search');
             }
@@ -217,7 +214,7 @@ export class SpringerSearcher extends PaperSource {
                 authors: authors ? authors.split(', ') : [],
                 abstract: result.abstract || '',
                 doi: result.doi,
-                publishedDate: result.publicationDate ? new Date(result.publicationDate) : null,
+                publishedDate: result.publicationDate ? this.parseDate(result.publicationDate) : null,
                 pdfUrl: pdfUrl,
                 url: paperUrl,
                 source: 'springer',

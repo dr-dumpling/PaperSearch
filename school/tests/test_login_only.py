@@ -24,35 +24,50 @@ class LoginOnlyEngineTests(unittest.TestCase):
     response = wiley_fixture.WileyCaptureTests.response
 
     def run_item(self):
-        self.d._write_diagnostic = Mock()
+        self.d.webpage.access.write_diagnostic = Mock()
         with tempfile.TemporaryDirectory() as directory:
             return self.d.fetch_one(self.page, self.batch.PaperRecord(doi=DOI), Path(directory))
 
     def test_stops_once_the_article_opens_and_says_whether_the_school_signed_in(self):
-        self.d.config["login_only"] = True
-        self.d._prepare_article = Mock(return_value=None)
-        self.d._capture_pdf = Mock(side_effect=AssertionError("no PDF in login"))
+        self.d.article.settings.config["login_only"] = True
+        self.enterContext(patch.object(self.batch.ItemDownload, "_prepare_article", Mock(return_value=None)))
+        self.d.pdf_step.capture_pdf = Mock(side_effect=AssertionError("no PDF in login"))
         for signed_in in (True, False):
             with self.subTest(signed_in=signed_in):
-                self.d._school_login_done = Mock(return_value=signed_in)
+                self.d.article.places.school_login_done = Mock(return_value=signed_in)
                 result = self.run_item()
                 self.assertEqual((result.state, result.signed_in, result.ok), ("access_ready", signed_in, False))
                 self.assertIn("login_only_done", [event["state"] for event in result.events])
-        self.d._capture_pdf.assert_not_called()
+        self.d.pdf_step.capture_pdf.assert_not_called()
         # It went fine: the window is not told the route failed.
         stages = [call.args[0] for call in self.batch.progress_reporter.report_stage.call_args_list]
         self.assertNotIn("route_failed", stages)
 
+    def test_a_visit_that_went_well_keeps_a_light_record(self):
+        # wintest46: a batch of the Markdown alone kept no record of a visit that went well, and the tables' report
+        # (prepared, in fulltext_page_read) could not be checked.
+        import json
+        self.d.article.settings.config["login_only"] = True
+        self.enterContext(patch.object(self.batch.ItemDownload, "_prepare_article", Mock(return_value=None)))
+        self.d.article.places.school_login_done = Mock(return_value=True)
+        self.d.webpage.access.write_diagnostic = Mock()
+        with tempfile.TemporaryDirectory() as directory:
+            result = self.d.fetch_one(self.page, self.batch.PaperRecord(doi=DOI), Path(directory))
+            self.assertEqual(Path(result.record_path).name, "10.1016_j.arth.2022.02.032_page-visit.json")
+            kept = json.loads(Path(result.record_path).read_text(encoding="utf-8"))
+        self.assertEqual(kept["raw_state"] if "raw_state" in kept else kept["state"], "access_ready")
+        self.assertIn("login_only_done", [event["state"] for event in kept["events"]])
+
     def test_a_visit_for_the_page_alone_is_shown_as_the_markdowns(self):
         # Windows, 2026-11-16: every such visit showed "PDF" and the PDF steps.
-        self.d._prepare_article = Mock(return_value=None)
-        self.d._school_login_done = Mock(return_value=True)
+        self.enterContext(patch.object(self.batch.ItemDownload, "_prepare_article", Mock(return_value=None)))
+        self.d.article.places.school_login_done = Mock(return_value=True)
         for config, part in (({"login_only": True, "fulltext": True}, "markdown"), ({"login_only": True}, "main"), ({}, "main")):
             with self.subTest(config=config):
-                self.d.config.pop("fulltext", None)
-                self.d.config.pop("login_only", None)
-                self.d.config.update(config)
-                self.d._capture_pdf = Mock(return_value=(None, None, None))
+                self.d.article.settings.config.pop("fulltext", None)
+                self.d.article.settings.config.pop("login_only", None)
+                self.d.article.settings.config.update(config)
+                self.d.pdf_step.capture_pdf = Mock(return_value=(None, None, None))
                 self.batch.progress_reporter.update.reset_mock()
                 self.run_item()
                 parts = [call.kwargs["part"] for call in self.batch.progress_reporter.update.call_args_list if "part" in call.kwargs]
@@ -61,26 +76,26 @@ class LoginOnlyEngineTests(unittest.TestCase):
     def test_the_article_page_gives_the_window_its_title(self):
         # Windows, 2026-11-16: a visit for the page alone showed the DOI where a PDF's showed the title.
         # (fulltext is not set: this fixture's progress module has no current_part for the page's read.)
-        self.d.config["login_only"] = True
-        self.d._prepare_article = Mock(return_value=None)
-        self.d._school_login_done = Mock(return_value=True)
-        self.d._show_title = Mock()
+        self.d.article.settings.config["login_only"] = True
+        self.enterContext(patch.object(self.batch.ItemDownload, "_prepare_article", Mock(return_value=None)))
+        self.d.article.places.school_login_done = Mock(return_value=True)
+        self.d.article.identity.show_title = Mock()
         self.run_item()
-        self.d._show_title.assert_called_once_with(self.page)
+        self.d.article.identity.show_title.assert_called_once_with(self.page)
 
     def test_a_closed_browser_is_named_not_unexplained(self):
-        self.d._prepare_article = Mock(side_effect=TargetClosedError(
-            "Page.wait_for_timeout: Target page, context or browser has been closed"))
+        self.enterContext(patch.object(self.batch.ItemDownload, "_prepare_article", Mock(side_effect=TargetClosedError(
+            "Page.wait_for_timeout: Target page, context or browser has been closed"))))
         result = self.run_item()
         self.assertEqual((result.state, result.reason), ("browser_closed", "browser_closed"))
         self.assertTrue(any(e["state"] == "browser_closed" for e in result.events))
-        self.d._prepare_article = Mock(side_effect=ValueError("a program bug"))
+        self.enterContext(patch.object(self.batch.ItemDownload, "_prepare_article", Mock(side_effect=ValueError("a program bug"))))
         self.assertEqual(self.run_item().state, "unexpected_error")
 
 
 class LoginReplyTests(unittest.TestCase):
     def test_success_only_when_the_school_signed_in(self):
-        from paper_search_school.cli import _login_reply
+        from paper_search_school.entrypoints.cli import _login_reply
 
         self.assertEqual(_login_reply({"success": True, "login": {"signed_in": True}})["state"], "signed_in")
         self.assertTrue(_login_reply({"success": True, "login": {"signed_in": True}})["success"])

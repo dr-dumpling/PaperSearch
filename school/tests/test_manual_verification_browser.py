@@ -6,9 +6,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from paper_search_school import progress_reporter, progress_view
+from paper_search_school.ui import progress_reporter, progress_view
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
-from paper_search_school.engine.batch_user import _UserWatch
+from paper_search_school.engine.waits.user_requests import UserRequests, _UserWatch
 from paper_search_school.publishers.profiles import SPRINGER_PROFILE
 
 
@@ -30,18 +30,19 @@ def test_image_only_human_verification_is_recognized_and_left_to_the_user(browse
     page = browser_page
     page.set_content('<title>Human Verification</title><button><img alt="begin"></button>')
     d = PublisherBatchDownloader({})
-    assert d._is_challenge_page(page)
+    assert d.webpage.kinds.is_challenge_page(page)
     assert challenge_interaction.needs_manual_verification(page)
     page.set_content('<title>Human Verification</title><p>Select the matching image</p><button>Continue</button>')
-    assert d._is_challenge_page(page)  # a task may start on a later puzzle step
+    assert d.webpage.kinds.is_challenge_page(page)  # a task may start on a later puzzle step
     assert challenge_interaction.needs_manual_verification(page)
     page.set_content('<title>Human Verification</title><article>A study of automated verification</article>')
-    assert not d._is_challenge_page(page)
+    assert not d.webpage.kinds.is_challenge_page(page)
 
 
 def test_multistep_image_verification_does_not_finish_after_begin(browser_page, monkeypatch):
     from types import SimpleNamespace
-    from paper_search_school.engine import batch_waits
+    from paper_search_school.engine.waits import verification as batch_waits
+    from paper_search_school.engine.waits import deadlines as wait_deadlines, user_requests as waits_user_requests
     page = browser_page
     page.set_content('<title>Human Verification</title><button id="begin"><img alt="begin"></button>')
     page.evaluate("""() => document.querySelector('#begin').onclick = () => {
@@ -52,7 +53,9 @@ def test_multistep_image_verification_does_not_finish_after_begin(browser_page, 
     }""")
     clock = [1000.0]
     # monotonic too: the captcha service's wait limit counts on it (the continuation, 2026-11-25).
-    monkeypatch.setattr(batch_waits, "time", SimpleNamespace(time=lambda: clock[0], monotonic=lambda: clock[0]))
+    fake_clock = SimpleNamespace(time=lambda: clock[0], monotonic=lambda: clock[0])
+    for module in (batch_waits, waits_user_requests, wait_deadlines):
+        monkeypatch.setattr(module, "time", fake_clock)
     pump = page.wait_for_timeout
     monkeypatch.setattr(page, "wait_for_timeout", lambda ms: (clock.__setitem__(0, clock[0] + ms / 1000), pump(1)))
     # The user's input pauses the 10 s budget for at most login_timeout_sec of no new input
@@ -70,8 +73,8 @@ def test_multistep_image_verification_does_not_finish_after_begin(browser_page, 
             page.locator('#finish').click()
             clicked.append("finish")
 
-    monkeypatch.setattr(d, "_check_user_decision", act)
-    assert d._wait_for_challenge(page, result)
+    monkeypatch.setattr(d.waits.user_requests, "check_user_decision", act)
+    assert d.waits.verification.wait_for_challenge(page, result)
     assert clicked == ["begin", "finish"]
     assert clock[0] >= 1020
     assert result._user_wait_deadline > clock[0]
@@ -111,13 +114,13 @@ def test_checkbox_then_second_prompt_hands_off_once(browser_page, monkeypatch, s
             manual_keys.extend(attention)
             page.locator("#finish").click()
 
-    monkeypatch.setattr(d, "_check_user_decision", handle_second_prompt)
+    monkeypatch.setattr(d.waits.user_requests, "check_user_decision", handle_second_prompt)
     if step == "article":
-        assert d._wait_for_challenge(page, result)
+        assert d.waits.verification.wait_for_challenge(page, result)
     else:
         captured = {"suspect_block": "verification"}
-        assert d._wait_out_suspect_block(page, result, captured, "verification",
-                                         "link.springer.com", time.time())
+        assert d.waits.verification._wait_out_suspect_block(page, result, captured, "verification",
+                                                            "link.springer.com", time.time())
         assert captured["suspect_block"] is None
     assert automatic_click.call_count == 1
     assert len(manual_keys) == 1
@@ -135,10 +138,10 @@ def browser_page(tmp_path, monkeypatch):
     monkeypatch.setenv("SCHOOL_PROGRESS_BAR", "0")
     # The fixture's manual click below must run on the browser thread. The
     # production request watcher is covered separately by test_window_requests.
-    def synchronous_watch(d, page, result):
-        activity, _ = d._observe_page_activity(page, result)
+    def synchronous_watch(user_requests, page, result):
+        activity, _ = user_requests.observe_page_activity(page, result)
         return _UserWatch(activity)
-    monkeypatch.setattr(PublisherBatchDownloader, "_start_user_watch", synchronous_watch)
+    monkeypatch.setattr(UserRequests, "start_user_watch", synchronous_watch)
     with sync_playwright() as driver:
         browser = driver.chromium.launch(channel="chrome", headless=True, args=[
             "--disable-background-networking", "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND"])
@@ -177,7 +180,7 @@ def test_stalled_verification_uses_the_configured_reminder_delay(browser_page, m
             page.get_by_role("button", name="Take me to my Content").click()
 
     monkeypatch.setattr(progress_reporter, "set_attention", attention)
-    assert d._wait_for_challenge(page, result) is complete
+    assert d.waits.verification.wait_for_challenge(page, result) is complete
     assert len(prompts) == 1 and 1 <= prompts[0] < 2
     assert any(e["state"] == "challenge_resolved" for e in result.events) is complete
     assert not any(e["state"] == "challenge_interaction" for e in result.events)
@@ -198,9 +201,11 @@ def test_supplement_check_waits_for_manual_verification_instead_of_reporting_emp
     # collect_supplements creates its own tab; its page is still a real Chrome page.
     d = PublisherBatchDownloader({"browser_stall_notify_after": 1}, profile=SPRINGER_PROFILE, login_timeout_sec=3)
     adapter = Mock()
+    adapter.own_verification_shown_js = ""  # a publisher with no verification box of its own
     adapter.supplements_page_urls.return_value = [ARTICLE]
     adapter.is_article_page_url.return_value = True
     adapter.is_institution_chooser.return_value = False
+    adapter.server_error_page.return_value = ""  # no fault page of the site's own (a Mock would be taken for one)
     parsed = []
 
     def links(tab, doi):
@@ -223,7 +228,7 @@ def test_supplement_check_waits_for_manual_verification_instead_of_reporting_emp
             result._attention_page.get_by_role("button", name="Take me to my Content").click()
 
     monkeypatch.setattr(progress_reporter, "set_attention", attention)
-    files = d.collect_supplements(page.context, result.doi, tmp_path / "downloads", result)
+    files = d.supplements.collect_supplements(page.context, result.doi, tmp_path / "downloads", result)
     assert len(prompts) == 1
     if complete:
         assert files == []
@@ -246,6 +251,6 @@ def test_checked_verification_that_advances_automatically_stays_quiet(browser_pa
     progress_reporter.start_task("论文下载", total=1)
     prompts = Mock(wraps=progress_reporter.set_attention)
     monkeypatch.setattr(progress_reporter, "set_attention", prompts)
-    assert d._wait_for_challenge(page, result)
+    assert d.waits.verification.wait_for_challenge(page, result)
     assert result.state == "article_loaded"
     prompts.assert_not_called()

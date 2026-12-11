@@ -1,4 +1,5 @@
 """The chrome backend: the installed Google Chrome, driven by Patchright, public switches only."""
+import os
 import re
 import sys
 import types
@@ -6,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from paper_search_school.browser import backend, driver
+from paper_search_school.browser import backend, chrome_switches, driver
 
 
 @pytest.fixture
@@ -15,6 +16,7 @@ def chrome(tmp_path, monkeypatch):
     executable.write_text("")
     monkeypatch.setattr(backend, "find_chrome", lambda config=None: executable)
     monkeypatch.setattr(backend, "patchright_version", lambda: "1.64.4")
+    monkeypatch.setattr(chrome_switches, "WITHOUT_CODE_SIGN_CLONE", False)  # macOS's switch: its own tests below
     return executable
 
 
@@ -38,7 +40,7 @@ def test_a_configured_executable_is_used_only_when_it_exists(tmp_path):
     executable.write_text("")
     assert backend.find_chrome({"chrome_executable": str(executable)}) == executable
     assert backend.find_chrome({"chrome_executable": str(tmp_path / "missing")}) is None
-    from paper_search_school.config import DEFAULT_CONFIG
+    from paper_search_school.settings.config import DEFAULT_CONFIG
 
     # A known key: `config set chrome_executable` does not warn; Chrome is the default.
     assert DEFAULT_CONFIG["chrome_executable"] == "" and DEFAULT_CONFIG["browser_backend"] == "chrome"
@@ -53,6 +55,48 @@ def test_launch_options_are_public_chrome_switches(chrome):
                                 "--accept-lang=en-US,en"],
                        "chromium_sandbox": True,
                        "proxy": {"server": "http://proxy.test:1"}, "no_viewport": True}
+
+
+def test_on_macos_chrome_starts_without_its_code_sign_clone_the_drivers_own_features_kept(chrome, monkeypatch):
+    # 2026-12-11: a Chrome ended with the backend left its clone behind (630 on one Mac), and another Chrome's being
+    # deleted ended a Chrome at launch. Chrome takes the last --disable-features: one names the driver's, the caller's
+    # and the clone's, where the caller's was.
+    driver = chrome_switches.driver_disabled_features()
+    assert driver and all(re.fullmatch(r"[A-Za-z0-9_]+", feature) for feature in driver)
+    monkeypatch.setattr(chrome_switches, "WITHOUT_CODE_SIGN_CLONE", True)
+    args = backend._chrome_options(True, None, ["--no-proxy-server", "--disable-features=Mine,Translate"], {})["args"]
+    switched = [a for a in args if a.startswith("--disable-features=")]
+    assert len(switched) == 1 and args.index(switched[0]) == 1 and args[0] == "--no-proxy-server"
+    assert switched[0].split("=", 1)[1].split(",") == list(dict.fromkeys([*driver, "Mine", "Translate", "MacAppCodeSignClone"]))
+    assert backend._chrome_options(True, None, [], {})["args"][0] == "--disable-features=" + ",".join([*driver, "MacAppCodeSignClone"])
+    # The driver's own list unread: no switch of ours, which would turn its features back on.
+    monkeypatch.setattr(chrome_switches, "driver_disabled_features", lambda: ())
+    assert not any(a.startswith("--disable-features=") for a in backend._chrome_options(True, None, [], {})["args"])
+    monkeypatch.setattr(chrome_switches, "WITHOUT_CODE_SIGN_CLONE", False)
+    assert "--disable-features=Mine" in backend._chrome_options(True, None, ["--disable-features=Mine"], {})["args"]
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or os.environ.get("SCHOOL_LOCAL_BROWSER_TEST") != "1",
+                    reason="Chrome's code-sign clone is macOS's; local Chrome opt-in")
+def test_the_backends_chrome_has_the_clone_off_and_the_drivers_features_still_off(monkeypatch):
+    # Chrome's own account of the features its command line turned off (chrome://version's variations), the Chrome the
+    # backend launches (the tests' own wrapper of the driver's launch, tests/chrome_launch.py, set aside).
+    from patchright.sync_api import BrowserType
+
+    monkeypatch.setattr(BrowserType, "launch", getattr(BrowserType.launch, "__wrapped__", BrowserType.launch))
+    browser = backend.launch(headless=True, config={"browser_backend": "chrome"})
+    try:
+        page = browser.new_page()
+        page.goto("chrome://version/?show-variations-cmd")
+        said = page.inner_text("body")
+    finally:
+        browser.close()
+    # Its "Command-line variations" line, not the command line itself (which names the profile's folder); quoted.
+    lines = [line for line in said.splitlines() if "--disable-features=" in line and "--user-data-dir" not in line]
+    assert len(lines) == 1, said[:2000]
+    turned_off = set(lines[0].rsplit("--disable-features=", 1)[1].split()[0].replace('"', "").split(","))
+    assert "MacAppCodeSignClone" in turned_off
+    assert set(chrome_switches.driver_disabled_features()) <= turned_off
 
 
 def test_the_browser_is_in_english_unless_set_otherwise(chrome):
@@ -179,7 +223,8 @@ def test_the_package_imports_neither_playwright_nor_camoufox():
 
 
 def test_edge_when_there_is_no_chrome(tmp_path, monkeypatch):
-    # Microsoft Edge when there is no Chrome (user, 2026-12-05); Chrome first when both are there.
+    # Microsoft Edge when there is no Chrome (user, 2026-12-05); Chrome first when both are there. The places of a
+    # Linux system, on any system (the platform is read from sys.platform alone, as this sets it).
     found = {"microsoft-edge": tmp_path / "microsoft-edge"}
     for path in found.values():
         path.write_text("")
@@ -200,10 +245,10 @@ def test_any_browser_on_an_older_engine_is_reported(tmp_path, monkeypatch):
     edge = tmp_path / "msedge.exe"
     monkeypatch.setattr(backend, "find_chrome", lambda config=None: edge)
     monkeypatch.setattr(backend, "_browser_candidates", lambda: [("Microsoft Edge", edge)])
-    monkeypatch.setattr(backend, "chrome_version", lambda executable: "156.0.4300.1")
+    monkeypatch.setattr(backend, "chrome_version", lambda executable: "157.0.4300.1")
     report = backend.browser_check({})
     assert (report["browser"], report["tested"], report["outdated"]) == ("Microsoft Edge", backend.TESTED_CHROME, False)
-    monkeypatch.setattr(backend, "chrome_version", lambda executable: "155.0.9999.1")
+    monkeypatch.setattr(backend, "chrome_version", lambda executable: "156.0.9999.1")
     assert backend.browser_check({})["outdated"]
 
 

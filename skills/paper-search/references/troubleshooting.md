@@ -13,3 +13,15 @@
 | Download failed                              | Use the unified `download_with_fallback` and report each attempt; failures involving the school's access are handled by the failure classes in `browser-download.md` |
 
 Scholar settings: `SCHOLAR_RATE_LIMIT_RPS` (default `0.5`), `SCHOLAR_MAX_RETRIES` (default `2`), `SCHOLAR_TIMEOUT_MS` (default `15000`). Only adjust them in the more conservative direction. Scholar is for finding individual papers and topping up small searches; for batch searches use PubMed, Crossref and OpenAlex. Stop at a verification page and try again after a while.
+
+## Network and proxy
+
+Most users set nothing. When the proxy tool (Clash and the like) runs in TUN mode, or the sites can be reached directly, `paper-search` works as it is.
+
+- Where requests go now: the "联网方式" (connection) line of `paper-search doctor --format text`: direct, or through a proxy and where that setting comes from.
+- Search, citations, journal metrics and open-access downloads use a proxy only when one is set: the `HTTPS_PROXY` / `HTTP_PROXY` environment variables (for example from a proxy tool's "copy terminal proxy command"), or `paper-search config set HTTPS_PROXY <proxy URL>`. They do not follow the system proxy setting. Hosts listed in `NO_PROXY`, and this computer's own addresses, go direct.
+- Suggest setting it only when the proxy tool runs as a system proxy without TUN and searches fail with connection errors or time-outs on sites abroad. Take the address and port from the proxy tool; do not guess them. `paper-search config unset HTTPS_PROXY` removes it.
+- When stderr says "本机代理 … 连不上，这次不经它联网" (the proxy on this computer cannot be reached; not used this time), the proxy tool is closed or another program's temporary proxy is gone; that run connects without it. Tell the user to start the proxy tool again or remove the setting.
+- School downloads run in the download browser, which follows the system proxy or TUN, not the settings above. Only when the user wants the download browser alone to use another exit, set the desktop extension's own setting: `<backend path> config set network_proxy <proxy URL>`, where `<backend path>` is the full path after "后端" (backend) on the "PaperSearch 配置" line of `paper-search school status`.
+- When school downloads keep hitting verification pages or load slowly, the exit may be the cause (publishers trust cloud-server addresses less): suggest letting publisher sites go direct, or through a home or carrier-network node, in the proxy tool's rules.
+

@@ -44,6 +44,76 @@ export interface SearchOptions {
     /** 起始记录位置 (IEEE Xplore) */
     startRecord?: number;
 }
+/**
+ * What a source said about one search besides its papers. It is kept beside the
+ * returned list (`withSearchInfo`, `searchInfoOf`), so `search()` still returns a
+ * plain `Paper[]`.
+ */
+export interface SearchInfo {
+    /** How many records the source matched in all; absent when the source does not say. */
+    hits?: number;
+    /** The query as the source ran it, when the source reports it (PubMed's query translation). */
+    queryRun?: string;
+    /** Records the source listed for this search that could not be read, so are not among the papers. */
+    unread?: number;
+    /**
+     * Records the source listed for this search, given when it returned fewer papers than asked for
+     * because records were left out after they came back (not papers, or not by the author asked for).
+     */
+    listed?: number;
+    /**
+     * The papers are the newest or the most cited of the source's top `pool` by relevance, ordered
+     * here (`orderPool`): Crossref's own order by date or citations takes any record with any one of
+     * the words, and drifted off the topic.
+     */
+    pool?: number;
+    /** Limits given that the source could not apply to this search, though it takes them at other times. */
+    notApplied?: (keyof SearchOptions)[];
+    /**
+     * The order this search's papers are in when it is not the source's usual one nor the one asked
+     * for: `oldest`, the first posted since `since` (bioRxiv browsing its postings by date).
+     */
+    order?: 'oldest';
+    /** With `order: 'oldest'`: the first day of the postings listed (`2026-12-01`). */
+    since?: string;
+}
+/** `2020` → [2020, 2020]; `2018-2022` → [2018, 2022]; `2018-` → [2018, undefined]; anything else → undefined. */
+export declare function yearRange(year?: string): [number, number | undefined] | undefined;
+/** A year as the sources take it, four digits ("0999", not "999"): the years `yearRange` reads are four digits. */
+export declare function fourDigits(year: number): string;
+/** Whether one of `authors` carries `wanted` (a surname, or a full name in any order). */
+export declare function hasAuthor(authors: string[], wanted?: string): boolean;
+/**
+ * Plain words as PubMed and PubMed Central take them in the title or abstract: `large[tiab] AND language[tiab]`.
+ * For the newest first: matched anywhere (PubMed Central: the full text) and listed by date, the
+ * newest for "large language model medical diagnosis" were nurses' depression and asthma, 409,802
+ * matches; in the title or abstract, 397, all on the topic (2026-12-07). A query that already has
+ * fields, operators, quotes or brackets is left as it is.
+ */
+export declare function inTitleAbstract(query: string): string;
+/**
+ * How many of a source's papers by relevance are ordered by date or citations here: four times the
+ * papers asked for, at least 40, at most 100 (one request).
+ */
+export declare function relevancePool(maxResults: number): number;
+/**
+ * A relevance list ordered by date (the newest first) or citations (the most cited first); papers
+ * without a date go last, and equals keep their relevance order. `ascending`: the oldest or the least cited first.
+ */
+export declare function orderPool(papers: Paper[], sortBy: 'date' | 'citations', ascending?: boolean): Paper[];
+/**
+ * A date as a source writes it, the same on every computer: a calendar day is midnight UTC of that
+ * day (`toISOString()` shows that day), and a time without a zone is taken as UTC. JavaScript reads
+ * "2021 Nov 23" or "2021-11-23T00:00:00" as local time, which put PubMed Central and CORE papers a
+ * day early east of Greenwich (2026-12-08, Mac at UTC+8). "2021", "2021-11", "2021-11-23",
+ * "2021/11/23", "2021 Nov 23", "2021 Nov", "2021 Nov-Dec", "23 November, 2021"; a time with a zone
+ * ("…T10:00:00Z") is kept as it is.
+ */
+export declare function calendarDate(text: string | null | undefined): Date | null;
+/** Keep what the source said about this search with the list of papers it returned. */
+export declare function withSearchInfo(papers: Paper[], info: SearchInfo): Paper[];
+/** What the source said about the search that returned `papers`, if anything. */
+export declare function searchInfoOf(papers: Paper[]): SearchInfo | undefined;
 export interface DownloadOptions {
     /** 保存路径 */
     savePath?: string;
@@ -133,9 +203,7 @@ export declare abstract class PaperSource {
      * 获取建议的重试延迟
      */
     protected getRetryDelay(error: any, attempt?: number): number;
-    /**
-     * 通用的日期解析
-     */
+    /** A date as the source writes it, the same in every time zone (`calendarDate`). */
     protected parseDate(dateString: string): Date | null;
     /**
      * 清理和规范化文本

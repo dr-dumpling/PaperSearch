@@ -67,12 +67,28 @@ _READ_JS = r"""() => {
   const codeImage = [...document.querySelectorAll('img, canvas')].some(el => shown(el)
     && marker.test([el.id, el.className, el.getAttribute('src'), el.getAttribute('alt'), el.getAttribute('name')].join(' '))
     && !provider.test(el.getAttribute('src') || ''));
-  const typing = [...document.querySelectorAll('input')].some(el => shown(el) && !el.disabled
+  const boxes = [...document.querySelectorAll('input')].filter(el => shown(el) && !el.disabled
     && (!el.type || ['text', 'tel', 'number', 'search'].includes(el.type)));
+  // The marker on the box the code is typed into, not on its picture (Oxford Academic's crawlprevention page,
+  // 2026-12-10: a plain <img>, maybe a data: address, above <input id="txtCaptchaInputId">): a picture of a code's
+  // size near it, in the box's own few containers, is the code.
+  const picture = el => {
+    const r = el.getBoundingClientRect();
+    return shown(el) && r.width >= 25 && r.width <= 600 && r.height >= 15 && r.height <= 200
+      && !provider.test(el.getAttribute('src') || '');
+  };
+  const markedBox = boxes.some(box => {
+    if (!marker.test([box.id, box.className, box.name, box.getAttribute('placeholder'), box.getAttribute('aria-label')].join(' ')))
+      return false;
+    let scope = box.parentElement;
+    for (let up = 0; scope && scope !== document.body && up < 4; up++, scope = scope.parentElement)
+      if ([...scope.querySelectorAll('img, canvas')].some(picture)) return true;
+    return false;
+  });
   return {
     frames: [...document.querySelectorAll('iframe')].map(f => ({src: f.src || '', shown: shown(f)})),
     scripts: [...document.scripts].map(s => s.src || '').filter(Boolean).slice(0, 200),
-    image_code: codeImage && typing,
+    image_code: (codeImage && boxes.length > 0) || markedBox,
     awswaf: !!document.querySelector('awswaf-captcha, #amzn-captcha-container, .amzn-captcha-root, #amzn-captcha-verify-button'),
     cloudflare: !!document.querySelector('#challenge-form, #challenge-stage, #challenge-running, #cf-challenge-running, #challenge-body-text'),
     recaptcha_badge: !!document.querySelector('.grecaptcha-badge'),
@@ -122,10 +138,10 @@ def _turnstile_frame(url: str) -> bool:
 def classify(seen: dict[str, Any]) -> str:
     """The kind (a key of ``LABELS``) of the verification page ``seen`` describes:
     ``url``, ``title``, ``frames`` ([{src, shown}] of its iframes), ``page_frames``
-    (every frame's address, nested ones too), ``scripts`` and the element flags of
-    ``_READ_JS``. A puzzle that is up counts before its box, the box before
-    Cloudflare's page, and an invisible check (reCAPTCHA v3) only when nothing
-    else is there."""
+    (every frame's address, nested ones too), ``scripts``, the element flags of
+    ``_READ_JS`` and ``image_code_form`` (the image-code handler's own ``find``). A
+    puzzle that is up counts before its box, the box before Cloudflare's page, and an
+    invisible check (reCAPTCHA v3) only when nothing else is there."""
     url = str(seen.get("url") or "")
     title = str(seen.get("title") or "").strip().lower()
     frames = [f for f in seen.get("frames") or () if isinstance(f, dict)]
@@ -155,7 +171,7 @@ def classify(seen: dict[str, Any]) -> str:
     if seen.get("aj_captcha") or (urlsplit(url).path.lower().startswith("/verify/")
                                   and re.search(r"[?&]captchatype=", url, re.I)):
         return "aj_captcha"  # CNKI's 安全验证 page: a puzzle to slide (blockPuzzle) or words to click (clickWord)
-    if seen.get("image_code"):
+    if seen.get("image_code") or seen.get("image_code_form"):
         return "image_code"
     for key in ("friendly_captcha", "geetest", "aliyun", "tencent", "perimeterx"):
         if seen.get(key):
@@ -195,6 +211,14 @@ def read(page: Any, *, title_and_url_only: bool = False) -> dict[str, Any]:
         if isinstance(found, dict):
             seen.update(found)
     except (Error, CallAbandoned):
+        pass
+    # A picture code the image-code handler would fill: its own rule (handlers/text_captcha.find), the record's too.
+    from .handlers import text_captcha
+
+    try:
+        with call_limit(READ_LIMIT_SEC):
+            seen["image_code_form"] = bool(text_captcha.find(page))
+    except CallAbandoned:
         pass
     try:
         seen["page_frames"] = [str(getattr(frame, "url", "") or "") for frame in list(page.frames)[:50]]

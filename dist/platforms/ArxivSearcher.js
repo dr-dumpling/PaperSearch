@@ -308,8 +308,8 @@ export class ArxivSearcher extends PaperSource {
                 .get()
                 .filter(Boolean);
             const submittedText = item.find('p.is-size-7').first().text().match(/Submitted\s+([^;]+);?/i)?.[1]?.trim();
-            const publishedDate = submittedText ? new Date(submittedText) : null;
-            const year = publishedDate && !Number.isNaN(publishedDate.getTime()) ? publishedDate.getFullYear() : undefined;
+            const publishedDate = submittedText ? this.parseDate(submittedText) : null;
+            const year = publishedDate?.getUTCFullYear();
             const doi = publishedDoi(item.find('a[href*="doi.org/"]').first().attr('href'));
             const journalRef = this.cleanText(item.find('.journal-ref').text());
             papers.push(PaperFactory.create({
@@ -446,7 +446,8 @@ export class ArxivSearcher extends PaperSource {
         const fieldMap = {
             'relevance': 'relevance',
             'date': 'submittedDate',
-            'citations': 'submittedDate' // arXiv没有被引排序，使用日期代替
+            // arXiv has no citation order: relevance, not the date it used to give (2026-12-07).
+            'citations': 'relevance'
         };
         return fieldMap[sortBy] || 'relevance';
     }
@@ -510,7 +511,7 @@ export class ArxivSearcher extends PaperSource {
             // 提取链接
             const pdfUrl = `https://arxiv.org/pdf/${paperId}`;
             // 提取年份
-            const year = publishedDate?.getFullYear();
+            const year = publishedDate?.getUTCFullYear();
             return PaperFactory.create({
                 paperId: paperId,
                 title: this.cleanText(title),

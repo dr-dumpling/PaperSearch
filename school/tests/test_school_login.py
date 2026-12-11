@@ -3,6 +3,7 @@ which pages may be given the account, how it is kept, and the login wait's one t
 A made-up school (红木兰大学); Pro's own part is a stand-in here (pro/school/tests has its tests)."""
 from __future__ import annotations
 
+import json
 import os
 import stat
 import sys
@@ -12,10 +13,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from paper_search_school import config as config_mod
-from paper_search_school import school_login
-from paper_search_school.engine import batch_login
-from paper_search_school.report_sanitizer import Redactor
+from paper_search_school.settings import config as config_mod
+from paper_search_school.schools import school_login, school_test
+from paper_search_school.engine.login import school_sign_in
+from paper_search_school.diagnostics.report_sanitizer import Redactor
+from tests.support.components import set_settings, stand_in_article
+from paper_search_school.engine.login.school_sign_in import SchoolSignIn
 
 ENTITY = "https://idp.hongmulan.example/idp/shibboleth"
 SCHOOL = {"school_name": "红木兰大学", "idp_entity_id": ENTITY, "idp_login_hosts": ["sso.hongmulan-shared.example"],
@@ -100,10 +103,21 @@ class KeepingTheAccount(TempConfig):
         school_login.clear(ENTITY)
         self.assertIsNone(school_login.saved(config_mod.load_config(), ENTITY))
 
-    def test_at_most_six_an_hour(self):
+    def test_every_fill_noted_for_a_schools_test(self):
+        # No hourly limit (user, 2026-12-10); the note is what a school's test reads, the last hour's kept.
         now = 1_000_000.0
-        self.assertEqual([school_login.take_turn(ENTITY, now + i) for i in range(7)], [True] * 6 + [False])
-        self.assertTrue(school_login.take_turn(ENTITY, now + school_login.HOUR + 10))
+        for i in range(8):
+            school_login.note_fill(ENTITY, now + i)
+        school_login.note_fill(ENTITY + "/other", now)
+        self.assertTrue(school_test._signed_in_since(ENTITY, now + 7))
+        self.assertFalse(school_test._signed_in_since(ENTITY, now + 8))
+        later = now + school_login.HOUR + 10
+        school_login.note_fill(ENTITY, later)
+        noted = lambda: json.loads(school_login._turns_file().read_text(encoding="utf-8"))  # noqa: E731
+        self.assertEqual(noted(), {ENTITY: [later]})  # every school's fills older than an hour dropped
+        for i in range(school_login.KEPT + 5):
+            school_login.note_fill(ENTITY, later + 1 + i)
+        self.assertEqual(noted()[ENTITY], [later + 1 + i for i in range(5, school_login.KEPT + 5)])
 
 
 class LoadingProsPart(unittest.TestCase):
@@ -148,7 +162,7 @@ class LoadingProsPart(unittest.TestCase):
 
 
 class TheLoginWaitsTry(TempConfig):
-    """``LoginMixin._school_sign_in``, with a stand-in for Pro's part."""
+    """``SchoolSignIn.school_sign_in``, with a stand-in for Pro's part."""
 
     def setUp(self):
         super().setUp()
@@ -158,20 +172,21 @@ class TheLoginWaitsTry(TempConfig):
         self.enterContext(patch.object(school_login, "module", return_value=self.pro))
         self.enterContext(patch.object(school_login, "_turns_file", return_value=self.dir / "turns.json"))
         self.events: list[tuple[str, str]] = []
-        self.d = SimpleNamespace(config=config_mod.load_config(), _login_wait_page=Mock(return_value="school_login"),
-                                 _idp_confirmation=Mock(return_value=""),
-                                 _event=lambda result, state, detail="": self.events.append((state, detail)))
-        self.d._school_sign_in_survey = lambda page, result: batch_login.LoginMixin._school_sign_in_survey(self.d, page, result)
-        self.d._choose_way = lambda page, result, school: batch_login.LoginMixin._choose_way(self.d, page, result, school)
-        self.d._fill_school_places = lambda entity_id: batch_login.LoginMixin._fill_school_places(self.d, entity_id)
+        self.d = SimpleNamespace(webpage=SimpleNamespace(kinds=SimpleNamespace(login_wait_page=Mock(return_value="school_login"),
+                                                                                 idp_confirmation=Mock(return_value=""))),
+                                 article=stand_in_article(config=config_mod.load_config(),
+                                                          event=lambda result, state, detail="": self.events.append((state, detail))))
+        self.d._school_sign_in_survey = lambda page, result: SchoolSignIn._school_sign_in_survey(self.d, page, result)
+        self.d._choose_way = lambda page, result, school: SchoolSignIn._choose_way(self.d, page, result, school)
+        self.d._fill_school_places = lambda entity_id: SchoolSignIn._fill_school_places(self.d, entity_id)
         self.page = SimpleNamespace(url="https://cas.hongmulan.example/cas/login?service=x")
         self.result = SimpleNamespace(doi="10.1000/x")
 
     def sign_in(self) -> bool:
-        return batch_login.LoginMixin._school_sign_in(self.d, self.page, self.result)
+        return SchoolSignIn.school_sign_in(self.d, self.page, self.result)
 
     def test_empty_entry_probe_does_not_prevent_a_later_password_switch(self):
-        self.d.config.pop('school_logins', None)
+        self.d.article.settings.config.pop('school_logins', None)
         self.pro.inspect_entry = Mock(return_value=None)
         self.assertFalse(self.sign_in())
         self.pro.inspect_entry.return_value = {'entry': 'qr_only', 'app': '企业微信'}
@@ -179,7 +194,7 @@ class TheLoginWaitsTry(TempConfig):
         self.assertTrue(self.pro.inspect_entry.call_args.kwargs['switch'])
 
     def test_actual_entry_switch_is_not_repeated_on_the_same_page(self):
-        self.d.config.pop('school_logins', None)
+        self.d.article.settings.config.pop('school_logins', None)
         switches = []
         def inspect(page, allowed, **options):
             switches.append(options['switch'])
@@ -192,7 +207,7 @@ class TheLoginWaitsTry(TempConfig):
         self.assertEqual(switches, [True, False])
 
     def test_manual_entry_is_observed_without_a_saved_account(self):
-        self.d.config.pop('school_logins', None)
+        self.d.article.settings.config.pop('school_logins', None)
         self.pro.school_status.return_value = 'check'
         self.pro.inspect_entry = Mock(return_value={'entry': 'qr_only', 'app': '企业微信'})
         self.assertFalse(self.sign_in())
@@ -246,29 +261,28 @@ class TheLoginWaitsTry(TempConfig):
         self.assertFalse(self.sign_in())  # once a paper
         self.assertEqual(self.pro.sign_in.call_count, 1)
 
-    def test_optional_pro_continuation_keeps_enabled_and_rate_checks(self):
+    def test_optional_pro_continuation_keeps_the_enabled_check(self):
         continuation = SimpleNamespace(observe=Mock(return_value=True), consume=Mock())
         self.pro.entry_continuation = Mock(return_value=continuation)
         self.pro.inspect_entry = Mock(return_value=None)
         self.result._sign_in_tried = True
-        self.d.config['school_logins'][ENTITY]['enabled'] = False
+        self.d.article.settings.config['school_logins'][ENTITY]['enabled'] = False
         self.assertFalse(self.sign_in())
         self.pro.sign_in.assert_not_called()
         continuation.consume.assert_not_called()
-        self.d.config['school_logins'][ENTITY]['enabled'] = True
-        with patch.object(school_login, 'take_turn', return_value=False):
-            self.assertFalse(self.sign_in())
-        self.pro.sign_in.assert_not_called()
+        self.d.article.settings.config['school_logins'][ENTITY]['enabled'] = True
+        self.assertTrue(self.sign_in())
+        self.pro.sign_in.assert_called_once()
         continuation.consume.assert_called_once()
 
     def test_what_the_reminder_says_when_a_step_is_left_to_the_user(self):
         # A second step after the form (a WeChat scan, user 2026-11-19), or a page Pro would not fill.
         self.assertTrue(self.sign_in())
-        self.assertEqual(self.result._sign_in_note, batch_login.SIGN_IN_SECOND_STEP)
+        self.assertEqual(self.result._sign_in_note, school_sign_in.SIGN_IN_SECOND_STEP)
         self.result = SimpleNamespace(doi="10.1000/y")
         self.pro.sign_in.return_value = "needs_user"
         self.assertFalse(self.sign_in())
-        self.assertEqual(self.result._sign_in_note, batch_login.SIGN_IN_FOR_THE_USER)
+        self.assertEqual(self.result._sign_in_note, school_sign_in.SIGN_IN_FOR_THE_USER)
         # The check Pro saw named (2026-11-19), in Chinese and in English.
         def a_slider(page, attempt):
             attempt.asks = "slider"
@@ -277,9 +291,24 @@ class TheLoginWaitsTry(TempConfig):
         self.result = SimpleNamespace(doi="10.1000/z")
         self.assertFalse(self.sign_in())
         self.assertEqual(self.result._sign_in_note, "学校登录页要拖动滑块拼图，请在浏览器窗口完成")
-        from paper_search_school import i18n
-        for note in batch_login.SIGN_IN_ASKS.values():
+        from paper_search_school.ui import i18n
+        for note in school_sign_in.SIGN_IN_ASKS.values():
             self.assertNotRegex(i18n.translate(note, "en"), r"[一-鿿]")
+
+    def test_a_page_left_to_the_user_is_kept_and_not_filled_again(self):
+        # Windows 2026-12-10: a slider Pro could not pass; the page is the user's step from then on (users_login_step),
+        # and the sign-in is not tried again there, however often the wait asks.
+        def a_slider(page, attempt):
+            attempt.asks = "slider"
+            return "needs_user"
+        self.pro.sign_in.side_effect = a_slider
+        self.result._school_page = (self.page.url, 0.0)  # the stay on the school's page, counted before the sign-in
+        self.assertFalse(self.sign_in())
+        self.assertEqual(self.result._handed_to_user, self.page.url)
+        self.assertIsNone(self.result._school_page)  # the sign-in's own time is no stay there
+        for _ in range(3):
+            self.assertFalse(self.sign_in())
+        self.assertEqual(self.pro.sign_in.call_count, 1)
 
     def test_a_refused_password_turns_it_off_and_tells_the_user(self):
         self.pro.sign_in.return_value = "rejected"
@@ -287,6 +316,27 @@ class TheLoginWaitsTry(TempConfig):
         account = school_login.saved(config_mod.load_config(), ENTITY)
         self.assertEqual((account["enabled"], account["off"]), (False, "rejected"))
         self.assertIn("更新密码", self.result._sign_in_note)
+        # wintest48: the page that refused it is the user's from then on (users_login_step), no stay on the school's
+        # site; a paper whose wait ends without a sign-in says the account (login_credentials_rejected).
+        self.assertEqual(self.result._handed_to_user, self.page.url)
+        self.assertTrue(self.result._sign_in_rejected)
+
+
+    def test_a_refusal_gives_the_user_a_whole_login_wait_and_stays_what_the_window_says(self):
+        # wintest49 (a test school, a wrong saved password): refused 33 s into the wait, then the school's page offered its
+        # QR code, the window said only 请在浏览器窗口完成机构登录 and the wait counted the sign-in's own time.
+        wait = self.result._login_wait = Mock()
+        self.pro.sign_in.return_value = "rejected"
+        self.assertFalse(self.sign_in())
+        wait.hand_to_user.assert_called_once_with(self.d.article.settings.login_timeout_sec)
+        from paper_search_school.engine.login.school_sign_in import SIGN_IN_REFUSED
+        self.pro.inspect_entry = Mock(return_value={'entry': 'qr_only', 'app': '微信'})
+        self.assertFalse(self.sign_in())
+        self.assertIn(('school_page_blocked', 'qr(微信)'), self.events)
+        self.assertEqual(self.result._sign_in_note, SIGN_IN_REFUSED)
+        self.pro.inspect_entry = Mock(return_value=None)  # the QR page gone again
+        self.assertFalse(self.sign_in())
+        self.assertEqual((self.result._school_page_blocked, self.result._sign_in_note), ("", SIGN_IN_REFUSED))
 
     def test_why_not_filled_said_once_a_paper(self):
         self.pro.ready.return_value = False
@@ -306,7 +356,7 @@ class TheLoginWaitsTry(TempConfig):
         config = config_mod.load_config()
         config["idp_domains"] = []
         config_mod.save_config(config)
-        self.d.config = config_mod.load_config()
+        set_settings(self.d, config=config_mod.load_config())
         school = lookup.School(name="红木兰大学", name_en="Hongmulan University", entity_id=ENTITY, federation="carsi",
                                domain="hongmulan.example", scopes=("hongmulan.example",))
         with patch.object(lookup, "find", return_value=lookup.Lookup(school=school)) as finder:
@@ -316,7 +366,7 @@ class TheLoginWaitsTry(TempConfig):
         self.assertEqual(finder.call_count, 1)  # once a batch
         self.assertEqual(config_mod.load_config()["idp_domains"], ["hongmulan.example"])
         # Another school's entry, or a list that does not name it: nothing added, the user signs in as before.
-        self.d.config["idp_domains"] = []
+        self.d.article.settings.config["idp_domains"] = []
         self.d._school_places_tried = False
         with patch.object(lookup, "find", return_value=lookup.Lookup()):
             self.result = SimpleNamespace(doi="10.1000/z")
@@ -326,7 +376,7 @@ class TheLoginWaitsTry(TempConfig):
     def test_not_filled(self):
         cases = {
             "another site": lambda: setattr(self.page, "url", "https://www.publisher.example/login"),
-            "not a sign-in page": lambda: self.d._login_wait_page.configure_mock(return_value="institution_chooser"),
+            "not a sign-in page": lambda: self.d.webpage.kinds.login_wait_page.configure_mock(return_value="institution_chooser"),
             "no form, or someone typing": lambda: self.pro.ready.configure_mock(return_value=False),
             "turned off": lambda: school_login.save(ENTITY, "", "", enabled=False),
         }
@@ -334,7 +384,7 @@ class TheLoginWaitsTry(TempConfig):
             with self.subTest(name):
                 self.setUp()
                 change()
-                self.d.config = config_mod.load_config()
+                set_settings(self.d, config=config_mod.load_config())
                 self.assertFalse(self.sign_in())
                 self.pro.sign_in.assert_not_called()
 
@@ -347,19 +397,19 @@ class TheLoginWaitsTry(TempConfig):
         self.assertFalse(self.sign_in())
         self.pro.sign_in.assert_not_called()
         seen: set = set()
-        school_login.note_shared_login("www.publisher.example", microsoft, self.d.config, (), seen)
+        school_login.note_shared_login("www.publisher.example", microsoft, self.d.article.settings.config, (), seen)
         self.assertEqual(seen, set())  # from a publisher: not the school's
-        school_login.note_shared_login("cas.hongmulan.example", "http://login.microsoftonline.com/x", self.d.config, (), seen)
+        school_login.note_shared_login("cas.hongmulan.example", "http://login.microsoftonline.com/x", self.d.article.settings.config, (), seen)
         self.assertEqual(seen, set())  # not https
-        school_login.note_shared_login("cas.hongmulan.example", microsoft, self.d.config, (), seen)
+        school_login.note_shared_login("cas.hongmulan.example", microsoft, self.d.article.settings.config, (), seen)
         self.assertEqual(seen, {"login.microsoftonline.com"})
-        school_login.note_shared_login("accounts.google.com", "https://other.okta.com/app/x", self.d.config, (), seen)
+        school_login.note_shared_login("accounts.google.com", "https://other.okta.com/app/x", self.d.article.settings.config, (), seen)
         self.assertEqual(seen, {"login.microsoftonline.com"})  # from a shared service not the school's in this sign-in
         # A school's sign-in (2026-11-30): Microsoft's page, the school's here, sends the account on
         # to the school's Okta.
-        school_login.note_shared_login("login.microsoftonline.com", "https://acme.okta.com/app/x", self.d.config, (), seen)
+        school_login.note_shared_login("login.microsoftonline.com", "https://acme.okta.com/app/x", self.d.article.settings.config, (), seen)
         self.assertEqual(seen, {"login.microsoftonline.com", "acme.okta.com"})
-        self.d._shared_from_school = seen
+        self.d.article.paper.route.shared_from_school = seen
         self.assertTrue(self.sign_in())
         self.pro.sign_in.assert_called_once()
 
@@ -373,9 +423,55 @@ class TheLoginWaitsTry(TempConfig):
         self.assertTrue(callable(self.pro.sign_in.call_args.args[1].pass_check))
 
     def test_the_users_decision_during_a_boxs_check_is_not_swallowed(self):
-        from paper_search_school.entitlements import UserMarkedNoEntitlement
+        from paper_search_school.settings.entitlements import UserMarkedNoEntitlement
         self.pro.sign_in.configure_mock(side_effect=UserMarkedNoEntitlement("no entitlement"))
         with self.assertRaises(UserMarkedNoEntitlement):
+            self.sign_in()
+
+    def test_pros_waits_are_given_the_papers_end(self):
+        # 0.9.2 release test, wintest45 N6 (2026-12-11): 终止 during the school's auto-fill took 5 s, Pro's pauses
+        # sleeping on. Pro is given a checkpoint raising what the progress window's watch set (watchdog.interrupt),
+        # for sign_in and around its look at the way in; what it raises ends the paper, never a sign-in that failed.
+        from contextlib import contextmanager
+
+        from paper_search_school.browser import watchdog
+        from paper_search_school.settings.entitlements import UserStoppedBatch
+
+        watched = []
+
+        @contextmanager
+        def watching(checkpoint):
+            watched.append(checkpoint)
+            yield
+
+        self.pro.watching = watching
+        self.pro.inspect_entry = Mock(return_value=None)
+        self.addCleanup(watchdog.clear_interrupt)
+        stop = UserStoppedBatch("stop_batch")
+
+        def pro_stops(page, attempt):
+            attempt.checkpoint()  # nothing yet: goes on
+            watchdog.interrupt(stop)
+            attempt.checkpoint()
+
+        self.pro.sign_in.side_effect = pro_stops
+        with self.assertRaises(UserStoppedBatch) as raised:
+            self.sign_in()
+        self.assertIs(raised.exception, stop)
+        self.assertEqual(watched, [school_sign_in.paper_checkpoint])
+        self.assertIs(self.pro.sign_in.call_args.args[1].checkpoint, school_sign_in.paper_checkpoint)
+        self.assertNotIn("school_sign_in", [state for state, _ in self.events])
+
+    def test_another_end_of_the_paper_from_pro_is_not_a_failed_sign_in(self):
+        # What else the watch ends a paper with (a problem report pointing at an open PDF) is raised, too.
+        from paper_search_school.browser import watchdog
+        from paper_search_school.engine.batch_common import UserProvidedPdf
+
+        self.addCleanup(watchdog.clear_interrupt)
+        found = UserProvidedPdf(b"%PDF-1.7", "https://www.publisher.example/x.pdf")
+        watchdog.interrupt(found)
+        self.pro.sign_in.side_effect = found
+        with self.assertRaises(UserProvidedPdf):
             self.sign_in()
 
     def test_a_school_not_tested_is_filled_in_too(self):
@@ -385,13 +481,13 @@ class TheLoginWaitsTry(TempConfig):
             with self.subTest(status=status):
                 self.setUp()
                 self.pro.school_status.configure_mock(return_value=status)
-                self.d.config = config_mod.load_config()
+                set_settings(self.d, config=config_mod.load_config())
                 self.assertTrue(self.sign_in())
                 self.pro.sign_in.assert_called_once()
 
     def test_what_kept_a_school_from_being_filled_in_is_said(self):
-        for outcome, note in (("failed", batch_login.SIGN_IN_NO_REPLY), ("no_form", batch_login.SIGN_IN_NO_FORM),
-                              ("unsafe_form", batch_login.SIGN_IN_UNCLEAR)):
+        for outcome, note in (("failed", school_sign_in.SIGN_IN_NO_REPLY), ("no_form", school_sign_in.SIGN_IN_NO_FORM),
+                              ("unsafe_form", school_sign_in.SIGN_IN_UNCLEAR)):
             with self.subTest(outcome=outcome):
                 self.setUp()
                 self.pro.sign_in.configure_mock(return_value=outcome)
@@ -407,15 +503,15 @@ class TheLoginWaitsTry(TempConfig):
 
     def test_a_page_with_no_form_is_said_so_once_it_has_shown_none_for_a_while(self):
         self.pro.ready.configure_mock(return_value=False)
-        with patch.object(batch_login.time, "time", return_value=1000.0):
+        with patch.object(school_sign_in.time, "time", return_value=1000.0):
             self.assertFalse(self.sign_in())
         self.assertFalse(getattr(self.result, "_sign_in_note", ""))  # a page still being drawn
-        with patch.object(batch_login.time, "time", return_value=1000.0 + batch_login.NO_FORM_NOTE_SEC):
+        with patch.object(school_sign_in.time, "time", return_value=1000.0 + school_sign_in.NO_FORM_NOTE_SEC):
             self.assertFalse(self.sign_in())
-        self.assertEqual(self.result._sign_in_note, batch_login.SIGN_IN_NO_FORM)
+        self.assertEqual(self.result._sign_in_note, school_sign_in.SIGN_IN_NO_FORM)
         self.pro.ready.configure_mock(return_value=True)
         self.assertTrue(self.sign_in())
-        self.assertNotEqual(getattr(self.result, "_sign_in_note", ""), batch_login.SIGN_IN_NO_FORM)
+        self.assertNotEqual(getattr(self.result, "_sign_in_note", ""), school_sign_in.SIGN_IN_NO_FORM)
 
     def test_a_survey_records_what_pro_finds_and_fills_nothing(self):
         self.pro.survey = Mock(return_value="cas.hongmulan.example: passwords=1 account=yes send=yes; send control '登 录' takes a click")
@@ -433,13 +529,14 @@ class TheLoginWaitsTry(TempConfig):
         self.assertIs(self.result._survey_finished, True)  # the login wait ends: on to the next school
         self.assertEqual(self.events, [("school_sign_in_survey", self.pro.survey.return_value)])
 
-    def test_six_an_hour_then_the_user(self):
-        for _ in range(school_login.PER_HOUR):
-            self.result = SimpleNamespace(doi="10.1000/x")
+    def test_every_paper_fills_however_many_an_hour(self):
+        # The cap of 6 a school and hour is gone (user, 2026-12-10): one fill a paper, each noted for a school's test.
+        for n in range(10):
+            self.result = SimpleNamespace(doi=f"10.1000/{n}")
             self.assertTrue(self.sign_in())
-        self.result = SimpleNamespace(doi="10.1000/y")
-        self.assertFalse(self.sign_in())
-        self.assertIn("in the last hour", self.events[-1][1])
+        self.assertEqual(self.pro.sign_in.call_count, 10)
+        self.assertEqual([state for state, _ in self.events], ["school_sign_in"] * 10)
+        self.assertEqual(len(json.loads((self.dir / "turns.json").read_text(encoding="utf-8"))[ENTITY]), 10)
 
 
 SURVEYED = "a" * 64  # the certificate Pro's survey saw on the school's page (SHA-256, hex)
@@ -458,10 +555,11 @@ class ALoginPageWithACertificateChromeWillNotTake(TempConfig):
         self.enterContext(patch.object(school_login, "module", return_value=self.pro))
         self.enterContext(patch.object(school_login, "_turns_file", return_value=self.dir / "turns.json"))
         self.events: list[tuple[str, str]] = []
-        self.d = SimpleNamespace(config=config_mod.load_config(), _login_wait_page=Mock(return_value="school_login"),
-                                 _idp_confirmation=Mock(return_value=""),
-                                 _event=lambda result, state, detail="": self.events.append((state, detail)))
-        self.d._choose_way = lambda page, result, school: batch_login.LoginMixin._choose_way(self.d, page, result, school)
+        self.d = SimpleNamespace(webpage=SimpleNamespace(kinds=SimpleNamespace(login_wait_page=Mock(return_value="school_login"),
+                                                                                 idp_confirmation=Mock(return_value=""))),
+                                 article=stand_in_article(config=config_mod.load_config(),
+                                                          event=lambda result, state, detail="": self.events.append((state, detail))))
+        self.d._choose_way = lambda page, result, school: SchoolSignIn._choose_way(self.d, page, result, school)
         self.result = SimpleNamespace(doi="10.1000/x")
         self.certificate = self.enterContext(patch.object(school_login, "page_certificate"))
         self.passed = self.enterContext(patch.object(school_login, "pass_warning", return_value=True))
@@ -470,11 +568,11 @@ class ALoginPageWithACertificateChromeWillNotTake(TempConfig):
 
     def past_warning(self, url="chrome-error://chromewebdata/") -> bool:
         self.page = SimpleNamespace(url=url)
-        return batch_login.LoginMixin._past_school_certificate_warning(self.d, self.page, self.result)
+        return SchoolSignIn.past_school_certificate_warning(self.d, self.page, self.result)
 
     def sign_in(self, url="https://cas.hongmulan.example/cas/login") -> bool:
         self.page = SimpleNamespace(url=url)
-        return batch_login.LoginMixin._school_sign_in(self.d, self.page, self.result)
+        return SchoolSignIn.school_sign_in(self.d, self.page, self.result)
 
     def test_which_certificates_may_get_the_account(self):
         pins = {"cas.hongmulan.example": SURVEYED}
@@ -508,14 +606,14 @@ class ALoginPageWithACertificateChromeWillNotTake(TempConfig):
         self.certificate.return_value = ("net::ERR_CERT_AUTHORITY_INVALID", "b" * 64)
         self.assertFalse(self.past_warning())
         self.passed.assert_not_called()
-        self.assertEqual(self.result._sign_in_note, batch_login.SIGN_IN_CERTIFICATE)
+        self.assertEqual(self.result._sign_in_note, school_sign_in.SIGN_IN_CERTIFICATE)
         self.assertFalse(self.sign_in())  # the user went past the warning: still nothing typed
         self.pro.sign_in.assert_not_called()
 
     def test_a_page_that_changed_its_certificate_once_past_the_warning(self):
         self.certificate.side_effect = [("net::ERR_CERT_DATE_INVALID", SURVEYED), ("net::ERR_CERT_DATE_INVALID", "b" * 64)]
         self.assertFalse(self.past_warning())
-        self.assertEqual(self.result._sign_in_note, batch_login.SIGN_IN_CERTIFICATE)
+        self.assertEqual(self.result._sign_in_note, school_sign_in.SIGN_IN_CERTIFICATE)
         self.assertIn("not the certificate surveyed", self.events[-1][1])
 
     def test_nothing_done_without_the_account_on_or_a_warning_for_the_schools_page(self):
@@ -525,7 +623,7 @@ class ALoginPageWithACertificateChromeWillNotTake(TempConfig):
         self.assertFalse(self.past_warning())  # a warning for a page Pro has no certificate for
         self.pro.certificates.return_value = {"cas.hongmulan.example": SURVEYED}
         school_login.save(ENTITY, "", "", enabled=False)
-        self.d.config = config_mod.load_config()
+        set_settings(self.d, config=config_mod.load_config())
         self.assertFalse(self.past_warning())  # the school's sign-in turned off
         self.passed.assert_not_called()
 
@@ -540,23 +638,43 @@ class ALoginPageWithACertificateChromeWillNotTake(TempConfig):
 
 class TheSettingsPage(TempConfig):
     def api(self):
-        from paper_search_school.progress_capsule import Api
+        from paper_search_school.ui.progress_capsule import Api
 
         return Api.__new__(Api)
 
     def test_saved_school_rows_carry_the_pro_entry_label(self):
         pro = SimpleNamespace(school_status=lambda entity: 'check', school_counts=lambda: {},
                               school_entry=lambda entity: {'entry': 'qr_only', 'app': '企业微信'})
-        with patch('paper_search_school.progress_capsule.pro_features', return_value=True), \
+        with patch('paper_search_school.ui.progress_capsule.pro_features', return_value=True), \
              patch.object(school_login, 'module', return_value=pro):
             state = self.api().school_login_state()
         self.assertTrue(state['ok'])
         self.assertEqual(state['schools'][0]['entry'], 'qr_only')
         self.assertEqual(state['schools'][0]['app'], '企业微信')
 
+    def test_each_school_says_whether_the_next_school_switch_takes_it(self):
+        # 2026-12-10: the page numbered every school under 没权限时换下一所学校, a school without an account or with its
+        # 自动登录 off among them, which the switch skips (school_switch.schools).
+        b, c = "https://idp.baiyang.example/idp", "https://idp.qingsong.example/idp"
+        config = config_mod.load_config()
+        config["saved_schools"] = [*config.get("saved_schools", []), {"school_name": "白杨大学", "idp_entity_id": b},
+                                   {"school_name": "青松大学", "idp_entity_id": c}]
+        config_mod.save_config(config)
+        school_login.save(b, "u", "p")
+        school_login.save(b, "", "", enabled=False)  # 自动登录 off; 青松大学 has no account
+        pro = SimpleNamespace(school_status=lambda entity: "surveyed", school_counts=lambda: {})
+        with patch("paper_search_school.ui.progress_capsule.pro_features", return_value=True), \
+             patch.object(school_login, "module", return_value=pro):
+            state = self.api().school_login_state()
+            self.assertEqual([(s["name"], s["switching"]) for s in state["schools"]],
+                             [("红木兰大学", True), ("白杨大学", False), ("青松大学", False)])
+            school_login.save(b, "", "", enabled=True)
+            school_login.save(c, "u", "p")
+            self.assertEqual([s["switching"] for s in self.api().school_login_state()["schools"]], [True, True, True])
+
     def test_what_the_page_reads_and_saves(self):
         api = self.api()
-        with patch("paper_search_school.progress_capsule.pro_features", return_value=True), \
+        with patch("paper_search_school.ui.progress_capsule.pro_features", return_value=True), \
              patch.object(school_login, "module", return_value=None):
             state = api.school_login_state()
             self.assertEqual((state["ok"], state["saved"], state["school"], state["pro"]), (True, False, "红木兰大学", False))
@@ -570,9 +688,23 @@ class TheSettingsPage(TempConfig):
             self.assertFalse(api.save_school_login("", "", True)["ok"] is False)
             self.assertFalse(api.clear_school_login()["saved"])
             self.assertFalse(api.save_school_login("x", "y", True, "https://idp.not-added.example/idp")["ok"])
-        with patch("paper_search_school.progress_capsule.pro_features", return_value=False):
+        with patch("paper_search_school.ui.progress_capsule.pro_features", return_value=False):
             self.assertFalse(api.school_login_state()["ok"])
             self.assertEqual(api.school_login_saved(), {})
+
+    def test_saving_keeps_auto_login_as_the_switch_stands(self):
+        # wintest48: 自动登录 switched off and 保存 pressed: it was on again (every save sent it on). The page's 保存 sends
+        # None: on for an account saved the first time, and for one the school refused (更新密码后保存); one the user
+        # switched off stays off.
+        api = self.api()
+        with patch("paper_search_school.ui.progress_capsule.pro_features", return_value=True), \
+             patch.object(school_login, "module", return_value=None):
+            self.assertTrue(api.save_school_login("20261234", PASSWORD, None)["enabled"])
+            self.assertFalse(api.save_school_login("", "", False)["enabled"])  # the switch
+            self.assertFalse(api.save_school_login("20261234", "new-" + PASSWORD, None)["enabled"])
+            school_login.turn_off(ENTITY, "rejected")
+            self.assertTrue(api.save_school_login("20261234", "newer-" + PASSWORD, None)["enabled"])
+            self.assertTrue(api.save_school_login("", "", True)["enabled"])  # the switch, as before
 
     def test_several_schools_each_its_account_one_the_default(self):
         # User, 2026-11-20: several schools on the page, found by name in any language in the federations'
@@ -599,7 +731,7 @@ class TheSettingsPage(TempConfig):
             return lookup.Lookup(school=other if hit else None)
 
         api = self.api()
-        with patch("paper_search_school.progress_capsule.pro_features", return_value=True), \
+        with patch("paper_search_school.ui.progress_capsule.pro_features", return_value=True), \
              patch.object(school_login, "module", return_value=pro), patch.object(lookup, "find", side_effect=find) as finder:
             self.assertEqual(api.school_login_state()["counts"], {"filled": 461, "check": 287})
             # 支持哪些学校 (user, 2026-11-20): the schools Pro knows; an entry without a name left out. The area and
@@ -656,24 +788,24 @@ class AnImageCodeReadByTheCaptchaService(unittest.TestCase):
     def test_without_the_service_the_code_is_the_users(self):
         # A maintainer's configured environment/key file must not change this no-key case.
         with patch("paper_search_school.browser.challenge.services.solver.key", return_value=""):
-            self.assertIsNone(batch_login._school_code_ask({}, None, Mock()))
-            self.assertIsNone(batch_login._school_code_ask({"captcha_service": "yescaptcha"}, None, Mock()))
+            self.assertIsNone(school_sign_in._school_code_ask({}, None, Mock()))
+            self.assertIsNone(school_sign_in._school_code_ask({"captcha_service": "yescaptcha"}, None, Mock()))
 
     def test_only_the_picture_goes_to_the_service(self):
         from paper_search_school.browser.challenge.services import solver
 
         with patch.object(solver, "solve_image", return_value="2585") as solve:
-            read = batch_login._school_code_ask(self.CONFIG, solver.Budget(limit=5), Mock())
+            read = school_sign_in._school_code_ask(self.CONFIG, solver.Budget(limit=5), Mock())
             self.assertEqual(read(b"\x89PNG\r\npicture"), "2585")
         self.assertEqual(solve.call_args.args, (b"\x89PNG\r\npicture", self.CONFIG))
-        self.assertLessEqual(solve.call_args.kwargs["timeout"], batch_login.SCHOOL_CODE_SEC)
+        self.assertLessEqual(solve.call_args.kwargs["timeout"], school_sign_in.SCHOOL_CODE_SEC)
 
     def test_the_runs_budget_used_up_sends_nothing(self):
         from paper_search_school.browser.challenge.services import solver
 
         say = Mock()
         with patch.object(solver, "solve_image", return_value="2585") as solve:
-            read = batch_login._school_code_ask(self.CONFIG, solver.Budget(limit=0), say)
+            read = school_sign_in._school_code_ask(self.CONFIG, solver.Budget(limit=0), say)
             self.assertEqual(read(b"\x89PNG\r\npicture"), "")
         solve.assert_not_called()
         self.assertIn("budget", say.call_args.args[0])

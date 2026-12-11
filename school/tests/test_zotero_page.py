@@ -9,8 +9,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from paper_search_school import zotero_page
-from paper_search_school.progress_capsule import Api
+from paper_search_school.ui import zotero_page
+from paper_search_school.ui.progress_capsule import Api
 
 
 def answered(reply, code=0):

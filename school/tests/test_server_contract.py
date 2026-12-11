@@ -13,11 +13,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 PROBE = r"""
 import asyncio, json, sys
-from paper_search_school.server import mcp_app, school_cache_clear, SERVER_NAME
+from paper_search_school.entrypoints.server import tool_server, school_cache_clear, SERVER_NAME
 from paper_search_school.orchestrator import download_institutional
 
 async def tools():
-    return [(t.name, t.input_schema if hasattr(t, "input_schema") else t.inputSchema) for t in await mcp_app.list_tools()]
+    return [(t.name, t.input_schema if hasattr(t, "input_schema") else t.inputSchema) for t in await tool_server.list_tools()]
 
 out = {"server": SERVER_NAME, "tools": {n: s for n, s in asyncio.run(tools())}}
 out["cache_clear"] = json.loads(school_cache_clear("10.1000/none"))

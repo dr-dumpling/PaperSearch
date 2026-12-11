@@ -17,8 +17,8 @@ import time
 from contextlib import contextmanager
 from typing import Any
 
-from .. import progress_reporter
-from ..config import DEFAULT_CONFIG
+from ..ui import progress_reporter
+from ..settings.config import DEFAULT_CONFIG
 
 
 class PageActivity:

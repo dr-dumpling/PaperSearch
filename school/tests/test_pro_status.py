@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from urllib.parse import unquote
 
-from paper_search_school import pro_status
+from paper_search_school.ui import pro_status
 
 
 class ProStatusTests(unittest.TestCase):
@@ -175,7 +175,8 @@ class ProFeaturesSwitchTests(unittest.TestCase):
         import io
         import sys
         from unittest import mock
-        from paper_search_school import cli, progress_reporter
+        from paper_search_school.entrypoints import cli
+        from paper_search_school.ui import progress_reporter
 
         out = io.StringIO()
         with mock.patch.dict(os.environ, {"PAPER_SEARCH_PRO_FEATURES": given, "SSH_CONNECTION": ""}), contextlib.redirect_stdout(out), \

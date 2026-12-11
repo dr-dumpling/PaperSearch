@@ -6,10 +6,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from paper_search_school import entitlements as ent
+from paper_search_school.settings import entitlements as ent
 from paper_search_school.engine import bridge
-from paper_search_school.engine.batch import (
-    DownloadResult, PublisherBatchDownloader, UserMarkedNoEntitlement)
+from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
+from paper_search_school.settings.entitlements import UserMarkedNoEntitlement
 
 HEP = {"issn": ["0270-9139", "1527-3350"], "journal": "Hepatology", "publisher": "Ovid Technologies"}
 GUT = {"issn": ["0017-5749"], "journal": "Gut", "publisher": "BMJ"}
@@ -22,6 +22,11 @@ class EntitlementMemoryTests(unittest.TestCase):
         ids = {"10.1097/hep.1": HEP, "10.1097/hep.2": HEP, "10.1136/gut.1": GUT}
         patcher = patch.object(ent, "journal_identity", side_effect=lambda doi, lookup=True: ids.get(doi, {"issn": [], "journal": "", "publisher": ""}))
         patcher.start(); self.addCleanup(patcher.stop)
+        # No school set, no download running: the marks are kept under their own keys (the school's: test below).
+        self.default = ""
+        patcher = patch.object(ent, "_default_school", side_effect=lambda: self.default)
+        patcher.start(); self.addCleanup(patcher.stop)
+        self.enterContext(patch.dict(ent._DOWNLOADING, clear=True))
 
     def test_journal_decisions_apply_to_other_papers_of_the_journal(self):
         self.assertIsNone(ent.decision_for("10.1097/hep.2", "LWW"))
@@ -50,14 +55,14 @@ class EntitlementMemoryTests(unittest.TestCase):
 
     def test_downloader_applies_the_button_and_stops_the_paper(self):
         d = PublisherBatchDownloader({}, profile=SimpleNamespace(name="LWW", article_url=lambda doi: doi))
-        d._item_started = time.time() - 1
+        d.article.paper.item_started = time.time() - 1
         result = DownloadResult(doi="10.1097/hep.1", status="failed")
         ent.request_action("10.1097/hep.1", "skip_publisher")
         with self.assertRaises(UserMarkedNoEntitlement):
-            d._check_user_decision(result)
+            d.waits.user_requests.check_user_decision(result)
         self.assertEqual(ent.load()["publisher:lww"]["decision"], "skip")
         ent.request_action("10.1097/hep.1", "allow_journal")
-        d._check_user_decision(result)  # allow: recorded, no exception
+        d.waits.user_requests.check_user_decision(result)  # allow: recorded, no exception
         self.assertEqual(ent.load()["issn:0270-9139"]["decision"], "allow")
 
     def test_remembered_no_access_is_skipped_before_any_browser(self):
@@ -70,14 +75,50 @@ class EntitlementMemoryTests(unittest.TestCase):
         browser.assert_not_called()
         self.assertEqual((result["error_type"], result["reason"]), ("no_entitlement", "user_marked_no_entitlement"))
         self.assertEqual(result["entitlement"]["key"], "issn:0270-9139")
-        # Another saved school's visit (没权限时换下一所学校): the mark was made with the default school (user, 2026-11-22).
-        from paper_search_school import school_switch
+        # Another school's visit (没权限时换下一所学校, or the default school changed): the mark was another school's.
+        ent.for_download("10.1097/hep.2", "https://idp.b.example/idp")
         with patch.object(bridge, "_resolve_doi", return_value="https://journals.lww.com/hep/x"), \
              patch.object(bridge, "_try_browser_batch_download",
                           return_value={"success": False, "error_type": "download_failed", "reason": "fixture"}) as browser:
             bridge._try_builtin_institutional("10.1097/hep.2", Path("/tmp/x.pdf"), {
-                "publisher_institution_federation": "carsi", "publisher_hourly_limit": 0, school_switch.MARKS_OFF: True}, profile)
+                "publisher_institution_federation": "carsi", "publisher_hourly_limit": 0}, profile)
         browser.assert_called_once()
+
+    def test_a_mark_is_the_schools_it_was_made_with(self):
+        # 2026-12-10: marked with school A, then B made the default school, B's papers were skipped by A's mark.
+        a, b = "https://idp.a.example/idp", "https://idp.b.example/idp"
+        self.default = a
+        entry = ent.record("10.1097/hep.1", "LWW", "skip_journal")
+        self.assertEqual((entry["key"], entry["school"]), (f"issn:0270-9139 @ {a}", a))
+        self.assertEqual(ent.decision_for("10.1097/hep.2", "LWW")["decision"], "skip")
+        self.default = b
+        self.assertIsNone(ent.decision_for("10.1097/hep.2", "LWW"))
+        # A mark made while a download goes with another saved school is that school's.
+        ent.for_download("10.1136/gut.1", a)
+        ent.request_action("10.1136/gut.1", "skip_publisher")
+        with self.assertRaises(UserMarkedNoEntitlement):
+            ent.apply_user_decision("10.1136/gut.1", "BMJ", time.time() - 5)
+        self.assertEqual(ent.load()[f"publisher:bmj @ {a}"]["decision"], "skip")
+        self.assertIsNone(ent.decision_for("10.1136/gut.2", "BMJ"))  # B, the default, has no mark
+        ent.for_download("10.1136/gut.3", a)
+        self.assertEqual(ent.decision_for("10.1136/gut.3", "BMJ")["key"], f"publisher:bmj @ {a}")
+
+    def test_marks_from_before_are_the_default_schools_and_clear_still_works(self):
+        a, b = "https://idp.a.example/idp", "https://idp.b.example/idp"
+        ent.entitlements_path().write_text(json.dumps({
+            "issn:0270-9139": {"decision": "skip", "scope": "journal", "journal": "Hepatology"},
+            "publisher:bmj": {"decision": "skip", "scope": "publisher", "publisher": "BMJ"}}), encoding="utf-8")
+        self.default = a
+        self.assertEqual(sorted(ent.load()), [f"issn:0270-9139 @ {a}", f"publisher:bmj @ {a}"])
+        self.default = b  # moved once: still A's after B is made the default
+        self.assertIsNone(ent.decision_for("10.1097/hep.2", "LWW"))
+        self.assertEqual(sorted(json.loads(ent.entitlements_path().read_text(encoding="utf-8"))),
+                         [f"issn:0270-9139 @ {a}", f"publisher:bmj @ {a}"])
+        # By its key as `entitlements list` shows it, or by a mark's own key for every school.
+        self.assertTrue(ent.clear(f"issn:0270-9139 @ {a}"))
+        self.assertTrue(ent.clear("publisher:bmj"))
+        self.assertEqual(ent.load(), {})
+        self.assertFalse(ent.clear("publisher:bmj"))
 
     def test_the_site_a_doi_resolves_to_decides_the_publisher_rules(self):
         # Karger's Neuroepidemiology (10.1159/ned/…) is on Oxford Academic (2026-11-14);
@@ -102,7 +143,7 @@ class EntitlementMemoryTests(unittest.TestCase):
         # browser; another journal of the same publisher is still tried. The data
         # directory keeps it: PaperSearch starts the backend anew for every article.
         import importlib
-        from paper_search_school import blocked_journals
+        from paper_search_school.engine import blocked_journals
         blocked_journals.ledger_path().unlink(missing_ok=True)
         self.addCleanup(blocked_journals.ledger_path().unlink, missing_ok=True)
         profile = SimpleNamespace(name="BMJ")
@@ -139,7 +180,7 @@ class EntitlementMemoryTests(unittest.TestCase):
         self.assertFalse(blocked_journals.any_recent(now=later))
 
     def test_cli_lists_sets_and_clears(self):
-        from paper_search_school import cli
+        from paper_search_school.entrypoints import cli
         with patch("builtins.print") as out:
             self.assertEqual(cli.main(["entitlements", "set", "--doi", "10.1136/gut.1", "--decision", "skip_journal", "--publisher", "BMJ"]), 0)
             self.assertEqual(cli.main(["entitlements"]), 0)
@@ -165,7 +206,7 @@ if __name__ == "__main__":
 class CrossrefTitleTests(unittest.TestCase):
     def test_html_entities_in_journal_titles_are_decoded(self):
         from unittest.mock import MagicMock
-        from paper_search_school import entitlements
+        from paper_search_school.settings import entitlements
         response = MagicMock(status_code=200)
         response.json.return_value = {"message": {"ISSN": ["2326-5191"], "container-title": ["Arthritis &amp; Rheumatology"], "publisher": "Wiley"}}
         with patch("requests.get", return_value=response):

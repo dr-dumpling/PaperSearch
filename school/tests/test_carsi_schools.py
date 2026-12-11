@@ -67,7 +67,7 @@ class CacheTests(unittest.TestCase):
 
     def test_a_fresh_copy_is_used_without_the_network(self):
         self.cache.write_text(FIXTURE.read_text(encoding="utf-8"), encoding="utf-8")
-        with patch("paper_search_school.network.fetch", side_effect=AssertionError("network used")):
+        with patch("paper_search_school.utils.network.fetch", side_effect=AssertionError("network used")):
             self.assertEqual(len(load_school_list({}, self.dir)), 3)
 
     def test_an_old_copy_is_fetched_again_and_replaced(self):
@@ -75,14 +75,14 @@ class CacheTests(unittest.TestCase):
         old = time.time() - carsi_schools.CACHE_MAX_AGE_SEC - 60
         os.utime(self.cache, (old, old))
         response = SimpleNamespace(text=FIXTURE.read_text(encoding="utf-8"), raise_for_status=Mock())
-        with patch("paper_search_school.network.fetch", return_value=response) as fetch:
+        with patch("paper_search_school.utils.network.fetch", return_value=response) as fetch:
             self.assertEqual(len(load_school_list({}, self.dir)), 3)
         self.assertEqual(fetch.call_args.args[0], carsi_schools.SCHOOL_LIST_URL)
         self.assertEqual(self.cache.read_text(encoding="utf-8"), response.text)
 
     def test_an_unreadable_download_is_not_cached(self):
         response = SimpleNamespace(text="<html>maintenance</html>", raise_for_status=Mock())
-        with patch("paper_search_school.network.fetch", return_value=response):
+        with patch("paper_search_school.utils.network.fetch", return_value=response):
             with self.assertRaises(ValueError):
                 load_school_list({}, self.dir)
         self.assertFalse(self.cache.exists())

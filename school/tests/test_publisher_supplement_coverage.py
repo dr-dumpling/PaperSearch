@@ -102,10 +102,10 @@ class PublisherSupplementTests(unittest.TestCase):
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("aip"))
         scripts = Mock(side_effect=lambda script, *a: ({"doi": doi, "filters": filters} if "article-content-filter" in script
                                                        else {"doi": doi, "links": [], "labelled": []}))
-        self.assertEqual(d._settled_supplement_links(Mock(evaluate=scripts), doi), [])
+        self.assertEqual(d.supplements._settled_supplement_links(Mock(evaluate=scripts), doi), [])
         scripts = Mock(side_effect=lambda script, *a: ({"doi": doi, "filters": shown} if "article-content-filter" in script
                                                        else {"doi": doi, "links": [], "labelled": []}))
-        self.assertIsNone(d._settled_supplement_links(Mock(evaluate=scripts), doi))
+        self.assertIsNone(d.supplements._settled_supplement_links(Mock(evaluate=scripts), doi))
 
     def test_iop_uses_the_bound_data_page_and_preserves_transfer_signature(self):
         page = "https://iopscience.iop.org/article/" + IOP_DOI + "/data"
@@ -183,6 +183,31 @@ class AtyponListedSupplementTests(unittest.TestCase):
         navigate.assert_not_called()
 
 
+class RememberedEntryClickTests(unittest.TestCase):
+    def test_a_remembered_entry_whose_click_never_came_is_said_unless_the_page_moved_on(self):
+        # Not steady within the click's time on a busy machine (2026-12-10): the entry stays, the page with it.
+        from unittest.mock import Mock
+        from patchright.sync_api import TimeoutError as Waited
+        from paper_search_school.engine.batch import DownloadResult
+        d = PublisherBatchDownloader({}, institution_query="Fixture University")
+        result = DownloadResult(doi="10.1/fixture", status="failed")
+        page = Mock(url="https://publisher.example/article")
+        entry = Mock(**{"click.side_effect": Waited("Locator.click: Timeout 5000ms exceeded."), "count.return_value": 1})
+        self.assertFalse(d.login.choose_school._click_remembered_entry(page, result, page.url, "Fixture University", entry))
+        self.assertEqual([(e["state"], e["detail"]) for e in result.events],
+                         [("auto_remembered_entry", "Fixture University @ https://publisher.example/article"),
+                          ("remembered_entry_not_clicked", "TimeoutError @ https://publisher.example/article")])
+        # The page moved on by itself (OpenAthens forwards to the remembered school): not a failed click, nothing said.
+        for gone in (dict(count=0), dict(url="https://idp.example.edu/login")):
+            with self.subTest(**gone):
+                result.events.clear()
+                entry.count.return_value = gone.get("count", 1)
+                page.url = gone.get("url", "https://publisher.example/article")
+                self.assertFalse(d.login.choose_school._click_remembered_entry(
+                    page, result, "https://publisher.example/article", "Fixture University", entry))
+                self.assertEqual([e["state"] for e in result.events], ["auto_remembered_entry"])
+
+
 @unittest.skipUnless(os.environ.get("SCHOOL_LOCAL_BROWSER_TEST") == "1", "local browser fixture opt-in")
 class PublisherSupplementBrowserTests(unittest.TestCase):
     def test_atypon_follows_only_the_observed_supplement_page_for_this_article(self):
@@ -225,28 +250,64 @@ class PublisherSupplementBrowserTests(unittest.TestCase):
             try:
                 page = browser.new_page()
                 d = PublisherBatchDownloader({}, institution_query="Fixture University")
-                d._click_unique_institution_entry = Mock(return_value=False)
-                d._assist_federation_discovery = Mock(return_value=False)
-                d._institution_search_selectors = Mock(return_value=())
+                d.login.school_search.click_unique_institution_entry = Mock(return_value=False)
+                d.login.school_search.assist_federation_discovery = Mock(return_value=False)
+                d.login.school_search.institution_search_selectors = Mock(return_value=())
                 result = DownloadResult(doi="10.1/fixture", status="failed")
                 for school, clickable, expected in [
                     ("Other University", True, False), ("Fixture University", False, False),
                     ("Fixture University", True, True),
                 ]:
-                    style = 'style="cursor:pointer" onclick="this.dataset.clicked=1"' if clickable else ''
+                    style = 'style="cursor:pointer" onclick="this.dataset.clicked=+(this.dataset.clicked||0)+1"' if clickable else ''
                     page.set_content(f'<div id="entry" {style}><span>Access Through</span><b>{school}</b></div>')
-                    self.assertEqual(d._assist_configured_institution(page, result), expected)
+                    picked = d.login.choose_school._assist_configured_institution(page, result)
+                    if expected and not picked:  # a click that never came: the login's next pass tries once more
+                        picked = d.login.choose_school._assist_configured_institution(page, result)
+                    self.assertEqual(picked, expected)
                     self.assertEqual(page.locator('#entry').get_attribute('data-clicked'), '1' if expected else None)
-                self.assertFalse(d._assist_configured_institution(page, result))
+                self.assertFalse(d.login.choose_school._assist_configured_institution(page, result))
                 for attributes, expected in [
                     ('aria-label="Institutional access"', True),
                     ('aria-label="Institutional access" disabled', False),
                 ]:
                     result.events.clear()
-                    page.set_content(f'<button id="entry" {attributes} onclick="this.dataset.clicked=1">'
+                    page.set_content(f'<button id="entry" {attributes} onclick="this.dataset.clicked=+(this.dataset.clicked||0)+1">'
                                      '<div>Access Through</div><div>Fixture University</div></button>')
-                    self.assertEqual(d._assist_configured_institution(page, result), expected)
+                    picked = d.login.choose_school._assist_configured_institution(page, result)
+                    if expected and not picked:  # a click that never came: the login's next pass tries once more
+                        picked = d.login.choose_school._assist_configured_institution(page, result)
+                    self.assertEqual(picked, expected)
                     self.assertEqual(page.locator('#entry').get_attribute('data-clicked'), '1' if expected else None)
+            finally:
+                browser.close()
+
+    def test_a_remembered_entry_never_clickable_is_tried_twice_then_left_to_the_next_steps(self):
+        from patchright.sync_api import sync_playwright
+        from unittest.mock import Mock, patch
+        from paper_search_school.engine.batch import DownloadResult
+        from paper_search_school.engine.login.choose_school import ChooseSchool
+        with sync_playwright() as driver:
+            browser = driver.chromium.launch(channel="chrome", headless=True)
+            try:
+                page = browser.new_page()
+                d = PublisherBatchDownloader({}, institution_query="Fixture University")
+                d.login.school_search.click_unique_institution_entry = Mock(return_value=False)
+                d.login.school_search.assist_federation_discovery = Mock(return_value=False)
+                d.login.school_search.institution_search_selectors = Mock(return_value=())
+                result = DownloadResult(doi="10.1/fixture", status="failed")
+                # Never clickable: a layer over it takes the pointer, so its click never comes. (An entry kept moving
+                # was clicked once with several test processes, -n 6, 2026-12-10: Chrome, slowed, saw it still.)
+                page.set_content('<div id="entry" style="cursor:pointer" onclick="this.dataset.clicked=1">'
+                                 '<span>Access Through</span><b>Fixture University</b></div>'
+                                 '<div style="position:fixed;inset:0;z-index:9"></div>')
+                with patch.object(ChooseSchool, "REMEMBERED_CLICK_MS", 300):
+                    passes = [d.login.choose_school._assist_configured_institution(page, result) for _ in range(3)]
+                self.assertEqual(passes, [False, False, False])
+                tries = [(e["state"], e["detail"]) for e in result.events if "remembered_entry" in e["state"]]
+                self.assertEqual([state for state, _ in tries], ["auto_remembered_entry", "remembered_entry_not_clicked"] * 2)
+                self.assertEqual(tries[1][1], "TimeoutError @ about:blank")
+                self.assertEqual(tries[3][1], "TimeoutError; again, left to the next steps @ about:blank")
+                self.assertIsNone(page.locator('#entry').get_attribute('data-clicked'))
             finally:
                 browser.close()
 
@@ -287,9 +348,9 @@ class PublisherSupplementBrowserTests(unittest.TestCase):
                 d = PublisherBatchDownloader({}, profile=get_publisher_profile('ieee'),
                                              institution_query='Fixture University')
                 result = DownloadResult(doi=IEEE_DOI, status='failed')
-                self.assertFalse(d.adapter.open_institution_entry(page, result))
+                self.assertFalse(d.adapter.open_institution_entry(page, result, d.login.for_adapters))
                 self.assertIsNone(page.locator('a.inst-sign-in').get_attribute('data-clicked'))
-                self.assertTrue(d._assist_configured_institution(page, result))
+                self.assertTrue(d.login.choose_school._assist_configured_institution(page, result))
                 self.assertEqual(page.locator('#school').get_attribute('data-clicked'), '1')
             finally:
                 browser.close()

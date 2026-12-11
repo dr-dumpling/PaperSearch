@@ -109,6 +109,12 @@ export interface SaveResult {
 }
 /** The papers of a download_batch folder, from its records: each one's PDF and saved supplementary files. */
 export declare function papersOfFolder(folder: string): PaperToSave[];
+/**
+ * The counts as zotero_save's first line says them, all in English (it read "将存进分类…，共 2 篇： 新建 1 篇 … Nothing
+ * was written (dryRun).", 2026-12-09): where they go and how many of each kind, by the kinds' own names. ``summary``
+ * stays the user's lines, in their words.
+ */
+export declare function countsLine(result: Pick<SaveResult, "dryRun" | "collection" | "counts">, add: boolean): string;
 /** The collection of a path, each level made when it is not there ("parent/child"). */
 export declare function ensureCollection(client: ZoteroClient, wanted: string): Promise<{
     collection: ZoteroCollection;

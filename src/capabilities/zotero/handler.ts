@@ -1,10 +1,10 @@
-import { supplementsOn, zoteroClient, zoteroProblem, zoteroReady } from "./app.js";
+import { supplementsOn, ZOTERO_NEXT_EN, zoteroClient, zoteroProblem, zoteroReady } from "./app.js";
 import type { ZoteroClient } from "./ZoteroClient.js";
 import { exportItems, findDuplicates, itemDetails, listCollections, listItems, lookup } from "./library.js";
-import { saveToZotero, type PaperToSave } from "./save.js";
+import { countsLine, saveToZotero, type PaperToSave } from "./save.js";
 import { editZotero, type EditOptions } from "./edit.js";
 import { metricSettings } from "./metrics.js";
-import { cnkiCited, cnkiItemData } from "../cnki/records.js";
+import { cnkiCited, cnkiItemData } from "../cnki/index.js";
 import type { CnkiRecord } from "../../infrastructure/school/index.js";
 
 function answer(message: string, data: unknown, isError = false) {
@@ -20,7 +20,7 @@ async function withZotero(work: (client: ZoteroClient) => Promise<{ message: str
     return answer(opened ? `${message} (Zotero was not running: opened it.)` : message, { ...data, ...(opened ? { opened: true } : {}) });
   } catch (error) {
     const problem = zoteroProblem(error);
-    return answer(`${problem.message} ${problem.next}`, problem, true);
+    return answer(`${problem.message.replace(/([^.!?])$/, "$1.")} ${ZOTERO_NEXT_EN[problem.code]}`, problem, true);
   }
 }
 
@@ -78,9 +78,12 @@ export function handleZoteroSave(args: {
       ...(cnki ? { record: cnkiItemData(cnki), citedBy: cnkiCited(cnki), title: paper.title || cnki.title, doi: paper.doi || cnki.doi,
         year: paper.year || String(cnki.year || cnki.published || "").slice(0, 4) || undefined } : {}),
       supplements: paper.supplements?.map((each) => (typeof each === "string" ? { file: each } : each)) }));
-    const result = await saveToZotero(client, { ...args, papers, supplements: args.supplements ?? supplementsOn(), metrics: args.metrics ?? metricSettings().on });
-    const said = result.dryRun ? `${result.summary.join(" ")} Nothing was written (dryRun).`
-      : `${result.summary.join(" ")} Written: ${result.written?.created ?? 0} new item(s), ${result.written?.files ?? 0} file(s)${result.written?.metrics !== undefined ? `, metrics into ${result.written.metrics} item(s)` : ""}; ${result.written?.failed ?? 0} failed.`;
+    const metrics = args.metrics ?? metricSettings().on;
+    const result = await saveToZotero(client, { ...args, papers, supplements: args.supplements ?? supplementsOn(), metrics });
+    // English throughout; the user's lines in their words are data.summary.
+    const counted = countsLine(result, args.existingPdf === "add");
+    const said = result.dryRun ? `${counted}${metrics ? " Journal metrics go into empty fields." : ""} Nothing was written (dryRun).`
+      : `${counted} Written: ${result.written?.created ?? 0} new item(s), ${result.written?.files ?? 0} file(s)${result.written?.metrics !== undefined ? `, metrics into ${result.written.metrics} item(s)` : ""}; ${result.written?.failed ?? 0} failed.`;
     return { message: said, data: { ...result } };
   });
 }

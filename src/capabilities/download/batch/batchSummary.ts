@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute } from "node:path";
 import { sanitizeDoi } from "../../../infrastructure/security/SecurityUtils.js";
 import { classifyFailureCode } from "../../../infrastructure/runlog/failureClass.js";
-import { schoolShortReason } from "../../../infrastructure/school/index.js";
+import { schoolShortReason, supplementShortReason, unrecognisedVerification } from "../../../infrastructure/school/index.js";
 import type { SchoolBackend, SchoolBatchPaper, SchoolBatchResults } from "../../../infrastructure/school/index.js";
 import { supplementsMissing } from "../content/supplements/shortfall.js";
 import { markdownDoubt, markdownMissing, unverifiedNote } from "../content/markdown/shortfall.js";
+import { tablesNote } from "../content/markdown/tablesNote.js";
 import { markdownPro } from "../content/markdown/pro.js";
-import type { DownloadBatchItemResult, DownloadBatchResult } from "./batch.js";
+import type { DownloadBatchItemResult, DownloadBatchResult } from "./batchTypes.js";
+import { stoppedByUser, toReview } from "./itemOutcome.js";
 import type { DownloadWithFallbackOptions, DownloadWithFallbackResult } from "../types.js";
 
 /**
@@ -17,6 +19,10 @@ import type { DownloadWithFallbackOptions, DownloadWithFallbackResult } from "..
  */
 const OPEN_DOWNLOAD = "开放下载";
 const ENTITLED_DOWNLOAD = "机构下载";
+/** A PDF saved whose first page did not show it is this paper: its own way in the lists (the user, 2026-12-11). */
+const TO_REVIEW = "PDF 待核对";
+/** Why, in the finished card's 待核对 section. */
+const REVIEW_REASON = "首页没认出这篇";
 const OPEN_DETAILS: Readonly<Record<string, string>> = {
   publisher_api: "出版社 API",
   scihub: "Sci-Hub",
@@ -24,9 +30,12 @@ const OPEN_DETAILS: Readonly<Record<string, string>> = {
   elsevier_api: "出版社 API",
 };
 
-/** Not saved because the user stopped the batch: not a failure of the paper (2026-11-16). */
-export function stoppedItem(item: DownloadBatchItemResult): boolean {
-  return item.status !== "ok" && item.attempts.some((attempt) => attempt.code === "batch_stopped");
+/**
+ * Not saved because the user stopped the batch: not a failure of the paper (2026-11-16). A batch of the files alone
+ * stopped during a paper's visit says so in its files (stoppedByUser), as its papers not reached do in their attempts.
+ */
+export function stoppedItem(item: DownloadWithFallbackResult): boolean {
+  return item.status !== "ok" && stoppedByUser(item);
 }
 
 /**
@@ -48,7 +57,9 @@ export async function reportBatchResults(
       total: result.total,
       done: result.total,
       succeeded: result.succeeded,
-      failed: result.failed,
+      // The papers the stop left undone come as such (``stopped_count``), not as failed (Windows, 2026-12-10: the card
+      // said 0 成功 3 失败 where the batch's last line said 已终止 3).
+      failed: result.failed - (result.stoppedItems ?? 0),
       finished: true,
       results: batchResults(result, startedAt, folder),
     });
@@ -115,12 +126,12 @@ export function batchResults(result: DownloadBatchResult, startedAt: number, fol
     summary.markdown_failures = noMarkdown.map((item) => {
       const note = unverifiedNote(item.markdown!);
       return {
-        ...markdownMissing(item.markdown!),
+        ...said(markdownMissing(item.markdown!)),
         ...(item.title ? { title: item.title } : {}),
         // A site's note says where it came from, in place of the journal (one line in the card).
         ...(item.journal && !note ? { journal: item.journal } : {}),
         ...(item.doi ? { doi: item.doi } : {}),
-        ...(note ? { note, unverified: true } : {}),
+        ...(note ? { note, unverified: true } : tableNote(item) ? { note: tableNote(item) } : {}),
       };
     });
   }
@@ -172,8 +183,14 @@ export function batchResults(result: DownloadBatchResult, startedAt: number, fol
       ...(item.journal && !site ? { journal: item.journal } : {}),
       ...(item.doi ? { doi: item.doi } : {}),
       ...(saved ? { note: `附录 ${saved} 个已保存` } : {}),
-      ...(site ? { note: site, unverified: true } : {}),
+      ...(site ? { note: site, unverified: true } : result.content === "markdown" && tableNote(item) ? { note: tableNote(item) } : {}),
     });
+  }
+  // Saved, their PDF's first page not showing them: to look over (the user, 2026-12-11).
+  const reviews = result.items.filter(toReview);
+  if (reviews.length) {
+    summary.pdf_reviews = reviews.map((item) => ({ reason: REVIEW_REASON, ...(item.title ? { title: item.title } : {}),
+      ...(item.journal ? { journal: item.journal } : {}), ...(item.doi ? { doi: item.doi } : {}) }));
   }
   summary.sources = [...sources].sort((a, b) => b[1] - a[1]);
   // Each label's sources: the open ones (Unpaywall, PubMed Central), the schools a 机构下载 went through.
@@ -181,6 +198,11 @@ export function batchResults(result: DownloadBatchResult, startedAt: number, fol
     summary.source_details = [...details].map(([label, said]) => [label, [...said].map(([name, n]) => `${name} ${n}`).join("、")]);
   }
   return summary;
+}
+
+/** A Markdown not kept for a missing table: which and why, when the backend said (tablesNote). */
+function tableNote(item: DownloadBatchItemResult): string | undefined {
+  return item.markdown?.code === "tables_missing" ? tablesNote(item.markdown.tablesPrepared) : undefined;
 }
 
 /**
@@ -212,8 +234,11 @@ export function batchPaper(
   // Its Markdown, when asked for and not saved: why.
   const missingMarkdown = item.markdown && item.markdown.status !== "ok" ? markdownMissing(item.markdown) : undefined;
   const doubt = markdownDoubt(item.markdown);
+  // A batch of the files: how many it got, none for a page that listed none; a paper saved for its Markdown alone is
+  // listed by the way the Markdown came, not as "没有补充材料（已核对）", its files' shortfall apart.
+  const savedFiles = Array.isArray(item.supplements) ? item.supplements.filter((file) => file.status === "saved").length : 0;
   const files = content === "supplements" && Array.isArray(item.supplements)
-    ? item.supplements.filter((file) => file.status === "saved").length : undefined;
+    && (savedFiles || !item.supplements.length || item.markdown?.status !== "ok") ? savedFiles : undefined;
   return {
     ...paper, state: "ok", via, ...(detail ? { detail } : {}), ...(path ? { path } : {}),
     ...(files !== undefined ? { supplements_saved: files } : {}),
@@ -256,6 +281,7 @@ function markdownSite(item: DownloadBatchItemResult): Partial<SchoolBatchPaper> 
 
 /** The way a main text came (and, for the open one, its source when not open access). */
 function sourceLabel(item: DownloadBatchItemResult): [string, string?] {
+  if (toReview(item)) return [TO_REVIEW];
   if (item.version === "preprint") return [OPEN_DOWNLOAD, OPEN_DETAILS.preprint];
   const ok = item.attempts.filter((attempt) => attempt.status === "ok");
   // The PDF's own step: the Markdown's or the files' come after it (a PDF through the school and its
@@ -273,6 +299,11 @@ function sourceLabel(item: DownloadBatchItemResult): [string, string?] {
   return [OPEN_DOWNLOAD];
 }
 
+/** A Markdown's shortfall as the lists say it: its few words (its cause apart goes to the CSV and the run record). */
+function said({ cls, reason }: ReturnType<typeof markdownMissing>): Pick<SchoolBatchResults["failures"][number], "cls" | "reason"> {
+  return { cls, reason };
+}
+
 /** The failure's class (ADR 0012) and its reason in a few words, as the lists and the end line say it. */
 export function failure(
   item: DownloadBatchItemResult,
@@ -280,16 +311,21 @@ export function failure(
 ): Pick<SchoolBatchResults["failures"][number], "cls" | "reason"> {
   if (content === "supplements") {
     const code = item.supplements?.find((file) => file.status !== "saved" && file.reason)?.reason;
-    return { cls: classifyFailureCode(code), reason: schoolShortReason(code, "附录没下载成功") };
+    // Its files no fault of their own (none listed, no rule for the site), its Markdown asked for and not made: the
+    // Markdown's reason, what failed it (partsSaved; wintest44 s5a).
+    if (item.markdown && item.markdown.status !== "ok" && (!code || code === "supplements_not_supported")) return said(markdownMissing(item.markdown));
+    return { cls: classifyFailureCode(code), reason: supplementShortReason(code) };
   }
   // The Markdown alone: why it was not saved (no PDF stands in for it, user 2026-11-16).
   if (content === "markdown" && item.markdown && !item.attempts.some((attempt) => attempt.code === "batch_stopped")) {
-    return markdownMissing(item.markdown);
+    return said(markdownMissing(item.markdown));
   }
   const entitled = [...item.attempts].reverse().find((attempt) => attempt.stage === "entitled_access");
   if (entitled && (entitled.status === "error" || entitled.code === "batch_stopped")) {
     // No access with every saved school tried (没权限时换下一所学校, user 2026-11-21).
-    const reason = entitled.schools ? `${entitled.schools} 所学校都没有权限` : schoolShortReason(entitled.code);
+    // A verification the program does not know said as such (record 651).
+    const reason = entitled.schools ? `${entitled.schools} 所学校都没有权限`
+      : unrecognisedVerification(entitled.code, entitled) ? "没认出的人机验证" : schoolShortReason(entitled.code);
     return { cls: classifyFailureCode(entitled.code), reason };
   }
   // Institutional access never ran for this item.

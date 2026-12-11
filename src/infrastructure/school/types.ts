@@ -1,5 +1,5 @@
 import type { FailureClass } from "../runlog/failureClass.js";
-import type { CapturedFulltextPage } from "../../capabilities/download/types.js";
+import type { CapturedFulltextPage } from "../../models/DownloadResult.js";
 import type { SchoolProgressStage } from "./SchoolProgress.js";
 import type { CnkiSearchOutcome, CnkiSearchRequest } from "./cnki.js";
 
@@ -64,6 +64,13 @@ export interface SchoolBatchUpdate {
    */
   switchTo?: string;
   /**
+   * The batch waits for publishers' hourly limits (the user's setting): each publisher as the backend named it and when
+   * its hour lets the next paper go, the first to go first. The window says so and offers 终止; [] clears it. With
+   * ``current``, the paper waiting in place (one after another); without, none (the lane's papers wait, nothing
+   * downloading). Only to a backend that declares it.
+   */
+  hourly?: SchoolHourlyHold[];
+  /**
    * The report says nothing but ``later`` and ``switchTo``: a backend that does not declare them is not sent it, nor is
    * a backend process started for it.
    */
@@ -80,7 +87,7 @@ export interface SchoolBatchLater {
   blocked: number;
   /** While some are blocked: when the first paused publisher's papers are tried again (epoch ms). */
   blockedAt?: number;
-  /** 学校登录中途失效: waiting for 登录并继续. */
+  /** 学校登录已过期: waiting for 登录并继续. */
   login: number;
   /**
    * Each kind's papers by DOI: the window's 重试 list names them, and 剩余 lists those not started without them (user,
@@ -94,6 +101,14 @@ export interface SchoolHeldPublisher {
   key: string;
   name: string;
   count: number;
+}
+
+/** A publisher whose hourly limit holds a batch (``SchoolBatchUpdate.hourly``). */
+export interface SchoolHourlyHold {
+  /** As the backend named it (an attempt's ``hourlyPublisher``). */
+  publisher: string;
+  /** When its hour lets the next paper go (epoch ms). */
+  until: number;
 }
 
 /** What the user asked of a batch in its window since the last report. */
@@ -146,7 +161,7 @@ export interface SchoolBatchPaper {
   supplement_cls?: FailureClass;
   supplement_reason?: string;
   cls?: FailureClass;
-  /** Failed: a few words, e.g. 学校没有订阅. */
+  /** Failed: a few words, e.g. 学校没有权限. */
   reason?: string;
 }
 
@@ -189,7 +204,7 @@ export interface SchoolBatchResults {
   source_details?: Array<[string, string]>;
   failures: Array<{
     cls: FailureClass;
-    /** A few words, e.g. 学校没有订阅. */
+    /** A few words, e.g. 学校没有权限. */
     reason: string;
     title?: string;
     journal?: string;
@@ -222,6 +237,11 @@ export interface SchoolBatchResults {
    * (user, 2026-11-17): grouped by the first thing short, the note saying all of it.
    */
   markdown_doubts?: Array<{ reason: string; note: string; title?: string; journal?: string; doi?: string }>;
+  /**
+   * Saved with a PDF whose first page did not show it is this paper (PDF 待核对, the user 2026-12-11): counted saved, to
+   * be looked over. A backend that does not know it drops it.
+   */
+  pdf_reviews?: Array<{ reason: string; title?: string; journal?: string; doi?: string }>;
 }
 
 export interface SchoolDownloadRequest {
@@ -313,11 +333,15 @@ export interface SchoolTrace {
   loginWaitPage?: string;
   /** The kind of the last verification page the paper waited on (a key of CHALLENGE_TYPE_LABELS). */
   challengeType?: string;
+  /** That page's site, a host name only: a verification the program does not know is named by it. */
+  challengeHost?: string;
   /**
    * The backend's watchdog ended its browser calls during this download, also when its PDF was
    * saved: every later call of that backend fails at once, so the next download starts another.
    */
   browserStopped?: boolean;
+  /** The school a saved PDF's download signed in with, the default one too: the run log names it. */
+  school?: string;
   record?: string;
   diagnostic?: string;
 }
@@ -445,7 +469,7 @@ export interface SchoolBackend {
   cnkiSearch?(request: CnkiSearchRequest): Promise<CnkiSearchOutcome>;
 }
 
-export interface SchoolMcpClientOptions {
+export interface SchoolBackendClientOptions {
   /** The backend executable, or how to read it when a process starts (the config can change
    * in between: an update after an upgrade installs the backend at a new path). */
   command?: string | (() => string);

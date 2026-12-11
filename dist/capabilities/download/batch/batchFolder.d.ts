@@ -1,6 +1,5 @@
 import { type RunLedger } from "../../../infrastructure/runlog/RunLedger.js";
 import { type LedgerPaper } from "./resume.js";
-export declare const RUN_FOLDER = "_run";
 export declare const INDEX_FILE = "article_index.csv";
 /** A batch folder's name as given ("Osteoarthritis Cartilage_2024-2026"), safe on every system; undefined when none is left. */
 export declare function batchFolderName(name: string | undefined): string | undefined;

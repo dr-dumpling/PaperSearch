@@ -86,6 +86,43 @@ describe("skill CLI commands", () => {
     expect(extraOutput.targets[0].extraFiles).toEqual(["LOCAL.md"]);
   });
 
+  it("leaves the Skill to WorkBuddy when only WorkBuddy has it", () => {
+    const workBuddy = join(tempRoot, ".workbuddy", "skills", "papersearch");
+    mkdirSync(workBuddy, { recursive: true });
+    writeFileSync(join(workBuddy, "SKILL.md"), "---\nname: papersearch\nversion: 0.9.1\n---\n");
+
+    // what the progress capsule's 更新 runs: ok, nothing installed anywhere
+    const update = runCli(["skills", "update", "--skills-root", tempRoot]);
+    expect(update.status).toBe(0);
+    const output = JSON.parse(update.stdout);
+    expect(output.ok).toBe(true);
+    expect(output.installedCount).toBe(0);
+    expect(output.workbuddy).toEqual({ path: workBuddy, version: "0.9.1" });
+    expect(output.note).toContain("WorkBuddy");
+    for (const dir of [".agents", ".codex", ".claude", ".cursor"]) {
+      expect(existsSync(join(tempRoot, dir))).toBe(false);
+    }
+
+    const status = JSON.parse(runCli(["skills", "status", "--skills-root", tempRoot]).stdout);
+    expect(status.targets).toEqual([]);
+    expect(status.workbuddy.path).toBe(workBuddy);
+
+    // a tool named is installed as before
+    const named = JSON.parse(runCli(["skills", "update", "--targets", "claude", "--skills-root", tempRoot]).stdout);
+    expect(named.installedCount).toBe(1);
+    expect(named.workbuddy).toBeUndefined();
+  });
+
+  it("leaves out a proxy on this computer that has closed, before connecting", () => {
+    // Port 9 (discard) has no listener on a test machine: the connection is refused.
+    const result = runCli(["skills", "status", "--targets", "agents", "--skills-root", tempRoot], {
+      HTTPS_PROXY: "http://127.0.0.1:9",
+      HTTP_PROXY: "http://127.0.0.1:9",
+    });
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain("本机代理 127.0.0.1:9 连不上，这次不经它联网");
+  });
+
   it("runs mock smoke checks without network access", () => {
     const marker = join(tempRoot, "scan-marker.log");
     const binDir = join(tempRoot, "bin");

@@ -1,9 +1,10 @@
 import axios, { AxiosInstance } from 'axios';
 import { Paper, PaperFactory } from '../models/Paper.js';
-import { PaperSource, SearchOptions, DownloadOptions, PlatformCapabilities } from './PaperSource.js';
+import { PaperSource, SearchOptions, DownloadOptions, PlatformCapabilities, withSearchInfo } from './PaperSource.js';
+import { ErrorHandler } from '../infrastructure/http/ErrorHandler.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
 import { downloadPdfFromUrl, safeFilename } from '../infrastructure/pdf/PdfDownload.js';
-import { PDFExtractor } from '../utils/PDFExtractor.js';
+import { PDFExtractor } from '../infrastructure/pdf/PDFExtractor.js';
 
 interface EuropePmcUrl {
   documentStyle?: string;
@@ -18,8 +19,9 @@ interface EuropePmcItem {
   doi?: string;
   doiId?: string;
   pubYear?: string;
-  pubMonth?: string;
-  pubDay?: string;
+  /** A preprint's posting day; a paper's earliest online or print date (`2025-05-19`). */
+  firstPublicationDate?: string;
+  journalInfo?: { printPublicationDate?: string; journal?: { title?: string } };
   authorList?: { author?: Array<{ fullName?: string }> | string[] };
   fullTextUrlList?: { fullTextUrl?: EuropePmcUrl[] | EuropePmcUrl };
   journalTitle?: string;
@@ -54,27 +56,72 @@ export class EuropePMCSearcher extends PaperSource {
       fullText: true,
       citations: true,
       requiresApiKey: false,
-      supportedOptions: ['maxResults', 'year']
+      supportedOptions: ['maxResults', 'year', 'author', 'sortBy']
     };
   }
 
-  async search(query: string, options: SearchOptions = {}): Promise<Paper[]> {
+  /** `clauses`: the caller's own, joined with AND (bioRxiv: `SRC:PPR`, `PUBLISHER:"bioRxiv"`). */
+  async search(query: string, options: SearchOptions = {}, clauses: string[] = []): Promise<Paper[]> {
     try {
-      const response = await this.client.get('/search', {
-        params: {
-          query,
-          pageSize: Math.min(options.maxResults || 10, 100),
-          format: 'json',
-          resultType: 'core',
-          ...(options.year ? { year: options.year } : {})
-        }
-      });
+      // Europe PMC has no year or author parameter: they go into the query itself.
+      const limits = [...clauses, EuropePMCSearcher.yearClause(options.year), EuropePMCSearcher.authorClause(options.author)].filter(Boolean);
+      const words = options.sortBy === 'date' || options.sortBy === 'citations' ? EuropePMCSearcher.inTitleAbstract(query) : query;
+      const params = {
+        query: limits.length ? `(${words}) AND ${limits.join(' AND ')}` : words,
+        pageSize: Math.min(options.maxResults || 10, 100),
+        format: 'json',
+        resultType: 'core',
+        // Its own relevance (which puts recent papers first) unless the newest or the most cited are asked for.
+        ...(options.sortBy === 'date' ? { sort: 'P_PDATE_D desc' } : {}),
+        ...(options.sortBy === 'citations' ? { sort: 'CITED desc' } : {})
+      };
+      // Europe PMC's search is slow at times (tens of seconds) and answers 503 now and then;
+      // a 5xx or a timeout is tried again three times, a few seconds apart, before the search
+      // counts as failed (2026-12-07: 503s came in runs; two quick retries were not enough).
+      const response = await ErrorHandler.retryWithBackoff(
+        () => this.client.get('/search', { params }),
+        { maxRetries: 3, initialDelayMs: 2000, context: 'Europe PMC search' }
+      );
 
       const results = response.data?.resultList?.result || [];
-      return results.map((item: EuropePmcItem) => this.parseItem(item)).filter(Boolean) as Paper[];
+      const hits = Number(response.data?.hitCount);
+      const papers = results.map((item: EuropePmcItem) => this.parseItem(item)).filter(Boolean) as Paper[];
+      return withSearchInfo(papers, Number.isFinite(hits) ? { hits } : {});
     } catch (error) {
       this.handleHttpError(error, 'search');
     }
+  }
+
+  /** `2020` → `PUB_YEAR:2020`; `2018-2022` → `PUB_YEAR:[2018 TO 2022]`; `2018-` → from 2018 on. */
+  static yearClause(year?: string): string | undefined {
+    const match = (year || '').trim().match(/^(\d{4})(?:\s*-\s*(\d{4})?)?$/);
+    if (!match) return undefined;
+    if (!(year || '').includes('-')) return `PUB_YEAR:${match[1]}`;
+    return `PUB_YEAR:[${match[1]} TO ${match[2] || '3000'}]`;
+  }
+
+  /**
+   * The newest or the most cited are matched in the title or abstract, as PubMed's are: ordered by
+   * date or citations over every field, which takes in the full text, "sarcopenia resistance
+   * training" listed heart disease statistics and pneumonia among 17,089 matches; in the title or
+   * abstract, 998, on the topic (2026-12-08). A query with its own fields, operators, quotes or
+   * brackets is left as it is.
+   */
+  static inTitleAbstract(query: string): string {
+    const text = query.trim();
+    if (!text || /\b(AND|OR|NOT)\b|["()[\]]|\b[A-Z_]{2,}:/.test(text)) return text;
+    return `TITLE_ABS:(${text})`;
+  }
+
+  /**
+   * `Hunter` → `AUTH:"Hunter"`. A surname, "Hunter DJ" or "David J Hunter" all match; "Hunter, David"
+   * matched nothing (2026-12-08), so a name written surname first with a comma is turned round.
+   */
+  static authorClause(author?: string): string | undefined {
+    const name = (author || '').replace(/["()]/g, ' ').trim();
+    if (!name) return undefined;
+    const [surname, given] = name.split(/\s*,\s*/, 2);
+    return `AUTH:"${(given ? `${given} ${surname}` : name).replace(/\s+/g, ' ')}"`;
   }
 
   async downloadPdf(paperId: string, options: DownloadOptions = {}): Promise<string> {
@@ -121,7 +168,9 @@ export class EuropePMCSearcher extends PaperSource {
       pdfUrl,
       url: landingUrl,
       source: 'europepmc',
-      journal: item.journalTitle || '',
+      // The core results name the journal in `journalInfo` only; `journalTitle` is the lite results'
+      // field, and read alone it left every journal empty (until 2026-12-08).
+      journal: item.journalInfo?.journal?.title || item.journalTitle || '',
       keywords: Array.isArray(keywords) ? keywords : keywords ? [keywords] : [],
       citationCount: Number(item.citedByCount || 0),
       year: item.pubYear ? Number(item.pubYear) || undefined : undefined,
@@ -164,11 +213,14 @@ export class EuropePMCSearcher extends PaperSource {
       .filter(Boolean);
   }
 
+  /**
+   * When it first came out: a preprint's posting day, a paper's earliest online or print date. The
+   * core results have no month or day besides these, and every paper (and every bioRxiv and medRxiv
+   * preprint, searched through here) showed as the 1st of January of its year (until 2026-12-08).
+   */
   private parsePublicationDate(item: EuropePmcItem): Date | null {
-    if (!item.pubYear) return null;
-    const month = String(item.pubMonth || '1').padStart(2, '0');
-    const day = String(item.pubDay || '1').padStart(2, '0');
-    return this.parseDate(`${item.pubYear}-${month}-${day}`);
+    return this.parseDate(item.firstPublicationDate || item.journalInfo?.printPublicationDate || '')
+      ?? (item.pubYear ? this.parseDate(item.pubYear) : null);
   }
 
   private findPdfUrl(item: EuropePmcItem): string {

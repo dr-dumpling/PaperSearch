@@ -1,5 +1,5 @@
 import { PaperFactory } from '../models/Paper.js';
-import { PaperSource } from './PaperSource.js';
+import { PaperSource, searchInfoOf, withSearchInfo } from './PaperSource.js';
 import { DBLPSearcher } from './DBLPSearcher.js';
 const USENIX_TERMS = [
     'usenix',
@@ -37,10 +37,12 @@ export class USENIXSearcher extends PaperSource {
             ...options,
             maxResults: Math.min(Math.max(maxResults * 4, 40), 100)
         });
-        return dblpResults
+        const papers = dblpResults
             .filter(paper => this.isUsenixPaper(paper))
             .map(paper => this.toUsenixPaper(paper))
             .slice(0, maxResults);
+        const notApplied = searchInfoOf(dblpResults)?.notApplied;
+        return withSearchInfo(papers, notApplied ? { notApplied } : {});
     }
     async downloadPdf(_paperId, _options = {}) {
         throw new Error('USENIX search returns metadata only; use returned URLs or download_with_fallback.');

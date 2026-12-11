@@ -205,7 +205,7 @@ export class IACRSearcher extends PaperSource {
                     categories: categories,
                     keywords: [],
                     citationCount: 0,
-                    year: updatedDate?.getFullYear(),
+                    year: updatedDate?.getUTCFullYear(),
                     extra: {
                         iacrId: paperId
                     }
@@ -310,7 +310,7 @@ export class IACRSearcher extends PaperSource {
                 categories: [],
                 keywords: keywords,
                 citationCount: 0,
-                year: publishedDate.getFullYear(),
+                year: publishedDate.getUTCFullYear(),
                 extra: {
                     iacrId: paperId,
                     publicationInfo: publicationInfo,

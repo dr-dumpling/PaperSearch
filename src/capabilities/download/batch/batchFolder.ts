@@ -8,8 +8,8 @@
  *   _run/batch.log              each run's progress lines, one after another
  *   _run/<run id>/              each run's records as the run ledger writes them (run.json,
  *                               items.jsonl, timeline.log, records/), 接着下 runs too
- *   _run/article_index.csv      every paper of the batch and how it went, as of its latest run
- *                               (its paths from the batch folder)
+ *   _run/article_index.csv      every paper of the batch and how it went (成功, 失败, 已终止), as of
+ *                               its latest run (its paths from the batch folder)
  *
  * Kept up as the batch goes: the run's files as they are written, the list every 25 papers
  * and at the end. Writing them never changes a download.
@@ -18,11 +18,11 @@ import { proFeatures } from "../../../config/edition.js";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { resolveRunLogRoot, type RunLedger } from "../../../infrastructure/runlog/RunLedger.js";
+import { RUN_FOLDER } from "../../../infrastructure/runlog/runFolder.js";
 import { markdownDoubt, markdownMissing } from "../content/markdown/shortfall.js";
 import { latestPapers, type LedgerPaper } from "./resume.js";
-import { schoolShortReason } from "../../../infrastructure/school/index.js";
+import { schoolReasonDetail, schoolReasonWithDetail, schoolShortReason, supplementShortReason } from "../../../infrastructure/school/index.js";
 
-export const RUN_FOLDER = "_run";
 export const INDEX_FILE = "article_index.csv";
 /** The list is written again after this many papers. */
 const INDEX_EVERY = 25;
@@ -131,6 +131,22 @@ const SOURCES: Readonly<Record<string, string>> = {
   preprint: "开放下载 · 预印本",
 };
 
+/** A wording with its own cause after it (the user, 2026-12-11: merged wordings, each code's cause kept in the list). */
+function withCause({ reason, detail }: { reason: string; detail?: string }): string {
+  return detail && detail !== reason ? `${reason}（${detail}）` : reason;
+}
+
+/** A supplementary file's reason with its cause; one said 附录没下载成功 in place of the PDF's words has none. */
+function fileReason(code: string): string {
+  const reason = supplementShortReason(code);
+  return withCause({ reason, ...(reason === schoolShortReason(code, "") ? { detail: schoolReasonDetail(code) } : {}) });
+}
+
+function markdownReason(markdown: NonNullable<LedgerPaper["markdown"]>): string {
+  return withCause(markdownMissing({ status: markdown.status, code: markdown.code, message: "",
+    ...(markdown.tablesPrepared ? { tablesPrepared: markdown.tablesPrepared } : {}) } as Parameters<typeof markdownMissing>[0]));
+}
+
 function supplementsCell(paper: LedgerPaper): string {
   const files = paper.supplements;
   if (!files) return "";
@@ -138,8 +154,8 @@ function supplementsCell(paper: LedgerPaper): string {
   const saved = files.filter((file) => file.status === "saved").length;
   if (saved === files.length) return `已保存 ${saved}`;
   const reason = files.find((file) => file.status !== "saved")?.reason ?? "";
-  if (reason === "supplements_not_supported") return saved ? `已保存 ${saved}/${files.length}` : schoolShortReason(reason);
-  return `已保存 ${saved}/${files.length}：${schoolShortReason(reason, "附录没下载成功")}`;
+  if (reason === "supplements_not_supported") return saved ? `已保存 ${saved}/${files.length}` : fileReason(reason);
+  return `已保存 ${saved}/${files.length}：${fileReason(reason)}`;
 }
 
 function markdownCell(paper: LedgerPaper): string {
@@ -151,7 +167,37 @@ function markdownCell(paper: LedgerPaper): string {
     const doubt = markdownDoubt({ status: "ok", possiblyMissing: markdown.possiblyMissing, missingFigures: markdown.missingFigures });
     return doubt ? `已保存（${doubt.note}）` : "已保存";
   }
-  return `未生成：${markdownMissing({ status: markdown.status, code: markdown.code, message: "" } as Parameters<typeof markdownMissing>[0]).reason}`;
+  return `未生成：${markdownReason(markdown)}`;
+}
+
+/**
+ * A paper the user's stop left undone (已终止, as the window's finished card and the batch's last line say it): where the
+ * stop found it. Windows, 2026-12-10: the paper waiting for its publisher's hour was listed 失败 · 达到每小时下载上限,
+ * those not reached 失败 with no reason.
+ */
+function stoppedReason(paper: LedgerPaper): string {
+  if (paper.reason === "rate_limited") return "等每小时下载上限时终止";
+  // Its visit under way: the backend's stop, the files' visit or the page's for the Markdown cut short.
+  if (paper.reason === "batch_stopped" || paper.reason === "supplements_failed" || paper.markdown?.code === "batch_stopped") return "下载中途终止";
+  return "终止时还没轮到";
+}
+
+/**
+ * Why a paper not saved failed: its last failed step's code, in a few words; none (its files skipped as having no rule
+ * for the site, or none listed), its Markdown's reason (a paper of a batch of the files and the Markdown, wintest44).
+ */
+function failedReason(paper: LedgerPaper): string {
+  if (paper.reason) return schoolReasonWithDetail(paper.reason, paper.reason);
+  const markdown = paper.markdown;
+  return markdown && markdown.status !== "ok" ? markdownReason(markdown) : "";
+}
+
+/**
+ * A paper saved with a PDF its first page did not confirm (成功（待核对）): what to do, its PDF in the pdf column (one
+ * recorded before 2026-12-11 is in the run's diagnostics alone).
+ */
+function toReviewNote(paper: LedgerPaper): string {
+  return paper.path ? "PDF 首页没认出这篇，请打开看一眼是不是这篇" : "PDF 首页没认出这篇，文件在运行记录的诊断文件夹，请打开看一眼";
 }
 
 function csvCell(value: string | number): string {
@@ -187,15 +233,17 @@ export function writeIndex(folder: string): void {
     if (!papers.length) return;
     const within = (path: string) => (path && isAbsolute(path) ? relative(folder, path) : path).replace(/\\/g, "/");
     const rows = papers.map((paper, offset) => {
-      const pdf = paper.status === "ok" && /\.pdf$/i.test(paper.path) ? within(paper.path) : "";
+      // A PDF to check recorded before 2026-12-11: where it is kept (the run's diagnostics, outside the batch folder).
+      const pdf = paper.status === "ok" && /\.pdf$/i.test(paper.path) ? within(paper.path) : paper.review ?? "";
       // The paper's folder: its PDF's, or its Markdown's (markdown/article.md inside it).
       const inside = paper.status === "ok" && paper.path ? join(paper.path, "..")
         : paper.markdownFile ? join(paper.markdownFile, "..", "..") : "";
       const paperFolder = inside ? within(inside) : "";
-      return [offset + 1, paper.doi, paper.title, paper.status === "ok" ? "成功" : "失败", pdf,
+      const status = paper.status === "ok" ? (paper.review ? "成功（待核对）" : "成功") : paper.stopped ? "已终止" : "失败";
+      return [offset + 1, paper.doi, paper.title, status, pdf,
         paper.source ? SOURCES[paper.source] ?? "开放下载 · 开放获取" : "",
         supplementsCell(paper), markdownCell(paper),
-        paper.status !== "ok" ? schoolShortReason(paper.reason, paper.reason ?? "") : "",
+        paper.status === "ok" ? (paper.review ? toReviewNote(paper) : "") : paper.stopped ? stoppedReason(paper) : failedReason(paper),
         paperFolder === "." ? "" : paperFolder];
     });
     const header = ["index", "doi", "title", "status", "pdf", "source", "supplements", "markdown", "reason", "folder"];

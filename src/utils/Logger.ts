@@ -9,17 +9,7 @@ export function logDebug(...args: any[]): void {
   }
 }
 
-export function logInfo(...args: any[]): void {
-  if (shouldSuppressLogs()) return;
-  console.error(...args);
-}
-
 export function logWarn(...args: any[]): void {
-  if (shouldSuppressLogs()) return;
-  console.error(...args);
-}
-
-export function logError(...args: any[]): void {
   if (shouldSuppressLogs()) return;
   console.error(...args);
 }

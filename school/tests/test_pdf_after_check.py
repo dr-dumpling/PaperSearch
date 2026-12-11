@@ -84,10 +84,10 @@ class CheckAtPdfAddress:
         # The user's visible browser; nothing leaves the fixture.
         d = PublisherBatchDownloader({}, profile=case.profile, require_interactive_browser=True,
                                      login_timeout_sec=8, pdf_timeout_sec=10)
-        d.SUSPECT_UNKNOWN_GRACE_SEC = 2
-        d._fetch_pdf_url = Mock(return_value=(None, "", None))
+        d.waits.verification.SUSPECT_UNKNOWN_GRACE_SEC = 2
+        d.pdf_fetcher._fetch_pdf_url = Mock(return_value=(None, "", None))
         result = DownloadResult(doi=case.doi, status="failed", article_url=case.article)
-        return d._capture_pdf(self.page, case.doi, result), result
+        return d.pdf_step.capture_pdf(self.page, case.doi, result), result
 
     def test_the_pdf_after_the_check_is_captured(self):
         for case in (KARGER, SPRINGER):

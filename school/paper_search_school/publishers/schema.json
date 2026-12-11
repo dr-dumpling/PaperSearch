@@ -118,6 +118,10 @@
             "type": "string"
           }
         },
+        "no_school_login": {
+          "type": "string",
+          "description": "why the site offers no school login (member or subscriber accounts only, institutions by network address); set = the login ends at once as no_institution_entry"
+        },
         "platform": {
           "type": "string",
           "description": "platform label; no download code reads it; omitted = generic"

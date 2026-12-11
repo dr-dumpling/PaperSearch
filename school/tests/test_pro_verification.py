@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from paper_search_school import school_login
+from paper_search_school.schools import school_login
 from paper_search_school.browser.challenge import pro, continuation
 from paper_search_school.browser.challenge.services import solver
 

@@ -1,11 +1,14 @@
 import { normalizeArxivId } from '../../../../../../infrastructure/arxiv.js';
 import type { UnpaywallSearcher } from '../../../../../../platforms/UnpaywallSearcher.js';
-import { downloadPdfFromUrl, safeFilename } from '../../../../../../infrastructure/pdf/PdfDownload.js';
-import { oaHostPolicy } from '../oaHosts.js';
+import { downloadPdfFromUrl, PdfNotReturnedError, safeFilename } from '../../../../../../infrastructure/pdf/PdfDownload.js';
+import { readLandingPage } from '../landingPage.js';
+import { browserFallsBack, oaHostPolicy, openCopyFailureCode, type OpenCopyFailure } from '../oaHosts.js';
 import type { DownloadTier, DownloadTierContext, DownloadTierResult } from '../../DownloadTier.js';
 
 const CANDIDATE_TIMEOUT_MS = 30_000;
 const MAX_HTTP_CANDIDATES = 4;
+/** Pages read for the PDF they declare, a paper: locations given as pages, and locations that answered with one. */
+const MAX_PAGES = 2;
 
 export function createUnpaywallTier(): DownloadTier {
   return {
@@ -34,8 +37,9 @@ async function tryUnpaywall(context: DownloadTierContext): Promise<DownloadTierR
       return { status: 'skipped', message: 'No OA PDF URL found or email not configured.' };
     }
     const browserHosts = new Set<string>();
-    const errors: string[] = [];
+    const failures: OpenCopyFailure[] = [];
     let tried = 0;
+    let pagesRead = 0;
     // A published copy, even one only a browser can fetch, beats an accepted or
     // submitted manuscript: earlier versions are used only when none exists.
     const usable = candidates.filter((candidate) => {
@@ -47,6 +51,7 @@ async function tryUnpaywall(context: DownloadTierContext): Promise<DownloadTierR
       return policy !== 'excluded' && policy !== 'preprint';
     });
     const publishedOnly = usable.some((candidate) => candidate.version === 'publishedVersion');
+    const filename = `unpaywall_${safeFilename(context.doi)}`;
     for (const candidate of usable) {
       const policy = oaHostPolicy(candidate.url);
       if (publishedOnly && candidate.version !== 'publishedVersion') continue;
@@ -56,14 +61,44 @@ async function tryUnpaywall(context: DownloadTierContext): Promise<DownloadTierR
         continue;
       }
       if (tried >= MAX_HTTP_CANDIDATES) break;
+      // A location given only as its page: the PDF that page declares (at most MAX_PAGES pages a paper).
+      let pdfUrl = candidate.url;
+      let page: string | undefined;
+      if (candidate.page) {
+        if (pagesRead >= MAX_PAGES) continue;
+        pagesRead += 1;
+        page = candidate.url;
+        pdfUrl = await declaredPdf(candidate.url);
+        if (!pdfUrl) {
+          failures.push({ host, message: 'its page declares no PDF', kind: 'web_page' });
+          continue;
+        }
+      }
       tried += 1;
       try {
-        const path = await downloadPdfFromUrl(candidate.url, context.savePath, `unpaywall_${safeFilename(context.doi)}`, {
-          timeoutMs: CANDIDATE_TIMEOUT_MS
-        });
-        return { status: 'ok', path, message: path, trace: { ...candidate } };
+        const path = await downloadPdfFromUrl(pdfUrl, context.savePath, filename, { timeoutMs: CANDIDATE_TIMEOUT_MS });
+        return { status: 'ok', path, message: path, trace: { ...candidate, ...(page ? { page, pdfUrl } : {}) } };
       } catch (error) {
-        errors.push(`${host}: ${error instanceof Error ? error.message : String(error)}`);
+        const kind = error instanceof PdfNotReturnedError ? error.kind : undefined;
+        const message = error instanceof Error ? error.message : String(error);
+        if (kind && browserFallsBack(pdfUrl)) {
+          browserHosts.add(new URL(pdfUrl).hostname);
+          continue;
+        }
+        // A location that answered with its record's page, not its PDF (HAL, DSpace): the PDF it declares.
+        const declared = !page && kind === 'web_page' && pagesRead < MAX_PAGES ? (pagesRead += 1, await declaredPdf(pdfUrl)) : '';
+        if (declared) {
+          try {
+            const path = await downloadPdfFromUrl(declared, context.savePath, filename, { timeoutMs: CANDIDATE_TIMEOUT_MS });
+            return { status: 'ok', path, message: path, trace: { ...candidate, page: pdfUrl, pdfUrl: declared } };
+          } catch (retry) {
+            const retryKind = retry instanceof PdfNotReturnedError ? retry.kind : undefined;
+            if (retryKind && browserFallsBack(declared)) browserHosts.add(new URL(declared).hostname);
+            else failures.push({ host: new URL(declared).hostname, message: retry instanceof Error ? retry.message : String(retry), kind: retryKind });
+            continue;
+          }
+        }
+        failures.push({ host: new URL(pdfUrl).hostname, message, kind });
       }
     }
     if (browserHosts.size > 0) {
@@ -71,14 +106,29 @@ async function tryUnpaywall(context: DownloadTierContext): Promise<DownloadTierR
         status: 'skipped',
         code: 'browser_only',
         message: `Open-access copy on ${[...browserHosts].join(', ')} needs a browser; left to entitled access.`,
-        ...(errors.length ? { trace: { errors } } : {})
+        ...(failures.length ? { trace: { errors: failures.map(describe) } } : {})
       };
     }
-    if (errors.length > 0) {
-      return { status: 'error', message: errors.join('; ') };
+    if (failures.length > 0) {
+      const code = openCopyFailureCode(failures);
+      return { status: 'error', ...(code ? { code } : {}), message: failures.map(describe).join('; ') };
     }
     return { status: 'skipped', message: 'No usable published OA PDF location; arXiv is deferred to the final preprint stage.' };
   } catch (error: any) {
     return { status: 'error', message: error?.message || String(error) };
   }
+}
+
+/** The PDF a location's page declares (citation_pdf_url) on a host plain requests may fetch; "" when none. */
+async function declaredPdf(pageUrl: string): Promise<string> {
+  try {
+    const landing = await readLandingPage(pageUrl);
+    return landing.pdfUrls.find((url) => url !== pageUrl && oaHostPolicy(url) === 'http') || '';
+  } catch {
+    return '';
+  }
+}
+
+function describe(failure: OpenCopyFailure): string {
+  return `${failure.host}: ${failure.message}`;
 }

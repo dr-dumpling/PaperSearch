@@ -1,4 +1,4 @@
-import type { DownloadStageRecord, DownloadWithFallbackResult } from "../../capabilities/download/types.js";
+import type { DownloadStageRecord, DownloadWithFallbackResult } from "../../models/DownloadResult.js";
 /**
  * Local record of every download run, so a failure can be traced afterwards:
  * which stages ran, how long each took, what the backend's browser reached and
@@ -19,13 +19,8 @@ export declare function resolveRunLogRoot(env?: Record<string, string | undefine
 export declare const RUN_KEEP_DAYS = 30;
 /** Remove the run folders started more than RUN_KEEP_DAYS ago; only run folders, nothing else in ``root``. */
 export declare function pruneOldRuns(root: string, now?: Date): string[];
-/**
- * The PaperSearch version this run ran with, kept in run.json: 接着下 downloads again a paper not supported then only
- * once PaperSearch has been updated since (resume.ts, user 2026-11-24). The command line sets it from its package.json
- * as it starts (cli.ts, as it does the edition); unset (tests), runs say none.
- */
-export declare function setPaperSearchVersion(value: string): void;
-export declare function paperSearchVersion(): string;
+/** The PaperSearch version a run ran with, kept in run.json (config/version.ts); unset (tests), runs say none. */
+export { paperSearchVersion, setPaperSearchVersion } from "../../config/version.js";
 export interface RunLedgerStart {
     kind: "download" | "download_batch";
     total: number;
@@ -72,7 +67,13 @@ export declare class RunLedger {
     static open(start: RunLedgerStart, env?: Record<string, string | undefined>, now?: Date): RunLedger | null;
     phase(text: string): void;
     stage(item: RunItem, record: DownloadStageRecord): void;
-    item(item: RunItem, result: DownloadWithFallbackResult): void;
+    /**
+     * ``result``'s line. ``stopped``: the user's stop left the paper undone (as the batch counts it, batchItems.recordItem),
+     * with how a failed stage's note reads then (undefined: as it is). The line says so, for the batch folder's list to
+     * write 已终止, not 失败, and no note says the batch goes on with the paper later (Windows 2026-12-10: a paper waiting for
+     * its publisher's hour when 终止 was pressed).
+     */
+    item(item: RunItem, result: DownloadWithFallbackResult, stopped?: (code: string | undefined) => string | undefined): void;
     /** Keeps a copy of run.json, items.jsonl and timeline.log in ``dir`` too, from now on. */
     mirrorTo(dir: string): void;
     /** Where the run's papers that went fine keep their backend records. */
@@ -95,6 +96,10 @@ export declare class RunLedger {
  * 2026-11-26: each failure listed the pictures of every paper before it in the batch as well, more each paper).
  */
 export declare function picturesOf(file: string, candidates: string[]): string[];
+/**
+ * Consecutive events of one state whose details differ only in their numbers become one, with its count. Events
+ * whose details say different things stay apart: two notes of a verification in a row ("service request", then the
+ * answer's clicks) were one event, the second's words lost (Emerald, Windows, 2026-12-08).
+ */
 export declare function collapseEvents(events: unknown[]): CollapsedEvent[];
-export {};
 //# sourceMappingURL=RunLedger.d.ts.map

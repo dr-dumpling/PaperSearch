@@ -1,4 +1,4 @@
-import type { Searchers } from "../../core/searchers.js";
+import type { Searchers } from "../../registry/searchers.js";
 import type { CnkiCondition, CnkiRecord, SchoolBackend } from "../../infrastructure/school/index.js";
 /** search_cnki: CNKI's search through the backend (school_cnki_search). */
 export declare function handleSearchCnki(args: {

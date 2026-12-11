@@ -15,13 +15,16 @@ export declare const NETWORK_POLL_MS = 15000;
  * Only the paper's own stages: a supplementary file not answered is not worth the paper again.
  */
 export declare const SITE_UNREACHABLE_CODE = "publisher_unreachable";
+/** The publisher's own maintenance or outage page (IEEE Xplore's "temporarily unavailable"): held the same way (review 2026-12-08). */
+export declare const SITE_UNAVAILABLE_CODE = "publisher_temporarily_unavailable";
 export declare const SITE_AGAIN_MS = 15000;
 /** doi.org or PubMed's E-utilities answering anything, any status: the network is up. */
 export declare function networkReachable(): Promise<boolean>;
 /**
  * "lost": the backend found neither doi.org nor PubMed; "suspect": a stage could not
  * reach its host (one site's trouble or the network's, the network to be looked at);
- * "site": the publisher's site did not answer the paper's own stage (``SITE_UNREACHABLE_CODE``).
+ * "site": the publisher's site did not answer the paper's own stage, or showed its own outage page
+ * (``SITE_UNREACHABLE_CODE``, ``SITE_UNAVAILABLE_CODE``).
  */
 export declare function networkSigns(result: DownloadWithFallbackResult): "lost" | "suspect" | "site" | undefined;
 export interface NetworkWatch {

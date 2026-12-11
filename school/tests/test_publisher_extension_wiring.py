@@ -30,7 +30,7 @@ class PublisherExtensionWiringTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        self.load_config = self.enterContext(patch("paper_search_school.config.load_config",
+        self.load_config = self.enterContext(patch("paper_search_school.settings.config.load_config",
                                                    side_effect=AssertionError("config forbidden")))
         self.launch = self.enterContext(patch("paper_search_school.browser.backend.launch_persistent_context",
                                               side_effect=AssertionError("browser forbidden")))
@@ -41,7 +41,6 @@ class PublisherExtensionWiringTests(unittest.TestCase):
                                                    return_value=self.downloader))
         self.external = self.enterContext(patch.object(bridge, "_try_external_instsci", return_value=None))
         self.resolve = self.enterContext(patch.object(bridge, "_resolve_doi", return_value=LANDING))
-        self.broker = self.enterContext(patch.object(bridge, "_try_session_broker", return_value=None))
         self.loaded = []
         real_load = extensions.load_publisher_profiles
         def load(config):
@@ -85,7 +84,7 @@ class PublisherExtensionWiringTests(unittest.TestCase):
         return bridge.try_institutional(doi, self.root / output, config)
 
     def assert_no_routes(self):
-        for route in (self.external, self.resolve, self.broker, self.constructor):
+        for route in (self.external, self.resolve, self.constructor):
             route.assert_not_called()
 
     def test_configured_profile_reaches_builtin_browser_with_the_same_mapping(self):
@@ -104,7 +103,7 @@ class PublisherExtensionWiringTests(unittest.TestCase):
         self.assertEqual(self.config, original)
         # The site the DOI resolves to is looked up in the same mapping; it is the same profile's.
         self.from_url.assert_called_once_with(LANDING, profiles=catalog)
-        self.downloader._launch_context.return_value.close.assert_called_once()
+        self.downloader.browser_session.launch_context.return_value.close.assert_called_once()
 
     def test_unknown_doi_uses_known_landing_host_in_the_same_loaded_mapping(self):
         unknown = "10.99999/unknown-prefix"

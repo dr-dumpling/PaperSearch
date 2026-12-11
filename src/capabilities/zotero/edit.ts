@@ -184,7 +184,7 @@ export async function editZotero(client: ZoteroClient, options: EditOptions): Pr
         if (!value) { same({ key: item.key, title: titleOf(item), change: "not a journal article" }); continue; }
         const fields = metricPatch(item.data, value, settings, true);
         const change = { key: item.key, title: titleOf(item), change: metricWords(fields) };
-        if (!Object.keys(fields).length) same({ ...change, change: Object.keys(value).length ? "already so" : "nothing found" });
+        if (!Object.keys(fields).length) same({ ...change, change: [value.impact, value.zone, value.citations].some(Boolean) ? "already so" : "nothing found" });
         else plan(change, () => applyMetrics(client, item.key, value, settings, true));
       }
       break;

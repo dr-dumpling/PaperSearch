@@ -1,6 +1,6 @@
 """Versioned optional Pro strategies, loaded through the existing Pro access boundary."""
 import logging
-from ... import school_login
+from ...schools import school_login
 
 log = logging.getLogger(__name__)
 API = 1

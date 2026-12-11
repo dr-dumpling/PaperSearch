@@ -22,7 +22,8 @@ export interface SkillAutoSyncOptions {
     now?: Date;
 }
 export interface SkillAutoSyncResult {
-    action: 'unchanged' | 'up_to_date' | 'updated' | 'not_installed' | 'failed';
+    /** workbuddy: the only copy is WorkBuddy's, which WorkBuddy updates itself. */
+    action: 'unchanged' | 'up_to_date' | 'updated' | 'not_installed' | 'workbuddy' | 'failed';
     notice?: string;
     updated?: SkillLocation[];
     backupDir?: string;

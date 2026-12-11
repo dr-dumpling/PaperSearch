@@ -1,7 +1,11 @@
-import { batchSaveFolder, handleDownloadBatch } from "../download/handler.js";
+import { batchSaveFolder, handleDownloadBatch } from "../download/index.js";
 import { namingOf, writeCnkiRecords } from "./records.js";
 function jsonTextResponse(text) {
     return { content: [{ type: "text", text }] };
+}
+/** A search that did not run or did not finish: a failed tool call (ok:false), not results (2026-12-09: it was ok:true). */
+function failedResponse(text) {
+    return { ...jsonTextResponse(text), isError: true };
 }
 /** CNKI sent the network to its overseas site, which PaperSearch does not use (school/paper_search_school/cnki.py). */
 const OVERSEAS = "cnki_overseas_site";
@@ -16,9 +20,9 @@ const NO_EXTENSION = "CNKI runs in the desktop extension's download browser (学
 /** search_cnki: CNKI's search through the backend (school_cnki_search). */
 export async function handleSearchCnki(args, backend) {
     if (!backend)
-        return jsonTextResponse(`CNKI search unavailable. ${NO_EXTENSION}`);
+        return failedResponse(`CNKI search unavailable. ${NO_EXTENSION}`);
     if (!backend.cnkiSearch)
-        return jsonTextResponse("CNKI search unavailable: this PaperSearch has no CNKI search.");
+        return failedResponse("CNKI search unavailable: this PaperSearch has no CNKI search.");
     const combined = !!(args.conditions?.length || args.yearFrom || args.yearTo || args.degree);
     const outcome = await backend.cnkiSearch({
         ...(args.query ? { query: args.query } : {}),
@@ -31,12 +35,12 @@ export async function handleSearchCnki(args, backend) {
         ...(args.degree ? { degree: args.degree } : {}),
     });
     if (outcome.kind === "update_needed") {
-        return jsonTextResponse("CNKI search unavailable: the desktop extension needs updating (paper-search school update)" +
+        return failedResponse("CNKI search unavailable: the desktop extension needs updating (paper-search school update)" +
             `${combined ? "; its CNKI search has no combined search (conditions, years, degree) yet"
                 : args.type && args.type !== "all" ? "; its CNKI search does not keep to one kind of literature yet" : ""}.`);
     }
     if (outcome.kind === "backend_unavailable") {
-        return jsonTextResponse(`CNKI search unavailable: ${outcome.readiness.message} (${outcome.readiness.code}). ${NO_EXTENSION}`);
+        return failedResponse(`CNKI search unavailable: ${outcome.readiness.message} (${outcome.readiness.code}). ${NO_EXTENSION}`);
     }
     if (outcome.kind === "failed") {
         const why = outcome.reason === "cnki_bad_conditions"
@@ -45,7 +49,7 @@ export async function handleSearchCnki(args, backend) {
                 ? " CNKI asked for a verification twice within ten minutes: stopped so that CNKI does not block the school's network; try again after ten minutes or more."
                 : outcome.reason === OVERSEAS ? ` ${OVERSEAS_ADVICE}`
                     : outcome.reason === BROWSER_MISSING ? ` ${BROWSER_ADVICE}` : "";
-        return jsonTextResponse(`CNKI search did not finish: ${outcome.reason}.${why}\n\n${JSON.stringify(outcome, null, 2)}`);
+        return failedResponse(`CNKI search did not finish: ${outcome.reason}.${why}\n\n${JSON.stringify(outcome, null, 2)}`);
     }
     const shown = outcome.total === undefined ? `${outcome.results.length}` : `${outcome.results.length} of ${outcome.total}`;
     return jsonTextResponse(`Found ${shown} CNKI papers (${outcome.expression ? `expression ${outcome.expression}` : `field ${outcome.field}`}` +

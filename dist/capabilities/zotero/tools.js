@@ -1,3 +1,5 @@
+import { handleZoteroDuplicates, handleZoteroEdit, handleZoteroExport, handleZoteroItem, handleZoteroItems, handleZoteroSave } from "./handler.js";
+import { ZoteroDuplicatesSchema, ZoteroEditSchema, ZoteroExportSchema, ZoteroItemSchema, ZoteroItemsSchema, ZoteroSaveSchema } from "./schemas.js";
 const NEEDS = "Zotero must be installed on this computer (it is opened when it is not running) with its option "
     + "\"Allow other applications on this computer to communicate with Zotero\" ticked (Settings → Advanced); "
     + "run `paper-search zotero` to see what is missing.";
@@ -122,4 +124,13 @@ export const ZOTERO_EDIT_TOOL = {
     },
 };
 export const ZOTERO_TOOLS = [ZOTERO_ITEMS_TOOL, ZOTERO_ITEM_TOOL, ZOTERO_DUPLICATES_TOOL, ZOTERO_EXPORT_TOOL, ZOTERO_SAVE_TOOL, ZOTERO_EDIT_TOOL];
+/** The Zotero tools, each with its arguments (none given: {}, where all are optional) and handler (core/tools.ts collects them). */
+export const ZOTERO_TOOL_DEFINITIONS = {
+    zotero_items: { tool: ZOTERO_ITEMS_TOOL, schema: ZoteroItemsSchema, argsOptional: true, handle: async (args) => handleZoteroItems(args) },
+    zotero_item: { tool: ZOTERO_ITEM_TOOL, schema: ZoteroItemSchema, handle: async (args) => handleZoteroItem(args) },
+    zotero_duplicates: { tool: ZOTERO_DUPLICATES_TOOL, schema: ZoteroDuplicatesSchema, argsOptional: true, handle: async (args) => handleZoteroDuplicates(args) },
+    zotero_export: { tool: ZOTERO_EXPORT_TOOL, schema: ZoteroExportSchema, argsOptional: true, handle: async (args) => handleZoteroExport(args) },
+    zotero_save: { tool: ZOTERO_SAVE_TOOL, schema: ZoteroSaveSchema, argsOptional: true, handle: async (args) => handleZoteroSave(args) },
+    zotero_edit: { tool: ZOTERO_EDIT_TOOL, schema: ZoteroEditSchema, handle: async (args) => handleZoteroEdit(args) },
+};
 //# sourceMappingURL=tools.js.map

@@ -1,4 +1,4 @@
-import type { Searchers } from '../../core/searchers.js';
+import type { Searchers } from '../../registry/searchers.js';
 export declare function handleGenericSearch(platform: string, args: any, searchers: Searchers): Promise<{
     content: {
         type: "text";

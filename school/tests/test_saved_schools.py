@@ -11,7 +11,7 @@ import shutil
 from pathlib import Path
 
 from paper_search_school.schools import saved as saved_schools
-from paper_search_school.report_sanitizer import Redactor
+from paper_search_school.diagnostics.report_sanitizer import Redactor
 from tests.test_cli_setup_login import SCHOOL_LIST, run_cli
 
 
@@ -92,6 +92,21 @@ class SavedSchoolsCliTests(unittest.TestCase):
         self.assertEqual((code, [s["name"] for s in out["schools"]]), (0, ["示例师范大学"]))
         code, out = self.cli("use", "示例")
         self.assertEqual(code, 0)  # the one saved school left
+
+    def test_forget_takes_the_schools_account_with_it(self):
+        # As the settings window's 移除 does (2026-12-10: the command line's left the account in the config).
+        self.cli("setup", "--carsi", "--institution", "Example Normal University")
+        self.cli("setup", "--carsi", "--institution", "Example University")
+        file = Path(self.data_dir) / "config.json"
+        saved = json.loads(file.read_text(encoding="utf-8"))
+        normal = next(entry["idp_entity_id"] for entry in saved["saved_schools"] if entry["school_name"] == "示例师范大学")
+        saved["school_logins"] = {normal: {"username": "u1", "password": "p1", "enabled": True, "off": ""},
+                                  saved["idp_entity_id"]: {"username": "u2", "password": "p2", "enabled": True, "off": ""}}
+        file.write_text(json.dumps(saved, ensure_ascii=False), encoding="utf-8")
+        code, out = self.cli("forget", "Example Normal University")
+        self.assertEqual(code, 0, out)
+        logins = json.loads(file.read_text(encoding="utf-8"))["school_logins"]
+        self.assertEqual(list(logins), [saved["idp_entity_id"]])  # the current school's stays
 
 
 if __name__ == "__main__":

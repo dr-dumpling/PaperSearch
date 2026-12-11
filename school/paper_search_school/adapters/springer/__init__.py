@@ -1,11 +1,35 @@
 """Springer Nature (link.springer.com, nature.com, BMC)."""
 from __future__ import annotations
 
+import re
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from ...engine.router import is_springer_article_pdf_url, is_supplementary_url
-from ..base import PublisherAdapter, SupplementLink, register
+from ...engine.router import is_supplementary_url
+from ..base import PublisherAdapter, SupplementLink, article_pdf_endpoint, register
+
+
+@article_pdf_endpoint
+def is_springer_article_pdf_url(url: str, doi: str = "") -> bool:
+    """Match Springer/Nature article endpoints, excluding their media attachments."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    path = unquote(parsed.path).lower()
+    expected = doi.strip().lower()
+    if parsed.scheme not in {"http", "https"}:
+        return False
+
+
+    # Open-access articles offer "<doi>_reference.pdf" (data-article-pdf="true")
+    # as their Download PDF; the plain "<doi>.pdf" is refused there.
+    if host == "link.springer.com":
+        match = re.fullmatch(r"/content/pdf/(10\.\d{4,9}/.+?)(?:_reference)?\.pdf", path)
+        return bool(match and (not expected or match.group(1) == expected))
+    if host == "nature.com" or host.endswith(".nature.com"):
+        match = re.fullmatch(r"/articles/([^/]+?)(?:_reference)?\.pdf", path)
+        return bool(match and (not expected or (expected.startswith("10.1038/")
+                    and match.group(1) == expected.split("/", 1)[1])))
+    return False
 
 # Every supplementary-file link on the page with its item's caption.
 _SUPPLEMENT_ROWS_JS = """() => [...document.querySelectorAll('a[href*="static-content.springer.com/esm/"]')].map(a => {
@@ -56,6 +80,7 @@ class SpringerNatureAdapter(PublisherAdapter):
     @classmethod
     def belongs_to_article(cls, url: str, doi: str, source_url: str) -> bool | None:
         return is_springer_article_pdf_url(url, doi)
+
     sso_selectors = ("a:has-text('Log in via an institution')", "button:has-text('Log in via an institution')")
     # --fulltext on Springer Nature's article template (nature.com, SpringerLink, BMC): the
     # body is .main-content in .c-article-body, which a page without access does not have;
@@ -101,7 +126,7 @@ class SpringerNatureAdapter(PublisherAdapter):
     # marked data-table-inlined; the converter writes it as the table. A page that does not
     # come in time, is not a table page (a challenge, a login) or names another table
     # leaves the link as it was. At most 30 tables, 5 s each, 12 s in all: the page read
-    # has 40 s (batch_capture.FULLTEXT_READ_SEC).
+    # has 50 s (fulltext_reader.py FulltextReader.FULLTEXT_READ_SEC).
     fulltext_prepare_js = r"""async () => {
       const deadline = Date.now() + 12000;
       const label = (text) => (((text || '').replace(/\s+/g, ' ').trim()

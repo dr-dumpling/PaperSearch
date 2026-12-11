@@ -1,9 +1,12 @@
 import axios from 'axios';
 import { PaperFactory } from '../models/Paper.js';
-import { PaperSource } from './PaperSource.js';
+import { PaperSource, withSearchInfo, yearRange, inTitleAbstract } from './PaperSource.js';
+import { ncbiKeylessPace } from './ncbiShared.js';
+import { ErrorHandler } from '../infrastructure/http/ErrorHandler.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
 import { downloadPdfFromUrl, safeFilename } from '../infrastructure/pdf/PdfDownload.js';
-import { PDFExtractor } from '../utils/PDFExtractor.js';
+import { downloadPmcPdf } from './pmcCloud.js';
+import { PDFExtractor } from '../infrastructure/pdf/PDFExtractor.js';
 export class PMCSearcher extends PaperSource {
     client;
     tool = process.env.NCBI_TOOL || 'papersearch';
@@ -31,21 +34,33 @@ export class PMCSearcher extends PaperSource {
     }
     async search(query, options = {}) {
         try {
-            const term = options.year ? `${query} AND ${options.year}[pdat]` : query;
-            const searchResponse = await this.client.get('/esearch.fcgi', {
+            // `2018-2022` was sent as `2018-2022[pdat]`, which matches nothing; PMC wants `2018:2022[pdat]`.
+            const years = yearRange(options.year);
+            // The newest first are matched in the title or abstract, not the full text (inTitleAbstract).
+            const words = options.sortBy === 'date' ? inTitleAbstract(query) : query;
+            const term = years ? `(${words}) AND ${years[0]}:${years[1] ?? 3000}[pdat]` : words;
+            // NCBI refuses (429) when PubMed and PubMed Central together go over its pace: tried again, as PubMed does.
+            const searchResponse = await PMCSearcher.ncbi(() => this.client.get('/esearch.fcgi', {
                 params: {
                     db: 'pmc',
                     term,
                     retmax: options.maxResults || 10,
                     retmode: 'json',
+                    // Without it PMC lists the newest matches of its full texts first, mostly unrelated papers.
+                    sort: options.sortBy === 'date' ? 'pub_date' : 'relevance',
                     tool: this.tool,
                     email: this.email
                 }
-            });
-            const ids = searchResponse.data?.esearchresult?.idlist || [];
+            }));
+            const found = searchResponse.data?.esearchresult || {};
+            const ids = found.idlist || [];
+            // How many PMC matched in all, and the query as PMC ran it.
+            const count = Number.parseInt(String(found.count ?? ''), 10);
+            const translation = typeof found.querytranslation === 'string' ? found.querytranslation.trim() : '';
+            const info = { ...(Number.isFinite(count) ? { hits: count } : {}), ...(translation ? { queryRun: translation } : {}) };
             if (ids.length === 0)
-                return [];
-            const summaryResponse = await this.client.get('/esummary.fcgi', {
+                return withSearchInfo([], info);
+            const summaryResponse = await PMCSearcher.ncbi(() => this.client.get('/esummary.fcgi', {
                 params: {
                     db: 'pmc',
                     id: ids.join(','),
@@ -53,30 +68,47 @@ export class PMCSearcher extends PaperSource {
                     tool: this.tool,
                     email: this.email
                 }
-            });
+            }));
             const result = summaryResponse.data?.result || {};
-            return ids.map(id => this.parseSummary(result[id])).filter(Boolean);
+            return withSearchInfo(ids.map(id => this.parseSummary(result[id])).filter(Boolean), info);
         }
         catch (error) {
             this.handleHttpError(error, 'search');
         }
     }
+    /** One E-utilities request at NCBI's keyless pace, tried again on a 429, a 5xx or a timeout. */
+    static ncbi(request) {
+        return ErrorHandler.retryWithBackoff(async () => {
+            await ncbiKeylessPace.waitForPermission();
+            return request();
+        }, { maxRetries: 2, initialDelayMs: 1000, context: 'PubMed Central search' });
+    }
     async downloadPdf(paperId, options = {}) {
         const pmcid = this.normalizePmcId(paperId);
-        const pdfUrls = await this.resolvePdfUrls(pmcid);
-        if (pdfUrls.length === 0) {
-            throw new Error(`PMC paper ${pmcid} does not expose a direct downloadable PDF URL. Some PMC viewer PDFs require browser proof-of-work; try Europe PMC, CORE, Unpaywall, or download_with_fallback.`);
-        }
+        const savePath = options.savePath || './downloads';
         const errors = [];
-        for (const pdfUrl of pdfUrls) {
+        // NCBI's own channels first (pmcCloud.ts): the PMC Article Datasets bucket, checked by its MD5, then Europe
+        // PMC's PDF service. The OA Web Service this asked before (oa.fcgi) was retired in August 2026 (NLM Technical
+        // Bulletin, 2026-02-17) and answered 404 for every article; the PMC site's own /pdf/ link needs a browser.
+        try {
+            const found = await downloadPmcPdf(pmcid, savePath, TIMEOUTS.DEFAULT);
+            if (found)
+                return found.path;
+            errors.push('no PDF in the PMC Article Datasets or from Europe PMC');
+        }
+        catch (error) {
+            errors.push(error?.message || String(error));
+        }
+        // Then the full-text links Europe PMC lists, often the publisher's own PDF.
+        for (const pdfUrl of await this.resolveViaEuropePmc(pmcid)) {
             try {
-                return await downloadPdfFromUrl(pdfUrl, options.savePath || './downloads', `pmc_${safeFilename(pmcid)}`);
+                return await downloadPdfFromUrl(pdfUrl, savePath, `pmc_${safeFilename(pmcid)}`);
             }
             catch (error) {
                 errors.push(`${pdfUrl}: ${error?.message || String(error)}`);
             }
         }
-        throw new Error(`PMC paper ${pmcid} PDF candidates failed. ${errors.join(' | ')}`);
+        throw new Error(`PMC paper ${pmcid}: no PDF could be downloaded. ${errors.join(' | ')}`);
     }
     async readPaper(paperId, options = {}) {
         const pdfPath = await this.downloadPdf(paperId, options);
@@ -90,13 +122,17 @@ export class PMCSearcher extends PaperSource {
         const normalizedPmcid = this.normalizePmcId(pmcid);
         const doi = this.findArticleId(item, 'doi');
         const journal = item.fulljournalname || item.source || '';
+        const publishedDate = item.pubdate ? this.parseDate(item.pubdate) : null;
+        // The year, as the other sources give it: of the date, or the year written in it ("Winter 2021").
+        const year = publishedDate?.getUTCFullYear() ?? (Number(item.pubdate?.match(/\b(?:1[5-9]|20)\d{2}\b/)?.[0]) || undefined);
         return PaperFactory.create({
             paperId: normalizedPmcid,
             title: this.cleanText(item.title),
             authors: (item.authors || []).map(author => author.name || '').filter(Boolean),
             abstract: '',
             doi,
-            publishedDate: item.pubdate ? this.parseDate(item.pubdate) : null,
+            publishedDate,
+            year,
             pdfUrl: `https://www.ncbi.nlm.nih.gov/pmc/articles/${normalizedPmcid}/pdf/`,
             url: `https://www.ncbi.nlm.nih.gov/pmc/articles/${normalizedPmcid}/`,
             source: 'pmc',
@@ -107,12 +143,6 @@ export class PMCSearcher extends PaperSource {
     findArticleId(item, idType) {
         const article = (item.articleids || []).find(id => id.idtype?.toLowerCase() === idType.toLowerCase());
         return article?.value || '';
-    }
-    async resolvePdfUrls(pmcid) {
-        return [
-            ...await this.resolveViaEuropePmc(pmcid),
-            ...await this.resolveViaPmcOa(pmcid)
-        ].filter((url, index, urls) => url && urls.indexOf(url) === index);
     }
     async resolveViaEuropePmc(pmcid) {
         try {
@@ -139,28 +169,7 @@ export class PMCSearcher extends PaperSource {
             const render = list.filter((entry) => (String(entry?.documentStyle || '').toLowerCase() === 'pdf' &&
                 entry?.url &&
                 this.isEuropePmcRenderUrl(entry.url))).map((entry) => entry.url);
-            return [...direct, ...render];
-        }
-        catch {
-            return [];
-        }
-    }
-    async resolveViaPmcOa(pmcid) {
-        try {
-            const response = await axios.get('https://www.ncbi.nlm.nih.gov/pmc/utils/oa/oa.fcgi', {
-                params: { id: pmcid },
-                timeout: TIMEOUTS.DEFAULT,
-                headers: {
-                    Accept: 'application/xml,text/xml,*/*',
-                    'User-Agent': USER_AGENT
-                },
-                responseType: 'text'
-            });
-            const xml = String(response.data || '');
-            const matches = Array.from(xml.matchAll(/<link\b(?=[^>]*\bformat=["']pdf["'])(?=[^>]*\bhref=["']([^"']+)["'])[^>]*>/gi));
-            return matches
-                .map(match => match[1] || '')
-                .filter(href => href && !href.startsWith('ftp://'));
+            return [...new Set([...direct, ...render])];
         }
         catch {
             return [];

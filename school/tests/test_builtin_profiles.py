@@ -73,7 +73,7 @@ class BuiltinProfileTests(unittest.TestCase):
         self.assertNotIn("name=\"", source)
 
     def test_list_publishers_reports_the_profiles_and_their_platforms(self):
-        from paper_search_school.server import school_list_publishers
+        from paper_search_school.entrypoints.server import school_list_publishers
 
         listed = json.loads(school_list_publishers())
         self.assertEqual(listed["profiles"], sorted(profiles.PUBLISHER_PROFILES))

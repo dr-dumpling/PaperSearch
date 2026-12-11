@@ -5,6 +5,8 @@ from unittest.mock import Mock
 
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
 from paper_search_school.publishers.profiles import PUBLISHER_PROFILES, get_publisher_profile
+from tests.support.components import set_settings
+from tests.thread_clock import SleepOnThisThread
 
 THIEME = PUBLISHER_PROFILES["thieme"]
 CHOOSER = '''<title>Thieme - Shibboleth</title><h1>Institutional Login via Shibboleth</h1>
@@ -35,8 +37,8 @@ def downloader(config=None, query=""):
 def assert_mousedown_chooser_navigates(test, page):
     d = downloader(query="Example University")
     result = DownloadResult(doi="10.1055/x", status="failed")
-    with unittest.mock.patch.object(d, "_left_page", return_value=False):
-        test.assertTrue(d._click_unique_institution_entry(page, result, page.url))
+    with unittest.mock.patch.object(d.webpage.controls, "left_page", return_value=False):
+        test.assertTrue(d.login.school_search.click_unique_institution_entry(page, result, page.url))
     page.wait_for_url("**/institution-login", timeout=1000)
     test.assertTrue(any(e["state"] == "institution_entry_dispatched" for e in result.events))
 
@@ -78,14 +80,14 @@ class BackendBrowserChooserTests(unittest.TestCase):
                                       institution_query="Example University")
         page.goto(chooser)
         result = DownloadResult(doi="10.1148/example", status="failed")
-        d._event(result, "auto_institution_search", f"Example University @ {chooser}")
+        d.article.events.event(result, "auto_institution_search", f"Example University @ {chooser}")
         reply[0] = "Another University"  # an answer to somebody else's query: not ours
         page.goto(chooser)
-        self.assertFalse(d._assist_configured_institution(page, result))
+        self.assertFalse(d.login.choose_school._assist_configured_institution(page, result))
         self.assertEqual(page.url, chooser)
         reply[0] = "Example University"
         page.goto(chooser)
-        self.assertTrue(d._assist_configured_institution(page, result))
+        self.assertTrue(d.login.choose_school._assist_configured_institution(page, result))
         page.wait_for_url(chooser + alternate)
         self.assertTrue(any(e["state"] == "auto_institution_list_opened" for e in result.events))
 
@@ -110,22 +112,22 @@ class BackendBrowserChooserTests(unittest.TestCase):
                                       institution_query="The Example University")
         page.goto(chooser)
         result = DownloadResult(doi="10.1148/example", status="failed")
-        d._event(result, "auto_institution_search", f"The Example University @ {chooser}")
+        d.article.events.event(result, "auto_institution_search", f"The Example University @ {chooser}")
         # Found by a placeholder it no longer shows (Science, 2026-11-17): its mark finds it.
         result._search_box = (chooser, "input[placeholder*='nstitution']")
-        self.assertTrue(d._assist_configured_institution(page, result))
+        self.assertTrue(d.login.choose_school._assist_configured_institution(page, result))
         self.assertEqual((page.url, page.locator("input.ms-inv").input_value()), (chooser, "Example University"))
         self.assertEqual(result.events[-1]["detail"], f"Example University @ {chooser}")
         self.assertFalse(any(e["state"] == "auto_institution_list_opened" for e in result.events))
         # Every name searched and found nothing: the list is opened, as before.
         reply[0] = box[0] = "Example University"
         page.goto(chooser)
-        self.assertTrue(d._assist_configured_institution(page, result))
+        self.assertTrue(d.login.choose_school._assist_configured_institution(page, result))
         page.wait_for_url(chooser + alternate)
         self.assertTrue(any(e["state"] == "auto_institution_list_opened" for e in result.events))
 
     def test_a_publisher_terms_form_is_accepted_but_not_on_the_school_idp(self):
-        """SIAM's SAML consent (Atypon's saml2post) is agreed to; the school's own pages are not."""
+        """An Atypon site's SAML consent (saml2post) is agreed to; the school's own pages are not."""
         from paper_search_school.browser.backend import launch
         browser = launch(headless=True, humanize=False, config={})
         self.addCleanup(browser.close)
@@ -141,13 +143,13 @@ class BackendBrowserChooserTests(unittest.TestCase):
                                      institution_query="Example University")
         page.goto("https://www.worldscientific.com/action/saml2post")
         result = DownloadResult(doi="10.1142/example", status="failed")
-        self.assertTrue(d._accept_publisher_terms(page, result))
+        self.assertTrue(d.login.accept_publisher_terms(page, result))
         page.wait_for_url("**agreed=1**")
         self.assertEqual(result.events[-1]["state"], "publisher_terms_accepted")
 
         page.goto("https://idp.example.edu.cn/idp/terms")
         school = DownloadResult(doi="10.1142/example", status="failed")
-        self.assertFalse(d._accept_publisher_terms(page, school))
+        self.assertFalse(d.login.accept_publisher_terms(page, school))
         self.assertEqual(page.title(), "SAML Login")
 
     def test_a_cookie_banner_over_the_chooser_is_answered_before_the_school_is_typed(self):
@@ -178,8 +180,8 @@ class BackendBrowserChooserTests(unittest.TestCase):
                                      profile=get_publisher_profile("springer nature"), institution_query="Example University")
         page.goto("https://wayf.springernature.com/?redirect_uri=https%3A%2F%2Flink.springer.com%2Farticle%2Fx")
         result = DownloadResult(doi="10.1007/example", status="failed")
-        d._item_result = result
-        self.assertTrue(d._assist_configured_institution(page, result))
+        d.article.paper.item_result = result
+        self.assertTrue(d.login.choose_school._assist_configured_institution(page, result))
         page.wait_for_url("**/idp-login")
         states = [e["state"] for e in result.events]
         self.assertLess(states.index("cookie_banner_dismissed"), states.index("auto_institution_search"))
@@ -210,39 +212,39 @@ class BackendBrowserChooserTests(unittest.TestCase):
         offer_url = "https://id.elsevier.com/as/abc/resume/as/authorization.ping"
         result = DownloadResult(doi="10.1016/example", status="failed",
                                 article_url="https://www.sciencedirect.com/science/article/pii/S0000000000000000")
-        d._item_result = result
+        d.article.paper.item_result = result
         page.goto(offer_url)
-        self.assertFalse(d._skip_personal_account_offer(page, result))  # the school not signed in yet
+        self.assertFalse(d.login.skip_personal_account_offer(page, result))  # the school not signed in yet
         result._visited_idp = True
         page.fill("#bdd-email", "someone@example.org")
-        self.assertFalse(d._skip_personal_account_offer(page, result))  # someone typing: theirs
+        self.assertFalse(d.login.skip_personal_account_offer(page, result))  # someone typing: theirs
         self.assertEqual(page.title(), "Personalize your experience")
 
         page.fill("#bdd-email", "")
-        self.assertTrue(d._skip_personal_account_offer(page, result))
+        self.assertTrue(d.login.skip_personal_account_offer(page, result))
         page.wait_for_url("**/resumed")
         self.assertEqual(result.events[-1]["state"], "personal_account_offer_skipped")
         self.assertTrue(result.events[-1]["detail"].startswith('close "× Close" | Personalize your experience @ '))
 
         shown[0] = "skip"
         page.goto(offer_url)
-        self.assertTrue(d._skip_personal_account_offer(page, result))
+        self.assertTrue(d.login.skip_personal_account_offer(page, result))
         page.wait_for_url("**/resumed")
         self.assertTrue(result.events[-1]["detail"].startswith('skip "Not now"'))
 
         shown[0] = "none"
         page.goto(offer_url)
-        self.assertTrue(d._skip_personal_account_offer(page, result))
+        self.assertTrue(d.login.skip_personal_account_offer(page, result))
         self.assertEqual((page.title(), result.events[-1]["state"]), ("Article", "personal_account_offer_left"))
         page.goto(offer_url)
-        self.assertFalse(d._skip_personal_account_offer(page, result))  # once
+        self.assertFalse(d.login.skip_personal_account_offer(page, result))  # once
 
         shown[0] = "close"
         page.goto("https://idp.example.edu.cn/idp/profile/offer")
         school = DownloadResult(doi="10.1016/example", status="failed", article_url=result.article_url)
         school._visited_idp = True
-        d._item_result = school
-        self.assertFalse(d._skip_personal_account_offer(page, school))  # the school's own site
+        d.article.paper.item_result = school
+        self.assertFalse(d.login.skip_personal_account_offer(page, school))  # the school's own site
         self.assertEqual(page.title(), "Personalize your experience")
 
     def test_the_schools_release_and_terms_are_accepted_but_not_a_second_factor(self):
@@ -283,13 +285,13 @@ class BackendBrowserChooserTests(unittest.TestCase):
         result = DownloadResult(doi="10.1142/example", status="failed")
 
         page.goto("https://idp.example.edu.cn/idp/release")
-        self.assertTrue(d._accept_idp_confirmation(page, result))
+        self.assertTrue(d.login.school_sign_in.accept_idp_confirmation(page, result))
         page.wait_for_url("**_eventId_proceed**")
         self.assertIn("_shib_idp_consentOptions=_shib_idp_rememberConsent", page.url)
         self.assertNotIn("Rejected", page.url)
 
         page.goto("https://idp.example.edu.cn/idp/terms")
-        self.assertTrue(d._accept_idp_confirmation(page, result))
+        self.assertTrue(d.login.school_sign_in.accept_idp_confirmation(page, result))
         page.wait_for_url("**_eventId_proceed**")
         self.assertIn("_shib_idp_consentIds=terms", page.url)
         self.assertEqual([e["detail"].split(" @ ")[0] for e in result.events if e["state"] == "idp_confirmation_accepted"],
@@ -299,7 +301,7 @@ class BackendBrowserChooserTests(unittest.TestCase):
                                  ("/cas", "_eventId_confirm", "attribute-release-cas")):
             other_software = DownloadResult(doi="10.1142/example", status="failed")
             page.goto("https://idp.example.edu.cn/idp" + path)
-            self.assertTrue(d._accept_idp_confirmation(page, other_software))
+            self.assertTrue(d.login.school_sign_in.accept_idp_confirmation(page, other_software))
             page.wait_for_url(f"**{sent}**")
             if path == "/ssp":
                 self.assertIn("saveconsent=1", page.url)  # remembered, as Shibboleth's preselected choice
@@ -309,20 +311,20 @@ class BackendBrowserChooserTests(unittest.TestCase):
 
         duo = DownloadResult(doi="10.1142/example", status="failed")
         page.goto("https://idp.example.edu.cn/idp/duo")
-        self.assertFalse(d._accept_idp_confirmation(page, duo))
+        self.assertFalse(d.login.school_sign_in.accept_idp_confirmation(page, duo))
         self.assertEqual(duo.events, [])
 
         # Two accepts in one article: a page still asking is left to the user, told once.
         page.goto("https://idp.example.edu.cn/idp/release")
-        self.assertFalse(d._accept_idp_confirmation(page, result))
-        self.assertFalse(d._accept_idp_confirmation(page, result))
+        self.assertFalse(d.login.school_sign_in.accept_idp_confirmation(page, result))
+        self.assertFalse(d.login.school_sign_in.accept_idp_confirmation(page, result))
         self.assertEqual(page.title(), "Information Release")
         self.assertEqual([e["state"] for e in result.events].count("idp_confirmation_required"), 1)
 
         # The same form on a publisher's page is not the school's.
         page.goto("https://www.worldscientific.com/idp/release")
         other = DownloadResult(doi="10.1142/example", status="failed")
-        self.assertFalse(d._accept_idp_confirmation(page, other))
+        self.assertFalse(d.login.school_sign_in.accept_idp_confirmation(page, other))
         self.assertEqual(page.title(), "Information Release")
 
     def test_explicit_empty_search_tries_the_federation_list_before_skipping(self):
@@ -354,51 +356,51 @@ class BackendBrowserChooserTests(unittest.TestCase):
 
         def searched():
             result = DownloadResult(doi="10.1142/example", status="failed")
-            d._event(result, "auto_institution_search", f"Example University @ {chooser}")
+            d.article.events.event(result, "auto_institution_search", f"Example University @ {chooser}")
             return result
 
         waiting = searched()
-        self.assertFalse(d._assist_configured_institution(page, waiting))
+        self.assertFalse(d.login.choose_school._assist_configured_institution(page, waiting))
         self.assertFalse(getattr(waiting, "_institution_not_listed", False))
         page.locator("h4").evaluate("(el) => el.hidden = false")
         page.locator("input").fill("Another University")
-        self.assertFalse(d._assist_configured_institution(page, waiting))
+        self.assertFalse(d.login.choose_school._assist_configured_institution(page, waiting))
         self.assertFalse(getattr(waiting, "_institution_not_listed", False))
         page.locator("input").fill("Example University")
 
         unavailable = searched()
-        self.assertFalse(d._assist_configured_institution(page, unavailable))
+        self.assertFalse(d.login.choose_school._assist_configured_institution(page, unavailable))
         self.assertTrue(unavailable._institution_not_listed)
 
         with_alternate = searched()
         page.locator("a").evaluate("(el) => el.hidden = false")
-        self.assertTrue(d._assist_configured_institution(page, with_alternate))
+        self.assertTrue(d.login.choose_school._assist_configured_institution(page, with_alternate))
         page.wait_for_url(chooser + alternate)
         self.assertFalse(getattr(with_alternate, "_institution_not_listed", False))
-        self.assertEqual(d._login_block_reason(page), "institution_federation_unavailable")
+        self.assertEqual(d.login.endings.login_block_reason(page), "institution_federation_unavailable")
         page.locator("ul").evaluate("(el, href) => { el.insertAdjacentHTML('beforeend', "
                                     "'<li><a href=\"' + href + '\">China CERNET Federation (CARSI)</a></li>'); }",
                                     school_list)
-        self.assertEqual(d._login_block_reason(page), "")
-        self.assertTrue(d._select_federation_link(page, with_alternate, page.url))
+        self.assertEqual(d.login.endings.login_block_reason(page), "")
+        self.assertTrue(d.login.choose_school._select_federation_link(page, with_alternate, page.url))
         page.wait_for_url(chooser + school_list)
-        self.assertEqual(d._login_block_reason(page), "")
+        self.assertEqual(d.login.endings.login_block_reason(page), "")
 
-        self.assertFalse(d._select_institution(page, with_alternate))
+        self.assertFalse(d.login.choose_school.select_institution(page, with_alternate))
         self.assertFalse(getattr(with_alternate, "_institution_not_listed", False))
         page.locator("ul").evaluate("el => el.innerHTML = '<li><a href=\"?other\">Other University</a></li>'")
         page.locator("section").evaluate("el => el.setAttribute('aria-busy', 'true')")
-        self.assertFalse(d._select_institution(page, with_alternate))
+        self.assertFalse(d.login.choose_school.select_institution(page, with_alternate))
         self.assertFalse(getattr(with_alternate, "_institution_not_listed", False))
         page.locator("section").evaluate("el => el.removeAttribute('aria-busy')")
 
         absent = searched()
-        self.assertFalse(d._select_institution(page, absent))
+        self.assertFalse(d.login.choose_school.select_institution(page, absent))
         self.assertTrue(absent._institution_not_listed)
         page.locator("ul").evaluate("(el, [href, id]) => el.insertAdjacentHTML('beforeend', "
                                     "`<li><a href=\"${href}\" data-entity-id=\"${id}\">Alternate name</a></li>`)",
                                     [login, entity_id])
-        self.assertTrue(d._select_institution(page, with_alternate))
+        self.assertTrue(d.login.choose_school.select_institution(page, with_alternate))
         page.wait_for_url(chooser + login)
         self.assertFalse(getattr(with_alternate, "_institution_not_listed", False))
 
@@ -410,32 +412,32 @@ class MockPageTests(unittest.TestCase):
                     "https://www.tandfonline.com/action/ssostart", "https://ds.carsi.edu.cn/ds/index.html"):
             page = Mock(); page.url = url
             result = DownloadResult(doi="10.1055/x", status="failed")
-            d._click_optional_continue(page, result)
+            d.login.school_search.click_optional_continue(page, result)
             page.locator.assert_not_called()
             self.assertIn("institution_continue_withheld", [e["state"] for e in result.events])
         page = Mock(); page.url = "https://example.org/page"; page.evaluate.side_effect = RuntimeError("context destroyed")
-        d._click_optional_continue(page, DownloadResult(doi="10.1055/x", status="failed"))
+        d.login.school_search.click_optional_continue(page, DownloadResult(doi="10.1055/x", status="failed"))
         page.locator.assert_not_called()
 
     def test_explicit_school_never_clicks_continue(self):
         page = Mock(); page.url = "https://example.org/terms"; page.evaluate.return_value = False
-        downloader({"publisher_institution_federation": "carsi"})._click_optional_continue(page, DownloadResult(doi="10.1/x", status="failed"))
+        downloader({"publisher_institution_federation": "carsi"}).login.school_search.click_optional_continue(page, DownloadResult(doi="10.1/x", status="failed"))
         page.locator.assert_not_called()
         page.evaluate.assert_not_called()
 
     def test_unmatched_search_no_longer_submits_blindly(self):
         d = downloader(query="红木兰大学")
-        d.profile = type(THIEME)(**{**THIEME.__dict__, "institution_input_selectors": ("input#q",)})
+        set_settings(d, profile=type(THIEME)(**{**THIEME.__dict__, "institution_input_selectors": ("input#q",)}))
         page = Mock(); page.url = "https://publisher.example/institution"
         box = Mock(); box.is_visible.return_value = True
         page.locator.return_value.first = box
         page.locator.return_value.first.click.side_effect = RuntimeError("no such entry")
         page.evaluate.return_value = None  # no element contains the configured name
-        d._click_optional_continue = Mock()
+        d.login.school_search.click_optional_continue = Mock()
         result = DownloadResult(doi="10.1/x", status="failed")
-        with unittest.mock.patch("paper_search_school.engine.batch.time.sleep"):
-            self.assertFalse(d._select_institution(page, result))
-        d._click_optional_continue.assert_not_called()
+        with unittest.mock.patch("time.sleep", new=SleepOnThisThread()):
+            self.assertFalse(d.login.choose_school.select_institution(page, result))
+        d.login.school_search.click_optional_continue.assert_not_called()
         self.assertIn("institution_selection_required", [e["state"] for e in result.events])
 
 
@@ -459,7 +461,7 @@ class RealPageTests(unittest.TestCase):
 
     def run_continue(self, html, url="https://publisher.example/page", **kw):
         page = self.open(html, url)
-        downloader()._click_optional_continue(page, DownloadResult(doi="10.1055/x", status="failed"), **kw)
+        downloader().login.school_search.click_optional_continue(page, DownloadResult(doi="10.1055/x", status="failed"), **kw)
         page.wait_for_timeout(200)
         return page.title()
 
@@ -487,14 +489,14 @@ class RealPageTests(unittest.TestCase):
             <form action="/institution-login"><span data-paper-search-entry>Example University</span>
             <button type="submit">Continue to login</button></form>''')
         result = DownloadResult(doi="10.1055/x", status="failed")
-        downloader()._click_optional_continue(page, result, after_selection=True)
+        downloader().login.school_search.click_optional_continue(page, result, after_selection=True)
         page.wait_for_url("**/institution-login?", timeout=1000)
         self.assertTrue(any(e["state"] == "script_click" for e in result.events))
 
     def test_disabled_continue_is_not_reported_as_submitted(self):
         page = self.open('<title>WAYF</title><button disabled>Continue</button>')
         result = DownloadResult(doi="10.1055/x", status="failed")
-        downloader()._click_optional_continue(page, result, after_selection=True)
+        downloader().login.school_search.click_optional_continue(page, result, after_selection=True)
         self.assertFalse(any(e["state"] == "institution_continue" for e in result.events))
 
     def test_school_option_mousedown_is_preserved_when_native_click_times_out(self):
@@ -511,30 +513,30 @@ class RealPageTests(unittest.TestCase):
             <ul></ul>''')
         d = downloader(query="Example University")
         result = DownloadResult(doi="10.1055/x", status="failed")
-        self.assertFalse(d._assist_configured_institution(page, result))
+        self.assertFalse(d.login.choose_school._assist_configured_institution(page, result))
         self.assertFalse(getattr(result, "_institution_not_listed", False))
         page.get_by_role("option").wait_for(timeout=3000)
-        self.assertTrue(d._assist_configured_institution(page, result))
+        self.assertTrue(d.login.choose_school._assist_configured_institution(page, result))
         page.wait_for_url("**/institution-login", timeout=1000)
 
     def test_fast_idp_return_is_observed_and_listener_is_removed(self):
         page = self.open("<title>Redirect</title>")
         d = downloader(query="Example University")
         result = DownloadResult(doi="10.1055/x", status="failed")
-        d._item_result = result
+        d.article.paper.item_result = result
 
         def login(page, result):
             page.goto("https://idp.fixture.edu/login")
             page.goto("https://publisher.example/article")
             return True
 
-        d._complete_login_steps = login
-        d._return_to_article_after_login = Mock()
-        self.assertTrue(d._complete_login_from_current_page(page, result))
-        self.assertTrue(d._school_login_done())
+        d.login._complete_login_steps = login
+        d.waits.navigation.return_to_article_after_login = Mock()
+        self.assertTrue(d.login.complete_login_from_current_page(page, result))
+        self.assertTrue(d.article.places.school_login_done())
         result._visited_idp = False
         page.goto("https://idp.fixture.edu/login")
-        self.assertFalse(d._school_login_done())
+        self.assertFalse(d.article.places.school_login_done())
 
     def test_after_a_chosen_entry_only_its_own_submit_is_pressed(self):
         # The page's first button[type=submit] can be the header's search (review
@@ -570,22 +572,22 @@ class RepeatedSchoolChoiceTests(unittest.TestCase):
         result = DownloadResult(doi="10.1056/nejmoa2605812", status="failed")
         result.article_url = "https://doi.org/10.1056/nejmoa2605812"
         page = Mock(url=self.CHOOSER)
-        d._has_publisher_institution_session = Mock(return_value=False)
-        d._select_from_institution_lists = Mock(return_value=True)
+        d.webpage.access.has_publisher_institution_session = Mock(return_value=False)
+        d.login.choose_school._select_from_institution_lists = Mock(return_value=True)
         for _ in range(3):  # chosen on the chooser, which came back each time
             result.events.append({"state": "auto_institution_entry", "detail": f"Hong Mu-lan University @ {self.CHOOSER}"})
-        with patch("paper_search_school.engine.batch_institution.open_page") as opened, \
-             patch("paper_search_school.engine.batch_institution.settle"):
-            self.assertTrue(d._select_institution(page, result))
+        with patch("paper_search_school.engine.login.choose_school.open_page") as opened, \
+             patch("paper_search_school.engine.login.choose_school.settle"):
+            self.assertTrue(d.login.choose_school.select_institution(page, result))
             opened.assert_called_once_with(page, result.article_url, timeout_ms=60_000)
-            self.assertFalse(d._select_institution(page, result))
-            self.assertFalse(d._select_institution(page, result))
+            self.assertFalse(d.login.choose_school.select_institution(page, result))
+            self.assertFalse(d.login.choose_school.select_institution(page, result))
         self.assertEqual(opened.call_count, 1)
-        d._select_from_institution_lists.assert_not_called()
+        d.login.choose_school._select_from_institution_lists.assert_not_called()
         states = [e["state"] for e in result.events]
         self.assertEqual((states.count("institution_choice_returned_article"), states.count("institution_choice_stopped")),
                          (1, 1))
         # Elsewhere, or fewer times here, the school is chosen as before.
         other = Mock(url="https://www.tandfonline.com/action/ssostart?redirectUri=%2Fdoi%2Fx")
-        self.assertTrue(d._select_institution(other, result))
+        self.assertTrue(d.login.choose_school.select_institution(other, result))
 

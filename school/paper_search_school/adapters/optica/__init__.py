@@ -12,7 +12,7 @@ import re
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
-from ...engine.batch_common import open_page, pump_until
+from ...engine.batch_common import _is_navigation_cut, open_page, pump_until
 from ...engine.fulltext_page import MATHJAX_SOURCES_JS, paragraph_text_js
 from ..base import PublisherAdapter, SupplementLink, register
 
@@ -97,11 +97,21 @@ class OpticaAdapter(PublisherAdapter):
         target = urlparse(str(page.url))
         if (target.scheme == "https" and target.netloc == "opg.optica.org"
                 and target.path.endswith("/viewmedia.cfm") and parse_qs(target.query).get("html") == ["true"]):
-            pump_until(page, lambda: page.evaluate("""() =>
-                document.readyState !== 'loading' &&
-                (!!document.querySelector('meta[name="citation_doi"]')
-                 || document.querySelectorAll('a[href]').length > 0)
-            """), 15_000)
+            def reader_ready() -> bool:
+                try:
+                    return bool(page.evaluate("""() =>
+                        document.readyState !== 'loading' &&
+                        (!!document.querySelector('meta[name="citation_doi"]')
+                         || document.querySelectorAll('a[href]').length > 0)
+                    """))
+                except Exception as exc:
+                    # The reader's own redirect replaced the document during the read: not yet. The error ended
+                    # the attachment step (Windows, 2026-12-09).
+                    if _is_navigation_cut(exc):
+                        return False
+                    raise
+
+            pump_until(page, reader_ready, 15_000)
         return self.listed_supplement_links(page, doi)
 
     def listed_supplement_links(self, page: Any, doi: str) -> list[SupplementLink] | None:
@@ -155,7 +165,7 @@ class OpticaAdapter(PublisherAdapter):
         """Optica refused the organisation the school's login named (no access through SSO)."""
         return "institution_not_registered" if _SSO_REFUSED.search(" ".join(text.split())) else None
 
-    def open_institution_entry(self, page: Any, result: Any) -> bool | None:
+    def open_institution_entry(self, page: Any, result: Any, login: Any) -> bool | None:
         """The modal's "Institutional Login" link, opened directly; the personal form is never used."""
         if (urlparse(str(getattr(page, "url", "") or "")).hostname or "").lower() != "opg.optica.org":
             return None
@@ -164,6 +174,6 @@ class OpticaAdapter(PublisherAdapter):
             if (target.scheme == "https" and target.hostname == "auth.optica.org"
                     and target.path == "/connect/authorize"):
                 open_page(page, target.geturl(), timeout_ms=30_000)
-                self.d._event(result, "sso_entry_clicked", "optica-institutional-login")
+                self.ctx.article.events.event(result, "sso_entry_clicked", "optica-institutional-login")
                 return True
         return False

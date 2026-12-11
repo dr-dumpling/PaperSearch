@@ -19,7 +19,7 @@ class PreviewDefaultsTests(unittest.TestCase):
         self.root = Path(tmp.name)
 
     def test_default_directory_is_under_the_data_dir_unless_configured(self):
-        with patch("paper_search_school.config.DATA_DIR", self.root):
+        with patch("paper_search_school.settings.config.DATA_DIR", self.root):
             self.assertEqual(preview.default_directory({}), self.root / "previews")
         self.assertEqual(preview.default_directory({"browser_preview_dir": str(self.root / "x")}), self.root / "x")
 
@@ -52,13 +52,13 @@ class PreviewDefaultsTests(unittest.TestCase):
         self.assertIn("not-a-run", left)
 
     def test_latest_snapshot_without_a_task_is_unavailable(self):
-        with patch("paper_search_school.progress_reporter.read_snapshot", return_value=(None, "missing")):
+        with patch("paper_search_school.ui.progress_reporter.read_snapshot", return_value=(None, "missing")):
             self.assertEqual(preview.latest_snapshot({})["reason"], "no_task")
 
     def test_cli_preview_prints_json(self):
         env = {**os.environ, "SCHOOL_DATA_DIR": str(self.root), "SCHOOL_PROGRESS_BAR": "0",
                "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
-        out = subprocess.run([sys.executable, "-m", "paper_search_school.cli", "preview"],
+        out = subprocess.run([sys.executable, "-m", "paper_search_school.entrypoints.cli", "preview"],
                              env=env, capture_output=True, text=True, timeout=30)
         self.assertEqual(out.returncode, 1)
         self.assertEqual(json.loads(out.stdout)["status"], "unavailable")

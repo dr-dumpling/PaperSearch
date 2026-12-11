@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import {
   downloadPdfFromUrl,
   isPdfBuffer,
-  isValidPdfFile
+  isValidPdfFile,
+  PdfNotReturnedError
 } from '../../src/infrastructure/pdf/PdfDownload.js';
 
 function pdfBuffer(size = 10_000, options: { header?: string; eof?: boolean } = {}): Buffer {
@@ -92,7 +93,7 @@ describe('PdfDownload', () => {
     expect(isValidPdfFile(path.join(tempDir(), 'missing.pdf'))).toBe(false);
   });
 
-  it('rejects HTML challenge pages instead of writing them as PDFs', async () => {
+  it('rejects verification pages instead of writing them as PDFs', async () => {
     jest.spyOn(axios, 'get').mockResolvedValue({
       status: 200,
       headers: { 'content-type': 'text/html' },
@@ -100,10 +101,21 @@ describe('PdfDownload', () => {
     } as any);
     const dir = tempDir();
 
-    await expect(downloadPdfFromUrl('https://example.test/paper.pdf', dir, 'paper')).rejects.toThrow(
-      'did not return a PDF'
-    );
+    const thrown = await downloadPdfFromUrl('https://example.test/paper.pdf', dir, 'paper').catch((error) => error);
+    expect(thrown).toBeInstanceOf(PdfNotReturnedError);
+    expect(thrown).toMatchObject({ kind: 'verification', message: 'Resolved URL returned a verification page instead of a PDF.' });
     expect(fs.existsSync(path.join(dir, 'paper.pdf'))).toBe(false);
+  });
+
+  it('tells an ordinary web page from a verification page (2026-12-07: every HTML answer was a "challenge")', async () => {
+    jest.spyOn(axios, 'get').mockResolvedValue({
+      status: 200,
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+      data: Buffer.from('<!doctype html><html><head><title>404 - Page Not Found</title></head><body>Not here</body></html>')
+    } as any);
+
+    const thrown = await downloadPdfFromUrl('https://example.test/paper.pdf', tempDir(), 'paper').catch((error) => error);
+    expect(thrown).toMatchObject({ kind: 'web_page', message: 'Resolved URL returned a web page instead of a PDF (content-type was text/html; charset=utf-8).' });
   });
 
   it('explains HTTP challenge responses clearly', async () => {
@@ -113,9 +125,8 @@ describe('PdfDownload', () => {
       data: Buffer.from('<html><title>Just a moment...</title></html>')
     } as any);
 
-    await expect(
-      downloadPdfFromUrl('https://example.test/paper.pdf', tempDir(), 'paper')
-    ).rejects.toThrow('anti-bot challenge');
+    const thrown = await downloadPdfFromUrl('https://example.test/paper.pdf', tempDir(), 'paper').catch((error) => error);
+    expect(thrown).toMatchObject({ kind: 'verification', message: 'PDF download failed with HTTP 403: the site answered with a verification page instead of a PDF.' });
   });
 
   it('does not expose a signed PDF URL in validation errors', async () => {
@@ -134,7 +145,7 @@ describe('PdfDownload', () => {
     }
 
     expect(thrown).toBeInstanceOf(Error);
-    expect((thrown as Error).message).toContain('did not return a PDF');
+    expect((thrown as Error).message).toContain('a web page instead of a PDF');
     expect((thrown as Error).message).not.toContain(signedUrl);
     expect((thrown as Error).message).not.toContain('super-secret');
     expect((thrown as Error).message).not.toContain('signature');

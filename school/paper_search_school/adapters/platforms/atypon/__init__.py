@@ -42,13 +42,15 @@ _SSOSTART_LINKS_JS = """() => [...document.querySelectorAll('a[href*="/action/ss
 # table and a picture of it, the Markdown writes the table, and the picture was counted as
 # a figure left out ("图片可能不全" on 6 NEJM pages, 2026-11-25). Nor does a formula's image: ACM's theorems
 # and proofs are figure.statement, their formulas given only as images inside (2026-11-30); those are the
-# formulas' (engine/fulltext_page.py FORMULA_IMAGES_JS), not figures.
+# formulas' (engine/fulltext_page.py FORMULA_IMAGES_JS), not figures. One Atypon site keeps them under /asset/images/, one size
+# (/cms/<DOI>/asset/images/fig_1.png): not taken, the Markdown fetched them outside the browser and Cloudflare's
+# challenge answered 403 (Windows, 2026-12-08).
 CURRENT_TEMPLATE_FULLTEXT_SHOWN_JS = """() => (document.querySelector('section#bodymatter')?.innerText.length || 0) > 500
   && !document.querySelector('.denial-block')"""
 CURRENT_TEMPLATE_FULLTEXT_IMAGES_JS = r"""() => [...document.querySelectorAll('figure img[data-open="viewer"], section#bodymatter figure img')]
   .filter((img) => !img.closest('figure')?.querySelector('table') && !img.closest('.display-formula, .inline-formula, [role="math"]'))
   .map((img) => img.currentSrc || img.src)
-  .filter((url) => /\/assets\/images\//.test(url))
+  .filter((url) => /\/assets?\/images\//.test(url))
   .map((url) => url.replace(/\/assets\/images\/(?:small|medium)\//, '/assets/images/large/'))"""
 
 
@@ -173,6 +175,7 @@ class AtyponAdapter(PublisherAdapter):
         """``(files, landing page)`` linked from this page for this article."""
         landing_path = f"/doi/suppl/{doi.lower()}"
         links: list[SupplementLink] = []
+        seen: set[str] = set()
         landing = ""
         rows = page.evaluate(_SUPPLEMENT_ROWS_JS)
         for row in rows if isinstance(rows, list) and doi else []:
@@ -182,7 +185,11 @@ class AtyponAdapter(PublisherAdapter):
                 continue
             path = unquote(target.path).lower()
             if path.startswith(landing_path + "/suppl_file/"):
-                if url not in {link.url for link in links}:
+                # Taken once by its path in lower case, as it is matched: one Atypon site linked one zip as
+                # ".../PuncturedFEM_v0_2_5.zip" and, "Download, ZIP", as ".../puncturedfem_v0_2_5.zip", the same
+                # bytes saved twice (Windows 2026-12-08).
+                if path not in seen:
+                    seen.add(path)
                     links.append(SupplementLink(url, str(row.get("label") or "")))
             elif path.rstrip("/") == landing_path:
                 landing = landing or url
@@ -229,27 +236,25 @@ class AtyponAdapter(PublisherAdapter):
             return None
         return True if self.institution_link(page, unquote(match.group(1))) else None
 
-    def open_institution_entry(self, page: Any, result: Any) -> bool | None:
+    def open_institution_entry(self, page: Any, result: Any, login: Any) -> bool | None:
         # On the chooser the school is chosen there; no other entry is clicked.
         if self._chooser(str(getattr(page, "url", "") or "")):
             return False
-        d = self.d
         # The access box's link, else the chooser's address: the same page (NEJM).
         target = ((self.institution_link(page, result.doi) or self.chooser_url(str(getattr(page, "url", "") or "")))
                   if result is not None else "")
-        if not target or (d.federation is not None and not d._manual_institution_target_allowed(target)):
+        if not target or (self.ctx.article.places.federation is not None and not login.manual_institution_target_allowed(target)):
             return None
         # Opened, not clicked: a click soon after the article loaded left the
         # page on the article (Neurological Research, cold start 2026-11-01, twice).
         open_page(page, target, timeout_ms=30_000)
-        d._event(result, "sso_entry_clicked", self.entry_event)
+        self.ctx.article.events.event(result, "sso_entry_clicked", self.entry_event)
         return True
 
-    def choose_institution(self, page: Any, result: Any) -> bool | None:
-        d = self.d
+    def choose_institution(self, page: Any, result: Any, login: Any) -> bool | None:
         if not self._chooser(str(getattr(page, "url", "") or "")):
             return False
-        ours = d.federation
+        ours = self.ctx.article.places.federation
         chooser = page.locator("select#shib-search--fed")
         if ours is None or not chooser.is_visible():
             return None  # a search box only: the engine chooses the school there
@@ -262,14 +267,14 @@ class AtyponAdapter(PublisherAdapter):
             # Changed by the user only on the very page where the federation was chosen; a
             # chooser reloaded with its first federation is chosen again (the
             # engine's one rule, review 2026-11-02).
-            here = d._federation_choice_page(page, result)
+            here = login.federation_choice_page(page, result)
             if here is None:
                 return False
             chooser.select_option(label=label, timeout=5_000)
-            d._federation_chosen(result, here, ours.code)
+            login.federation_chosen(result, here, ours.code)
         # The federation is set here; the configured school is then chosen in
         # the school list by the engine's assistance (2026-11-01: the configured
         # school was chosen automatically), else by the user.
         if not any(event["state"] == "institution_selection_required" for event in result.events):
-            d._event(result, "institution_selection_required", ours.code)
+            self.ctx.article.events.event(result, "institution_selection_required", ours.code)
         return changed

@@ -11,12 +11,13 @@
  */
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, extname, join } from "node:path";
-import { folderPapers, RUN_FOLDER } from "../download/batch/batchFolder.js";
+import { RUN_FOLDER } from "../../infrastructure/runlog/runFolder.js";
+import { folderPapers } from "../download/index.js";
 import { ZoteroError, md5Of } from "./ZoteroClient.js";
 import { bareItem, fitted, paperMetadata } from "./itemData.js";
 import { findCollection, findPaper, isPdf as isPdfChild, listCollections, normalDoi } from "./library.js";
 import { applyMetrics, lookMetrics, metricSettings, metricWords } from "./metrics.js";
-import { cnkiCited, cnkiItemData, readCnkiRecords } from "../cnki/records.js";
+import { cnkiCited, cnkiItemData, readCnkiRecords } from "../cnki/index.js";
 const CONTENT_TYPES = {
     ".pdf": "application/pdf", ".doc": "application/msword", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ".xls": "application/vnd.ms-excel", ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -149,6 +150,21 @@ function summaryOf(counts, collection, add, done) {
     if (counts.supplementFiles)
         lines.push(`  补充材料 ${counts.supplementFiles} 个文件`);
     return lines;
+}
+/**
+ * The counts as zotero_save's first line says them, all in English (it read "将存进分类…，共 2 篇： 新建 1 篇 … Nothing
+ * was written (dryRun).", 2026-12-09): where they go and how many of each kind, by the kinds' own names. ``summary``
+ * stays the user's lines, in their words.
+ */
+export function countsLine(result, add) {
+    const { counts, collection } = result;
+    const made = result.dryRun ? (collection && !collection.key ? " (to be made)" : "") : collection?.created ? " (made)" : "";
+    const where = collection ? `the collection "${collection.path}"${made}` : "My Library";
+    const kinds = [["new", counts.new], ["add_pdf", counts.add_pdf],
+        [add ? "has_pdf (another PDF added)" : "has_pdf (left as it is)", counts.has_pdf], ["add_files", counts.add_files],
+        ["in_library", counts.in_library], ["not_downloaded", counts.not_downloaded], ["supplementary file(s)", counts.supplementFiles]];
+    const each = kinds.filter(([, n]) => n).map(([kind, n]) => `${kind} ${n}`).join(", ");
+    return `${result.dryRun ? "Would save" : "Saved"} ${counts.papers} paper(s) into ${where}${each ? `: ${each}` : ""}.`;
 }
 /** The collection of a path, each level made when it is not there ("parent/child"). */
 export async function ensureCollection(client, wanted) {

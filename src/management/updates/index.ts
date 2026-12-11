@@ -106,12 +106,10 @@ function saveCache(options: UpdateOptions, data: Cache): void {
   finally { try { unlinkSync(temp); } catch { /* Already renamed or never created. */ } }
 }
 
-/** A fixed public endpoint (npm's registry or npmmirror), no credentials, bounded response and no redirects. */
-export async function queryLatestFrom(registry: string, signal: AbortSignal): Promise<string> {
-  return (await queryManifestFrom(registry, signal)).version;
-}
-
-/** The newest version's package.json as the registry has it: its version, and the one-sentence notes it carries. */
+/**
+ * The newest version's package.json as the registry has it: its version, and the one-sentence notes it carries.
+ * A fixed public endpoint (npm's registry or npmmirror), no credentials, bounded response and no redirects.
+ */
 async function queryManifestFrom(registry: string, signal: AbortSignal): Promise<{ version: string; summaries: ReleaseSummary[] }> {
   const response = await fetch(`${registry}/papersearch/latest`, { signal, redirect: "error", headers: { Accept: "application/json" } });
   if (!response.ok || !response.body) throw new Error("registry_unavailable");

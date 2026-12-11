@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from paper_search_school import progress_reporter
+from paper_search_school.ui import progress_reporter
 from paper_search_school.browser.backend import launch
 from paper_search_school.engine.page_activity import PageActivity
 

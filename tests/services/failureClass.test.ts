@@ -26,12 +26,16 @@ describe("failure classes (ADR 0012)", () => {
       expect([code, classifyFailureCode(code)]).toEqual([code, "external"]);
     }
     expect(classifyFailureCode("network_unavailable")).toBe("external");
+    // The publisher's own outage page (IEEE Xplore, 2026-12-07): the site's, not unexplained.
+    expect(classifyFailureCode("publisher_temporarily_unavailable")).toBe("external");
     expect(classifyFailureCode("doi_not_resolved")).toBe("external");
     expect(classifyFailureCode("article_not_yet_published")).toBe("external");
     // A site offering no school login at all (an open-access one): the site's doing, not no access.
     expect(classifyFailureCode("no_institution_entry")).toBe("external");
     // An open article whose site gives it as a web page only (CAA Reviews).
     expect(classifyFailureCode("pdf_not_offered")).toBe("external");
+    // An open-access address answering with a web page instead of its PDF (2026-12-07).
+    expect(classifyFailureCode("not_pdf")).toBe("external");
     // PaperSearch's to fix: no rules for the site, or its rules missed the journal's page.
     expect(classifyFailureCode("publisher_institution_entry_missing")).toBe("unsupported");
     // Only on a platform without rules (EM-Consulte, ClinicalKey): its access never tried, not no access (user, 2026-11-25).
@@ -108,5 +112,19 @@ describe("failure classes (ADR 0012)", () => {
       { state: "supplements_not_supported", detail: "LWW" }] })).stoppedAt).toBe("pdf_capture_started");
     expect(describeFailure("source_exception", undefined, { exception: "TypeError: x is undefined" }).stoppedAt)
       .toBe("程序异常：TypeError: x is undefined");
+  });
+
+  it("says an institution search that listed nothing in its time, whatever came after it", () => {
+    // Sage, wintest43: the search took 10 s of nothing for the school's absence; the user, 2026-12-11: no answer in
+    // 30 s is 中途卡住 with what was seen, not 没权限.
+    const said = "机构搜索 30 秒内没有任何结果（Hong Mu-lan University @ https://journals.example/action/ssostart）";
+    const record = diagnostic({ events: [
+      { state: "auto_institution_search", detail: "Hong Mu-lan University @ https://journals.example/action/ssostart" },
+      { state: "institution_search_empty", detail: said },
+      { state: "snapshot", detail: "supplements page | https://journals.example/doi/10.1000/x | A study" },
+      { state: "fulltext_page_not_saved", detail: "fulltext_denied: Get access" },
+      { state: "supplements_saved", detail: "0/0" },
+    ] });
+    expect(describeFailure("login_not_reached", record)).toEqual({ failureClass: "unexplained", stoppedAt: said });
   });
 });

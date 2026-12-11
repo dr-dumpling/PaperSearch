@@ -18,7 +18,7 @@ import requests
 from ..browser import watchdog
 from ..browser.driver import is_driver_error
 from ..browser.challenge.detection import looks_like_challenge
-from ..data_home import default_data_dir
+from ..settings.data_home import default_data_dir
 
 
 EST_ISSN = "1520-5851"
@@ -30,10 +30,11 @@ logger = logging.getLogger(__package__ + ".batch")  # the engine's one channel
 
 
 def page_operation(method):
-    """Bound an engine page operation by its existing page-wait setting."""
+    """Bound an engine page operation by its existing page-wait setting: a method of what holds the waits
+    (``self.waits``: an article's steps, ItemDownload; the PdfStep)."""
     @wraps(method)
     def bounded(self, *args, **kwargs):
-        with watchdog.operation(self.page_wait_sec, method.__name__):
+        with watchdog.operation(self.waits.deadlines.page_wait_sec, method.__name__):
             return method(self, *args, **kwargs)
     return bounded
 
@@ -133,6 +134,66 @@ def _observe_preview(page: Any) -> None:
 def _is_browser_error(exc: BaseException, name: str = "") -> bool:
     """A driver error (optionally of class ``name``), not a program bug."""
     return is_driver_error(exc, name)
+
+
+# How long a page whose text shows but whose HTML is still arriving is waited for before its links are read.
+PAGE_PARSED_WAIT_MS = 15_000
+
+
+# How long the HTML parser may stand at one script of the page's own before the page is read as it is. A page carries
+# many such scripts in its body and the parser stops at each until it loads: one that loads in time lets the rest of the
+# page come (review of 571, 2026-12-08: stopping at the first one would read before the appendix again).
+PARSER_STALLED_SEC = 3.0
+
+# Where the HTML parser stands when it stands at a script of the page's own: the last element parsed so far is a
+# synchronous <script src>; its address and how many elements were parsed by then (the same pair on the next look: it
+# has not moved on), else null. What follows waits on that script, not on the network (an ad script that never
+# answers, after the article: tests/test_page_navigation.py).
+_PARSER_AT_SCRIPT_JS = """() => {
+  const all = document.getElementsByTagName('*');
+  const last = all[all.length - 1];
+  return last && last.tagName === 'SCRIPT' && last.getAttribute('src') && !last.async && !last.defer
+    && last.type !== 'module' ? [last.getAttribute('src'), all.length] : null;
+}"""
+
+
+def wait_until_parsed(page: Any, timeout_ms: int | None = None) -> tuple[str, float]:
+    """The page's HTML parsed through (DOMContentLoaded) before what it lists is read: a page shows its first text
+    while the rest of its HTML is still coming, an article's appendix at its end (Elsevier's journal site after a
+    redirect, Windows 2026-12-08: no supplementary files read 1 s after the text, the saved page listing one). Only
+    while the HTML is still coming: a parser that has stood at one script that has not loaded for PARSER_STALLED_SEC
+    is not waited on further (the page as it is is all there will be until that script answers, if ever); one that
+    loads in time lets the wait go on.
+    ("", 0) when nothing was waited; ("waited", seconds) until it was parsed; ("script", seconds) until the parser
+    had stood at one such script that long; ("timed_out", seconds) at ``timeout_ms`` (PAGE_PARSED_WAIT_MS): read as it
+    is then."""
+    limit = (PAGE_PARSED_WAIT_MS if timeout_ms is None else timeout_ms) / 1000
+    started = time.monotonic()
+    waited = False
+    script, script_since = None, 0.0
+    while True:
+        seconds = time.monotonic() - started
+        try:
+            if page.evaluate("() => document.readyState") != "loading":
+                return ("waited", seconds) if waited else ("", 0.0)
+            at = page.evaluate(_PARSER_AT_SCRIPT_JS)
+        except Exception as exc:
+            if not _is_browser_error(exc):
+                raise
+            return ("waited", seconds) if waited else ("", 0.0)  # navigating: the caller's own retry reads it again
+        at = tuple(at) if at else None
+        if at != script:
+            script, script_since = at, seconds
+        elif at and seconds - script_since >= PARSER_STALLED_SEC:
+            return "script", seconds
+        if seconds >= limit:
+            return "timed_out", seconds
+        waited = True
+        try:
+            page.wait_for_load_state("domcontentloaded", timeout=500)
+        except Exception as exc:
+            if not _is_browser_error(exc):
+                raise
 
 
 def browser_closed(exc: BaseException) -> bool:
@@ -345,18 +406,18 @@ class DownloadResult:
     supplements: list[dict[str, Any]] = field(default_factory=list)
     #: --fulltext: the article's saved full-text page (see fulltext_page.save_page).
     fulltext_page: dict[str, Any] = field(default_factory=dict)
-    #: Where a login that waited on the user ended (``_login_wait_page``).
+    #: Where a login that waited on the user ended (``PageKinds.login_wait_page``).
     login_wait_page: str = ""
     #: The kind of the last verification page this item waited on (a key of
-    #: ``browser.challenge.kinds.LABELS``), for the record (``_note_challenge_type``).
+    #: ``browser.challenge.kinds.LABELS``), for the record (``Events.note_challenge_type``).
     challenge_type: str = ""
     #: How the browser of this item started: who held its profile, the wait for
-    #: it, the launch's seconds, a relaunch (``_launch_context``).
+    #: it, the launch's seconds, a relaunch (``BrowserSession.launch_context``).
     browser_start: dict[str, Any] = field(default_factory=dict)
-    #: Seconds spent per phase: open, verification, login, pdf, supplements (``_phase``).
+    #: Seconds spent per phase: open, verification, login, pdf, supplements (``Events.phase``).
     phases: dict[str, float] = field(default_factory=dict)
     #: Every PDF tried, by a click or its address: what came back and how it ended
-    #: (``_record_pdf_attempt``).
+    #: (``PdfStep.record_pdf_attempt``).
     pdf_attempts: list[dict[str, Any]] = field(default_factory=list)
     #: The page at the item's decision points: URL, title, a small picture (``_snapshot``).
     snapshots: list[dict[str, Any]] = field(default_factory=list)
@@ -511,12 +572,31 @@ class PublisherContentError(RuntimeError):
     """Publisher returned an explicit content-service error, not a PDF."""
 
 
+class PublisherServerError(PublisherContentError):
+    """The publisher's server answered with its error page (a front server's 5xx page, the site's own fault page) and
+    again after a wait: a fault on its side for now (``publisher_temporarily_unavailable``: the batch tries the paper
+    again later), not this paper's content."""
+
+
 class PublisherPlatformUnsupported(PublisherContentError):
     """The article is served only on a platform this engine cannot use (e.g. ClinicalKey)."""
 
 
 class ArticleNotYetPublished(PublisherContentError):
     """The publisher lists the article as accepted; its full text is not online yet."""
+
+
+class UserProvidedPdf(Exception):
+    """A problem report pointed at an open PDF the capture missed; it is this article's."""
+
+    def __init__(self, body: bytes, url: str):
+        super().__init__(url)
+        self.body, self.url = body, url
+
+
+class PdfFoundWhileWaiting(UserProvidedPdf):
+    """While the login waited, this article's PDF came from an open tab or the
+    article's PDF address (pdf_fetcher.py ``_probe_pdf``)."""
 
 
 class PublisherAccessBlocked(RuntimeError):

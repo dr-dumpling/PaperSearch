@@ -6,7 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from paper_search_school import progress_reporter, rate_limit
+from paper_search_school.ui import progress_reporter
+from paper_search_school.engine import rate_limit
 from paper_search_school.engine import bridge
 
 
@@ -108,7 +109,7 @@ class LimitChangedWhileWaitingTests(unittest.TestCase):
             rate_limit.record("Elsevier")
 
     def wait(self, limit, publisher="Elsevier", now=True):
-        from paper_search_school import server
+        from paper_search_school.entrypoints import server
 
         with patch.object(server, "load_config", return_value={"publisher_hourly_limit": limit,
                                                                 "publisher_hourly_limit_now": now}):

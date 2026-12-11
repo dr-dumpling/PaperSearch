@@ -1,7 +1,7 @@
 """A school's login page whose certificate Chrome will not take (one tested had run out in 2022), in a real
 Chrome: its warning read, passed for the very certificate Pro's survey saw there only, and that certificate
 read again on the page (school_login.page_certificate, warning_for, pass_warning; the login wait's
-_past_school_certificate_warning). A made-up school served on this computer with a certificate of its own,
+SchoolSignIn.past_school_certificate_warning). A made-up school served on this computer with a certificate of its own,
 reached from a publisher's page by a redirect, as a sign-in is. Opt-in: SCHOOL_LOCAL_BROWSER_TEST=1
 (SCHOOL_TEST_BROWSER: a Chromium to run instead of Google Chrome)."""
 from __future__ import annotations
@@ -19,8 +19,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from paper_search_school import school_login
-from paper_search_school.engine import batch_login
+from paper_search_school.schools import school_login
+from paper_search_school.engine.login import school_sign_in
+from tests.support.components import stand_in_article
+from paper_search_school.engine.login.school_sign_in import SchoolSignIn
 
 SCHOOL = "cas.hongmulan.test"
 PUBLISHER = "www.publisher.test"
@@ -156,12 +158,12 @@ class ALoginPageWithACertificateChromeWillNotTake(unittest.TestCase):
     def login_wait(self, pins: dict[str, str]) -> tuple[bool, SimpleNamespace, list]:
         events: list = []
         pro = SimpleNamespace(certificates=lambda entity: pins)
-        d = SimpleNamespace(config={"idp_entity_id": "https://idp.hongmulan.test/idp/shibboleth"},
-                            _event=lambda result, state, detail="": events.append((state, detail)))
+        d = SimpleNamespace(article=stand_in_article(config={"idp_entity_id": "https://idp.hongmulan.test/idp/shibboleth"},
+                                                     event=lambda result, state, detail="": events.append((state, detail))))
         result = SimpleNamespace()
         with patch.object(school_login, "saved", return_value={"enabled": True, "username": "u", "password": "p"}), \
                 patch.object(school_login, "module", return_value=pro):
-            went = batch_login.LoginMixin._past_school_certificate_warning(d, self.page, result)
+            went = SchoolSignIn.past_school_certificate_warning(d, self.page, result)
         return went, result, events
 
     def test_the_login_wait_passes_it_for_the_certificate_surveyed(self):
@@ -175,7 +177,7 @@ class ALoginPageWithACertificateChromeWillNotTake(unittest.TestCase):
         self.at_the_warning()
         went, result, events = self.login_wait({SCHOOL: "0" * 64})
         self.assertFalse(went)
-        self.assertEqual(result._sign_in_note, batch_login.SIGN_IN_CERTIFICATE)
+        self.assertEqual(result._sign_in_note, school_sign_in.SIGN_IN_CERTIFICATE)
         self.assertEqual(school_login.warning_for(self.page, (SCHOOL,)), SCHOOL)  # still at Chrome's warning
         self.assertIn("not the certificate surveyed", events[-1][1])
 

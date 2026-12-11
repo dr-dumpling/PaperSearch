@@ -146,6 +146,21 @@ describe("CNKI", () => {
       cnkiSearch: async () => ({ kind: "failed", reason: "browser_missing" }) })))).toContain("请先安装 Chrome");
   });
 
+  it("reports a search that did not run or did not finish as a failed call, results as a good one (2026-12-09: it was ok:true)", async () => {
+    const results = await handleSearchCnki({ query: "x" }, backend([], {
+      cnkiSearch: async () => ({ kind: "results", site: "cn", query: "x", field: "SU", type: "all", results: [] }) }));
+    expect(results).not.toHaveProperty("isError");
+    const failed = await handleSearchCnki({ query: "x" }, backend([], {
+      cnkiSearch: async () => ({ kind: "failed", reason: "challenge_or_viewer_timeout", events: ["user_wait_expired: "] }) }));
+    expect(failed).toMatchObject({ isError: true });
+    expect(failed.content[0].text).toContain("CNKI search did not finish: challenge_or_viewer_timeout.");
+    for (const outcome of [{ kind: "update_needed" as const },
+      { kind: "backend_unavailable" as const, readiness: { state: "unavailable", code: "not_installed", message: "Not installed", missing: [] } as never }]) {
+      expect(await handleSearchCnki({ query: "x" }, backend([], { cnkiSearch: async () => outcome }))).toMatchObject({ isError: true });
+    }
+    expect(await handleSearchCnki({ query: "x" }, undefined)).toMatchObject({ isError: true });
+  });
+
   it("takes a combined search: conditions joined by AND, OR and NOT, years, a degree (2026-12-06)", async () => {
     const parsed = SearchCnkiSchema.parse({
       conditions: [{ field: "su", values: "膝骨关节炎" }, { field: "LY", values: ["红木兰大学", "青木兰大学"] },
@@ -251,9 +266,9 @@ describe("CNKI", () => {
     expect(classifyFailureCode("cnki_article_not_found")).toBe("external");
     // A second verification pauses CNKI as a site's block does (batch.ts).
     expect(blockedBySite("cnki_verification_repeated")).toBe(true);
-    expect(schoolShortReason("cnki_article_not_found")).toBe("知网里没检索到");
+    expect(schoolShortReason("cnki_article_not_found")).toBe("查不到这篇");
     expect(classifyFailureCode("cnki_caj_only")).toBe("external");
-    expect(schoolShortReason("cnki_caj_only")).toBe("只有 CAJ 格式");
+    expect(schoolShortReason("cnki_caj_only")).toBe("网站没有 PDF");
     // CNKI's overseas site (a proxy's global mode): the user's to turn off, not the site's block.
     expect(classifyFailureCode("cnki_overseas_site")).toBe("user_side");
     expect(blockedBySite("cnki_overseas_site")).toBe(false);

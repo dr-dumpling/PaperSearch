@@ -196,14 +196,8 @@ export class ScienceDirectSearcher extends PaperSource {
       let year: number | undefined;
       const pubDateStr = result.publicationDate;
       if (pubDateStr) {
-        try {
-          publishedDate = new Date(pubDateStr);
-          year = publishedDate.getFullYear();
-        } catch {
-          if (pubDateStr.length >= 4) {
-            year = parseInt(pubDateStr.substring(0, 4));
-          }
-        }
+        publishedDate = this.parseDate(pubDateStr);
+        year = publishedDate?.getUTCFullYear() ?? (parseInt(pubDateStr.substring(0, 4)) || undefined);
       }
 
       // Parse authors
@@ -306,7 +300,7 @@ export class ScienceDirectSearcher extends PaperSource {
         abstract: entry["dc:description"] || "",
         doi: entry["prism:doi"],
         publishedDate: entry["prism:coverDate"]
-          ? new Date(entry["prism:coverDate"])
+          ? this.parseDate(entry["prism:coverDate"])
           : null,
         pdfUrl: pdfUrl,
         url: paperUrl,
@@ -365,7 +359,7 @@ export class ScienceDirectSearcher extends PaperSource {
         abstract: coredata["dc:description"] || "",
         doi: coredata["prism:doi"] || doi,
         publishedDate: coredata["prism:coverDate"]
-          ? new Date(coredata["prism:coverDate"])
+          ? this.parseDate(coredata["prism:coverDate"])
           : null,
         url: `https://doi.org/${doi}`,
         source: "sciencedirect",
@@ -390,7 +384,8 @@ export class ScienceDirectSearcher extends PaperSource {
       fullText: false,
       citations: true,
       requiresApiKey: true,
-      supportedOptions: ["maxResults", "year", "author", "journal"],
+      // No journal: the search was never given it (2026-12-08); the report says so.
+      supportedOptions: ["maxResults", "year", "author"],
     };
   }
 

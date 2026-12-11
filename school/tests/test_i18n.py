@@ -8,12 +8,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 
-from paper_search_school import api_keys, i18n, progress_view as pv, user_settings
-from paper_search_school.issues import ISSUE_KINDS
-from paper_search_school.progress_capsule import Api, page_html
+from paper_search_school.settings import api_keys, user_settings
+from paper_search_school.ui import i18n, progress_view as pv
+from paper_search_school.diagnostics.issues import ISSUE_KINDS
+from paper_search_school.ui.progress_capsule import Api, page_html
 
 HAN = re.compile(r"[一-鿿]")
-PACKAGE = Path(pv.__file__).resolve().parent
+PACKAGE = Path(pv.__file__).resolve().parent.parent
 REPO = PACKAGE.parent.parent  # PaperSearch, whose summaries the window shows
 
 
@@ -30,8 +31,8 @@ def engine_texts() -> list[str]:
     found = []
     for path in PACKAGE.rglob("*.py"):
         source = path.read_text(encoding="utf-8")
-        found += re.findall(r'(?:phase=|set_attention\([^,]+,\s*|_tell_user\(|"phase":\s*)"([^"]*[一-鿿][^"]*)"', source)
-        # The answers to a click on the card (2026-11-21: those set as `text = "..."` and shown by _tell_user were
+        found += re.findall(r'(?:phase=|set_attention\([^,]+,\s*|\btell_user\(|"phase":\s*)"([^"]*[一-鿿][^"]*)"', source)
+        # The answers to a click on the card (2026-11-21: those set as `text = "..."` and shown by UserRequests.tell_user were
         # missed), and a notice written across lines.
         found += re.findall(r'\btext(?:, action)? = f?"([^"{]*[一-鿿][^"{]*)"', source)
         found += ["".join(re.findall(r'"([^"]*)"', block)) for block in re.findall(r'_NOTICE = \(((?:\s*"[^"]*")+)\s*\)', source)]
@@ -43,10 +44,13 @@ def engine_texts() -> list[str]:
 #: Where the windows' texts come from: every Chinese text in these
 #: files is one the progress or settings window may show, unless NOT_SHOWN says why not (user, 2026-11-21: all the
 #: capsule shows in the tables).
-WINDOW_SOURCES = ("progress_view.py", "progress_capsule.py", "progress_reporter.py", "pro_status.py", "school_login.py",
-                  "user_settings.py", "issues.py", "api_keys.py", "entitlements.py", "engine/batch.py", "engine/batch_login.py",
-                  "engine/batch_waits.py", "engine/batch_user.py", "engine/batch_runs.py", "engine/bridge.py",
-                  "school_test.py", "updates.py", "orchestrator.py", "server.py")
+WINDOW_SOURCES = ("ui/progress_view.py", "ui/progress_capsule.py", "ui/progress_reporter.py", "ui/batch_results.py",
+                  "ui/pro_status.py",
+                  "schools/school_login.py", "settings/user_settings.py", "diagnostics/issues.py", "settings/api_keys.py",
+                  "settings/entitlements.py", "settings/config.py", "engine/batch.py", "engine/login/school_sign_in.py",
+                  "engine/waits/verification.py", "engine/waits/user_requests.py", "engine/webpage/kinds.py",
+                  "engine/bridge.py",
+                  "schools/school_test.py", "ui/updates.py", "orchestrator.py", "entrypoints/server.py")
 #: Chinese in those files the windows never show, each with why.
 NOT_SHOWN = {
     "学校登录页": "prompt prefix used to select the school-login action",
@@ -147,7 +151,10 @@ class EnglishTableTests(unittest.TestCase):
         self.assertGreater(len(reasons), 30)
         self.assertEqual(untranslated(reasons + literals + [m for m in messages]), [])
         for status in ("被拒绝：key 不对，或已失效（HTTP 401）", "服务器限流，稍后再试；key 本身可能没问题（HTTP 429）",
-                       "没连上服务器，没法判断；检查网络或代理后再试（ECONNRESET）", "附录 2 个已保存", "机构订阅 3 · 开放获取 1"):
+                       "没连上服务器，没法判断；检查网络或代理后再试（ECONNRESET）", "附录 2 个已保存", "机构订阅 3 · 开放获取 1",
+                       # A Markdown short of tables: which and why (markdown/tablesNote.ts, 2026-12-11).
+                       "缺表 T1、T2（网站答 429） · 无编号的表（页面上没有表格链接）", "缺表 T3（超时） · T4（网站没给表格）",
+                       "缺表 T5（请求出错） · T6（时间用完）"):
             self.assertFalse(HAN.search(english(status)), status)
         # The two ways of downloading, as the batch's line and its finished card name them (2026-11-10).
         self.assertEqual(english("开放下载 15 篇 · 机构下载 9 篇"), "Open download 15 · School download 9")
@@ -179,7 +186,7 @@ class EnglishTableTests(unittest.TestCase):
                        "switch_note": {"school": "Hongmulan University", "at": now}})
         shown = [s for state in states for s in strings(pv.view(state, now))]
         shown += ["重试", "重试 5 篇", "换学校再试 · 没权限", "最后再试一次 · 原因不明", "16:58 再试 · 被网站拦截",
-                  "登录后继续 · 学校登录中途失效"]
+                  "登录后继续 · 学校登录已过期", "PDF 待核对 2 篇", "首页没认出这篇", "PDF 待核对"]
         self.assertEqual(untranslated(shown), [])
         self.assertEqual(english("换Hongmulan University再试"), "Retrying with Hongmulan University")
 
@@ -202,7 +209,10 @@ class EnglishTableTests(unittest.TestCase):
                  + literals("src/management/pro/activate.ts") + literals("src/management/pro/install.ts")
                  # 更新 (updates.py): what PaperSearch's own update says.
                  + literals("src/management/updates/selfUpdate.ts"))
-        batch = (REPO / "src/capabilities/download/batch/batch.ts").read_text(encoding="utf-8")
+        # The batch's line and its lanes, wherever the batch's modules say them (twoPhase/progress.ts since the
+        # batch was split, 2026-12-08).
+        batch = "\n".join(path.read_text(encoding="utf-8")
+                          for path in sorted((REPO / "src/capabilities/download/batch").rglob("*.ts")))
         channel = re.search(r'const OPEN_CHANNEL = "([^"]+)"', batch).group(1)
         texts += [channel] + [re.sub(r"\$\{[^}]*\}", "\x00", t.replace("${OPEN_CHANNEL}", channel))
                               for t in re.findall(r"phase: `([^`]+)`", batch)]
@@ -284,6 +294,16 @@ class OtherLanguagesTests(unittest.TestCase):
         self.assertEqual(i18n.translate("没权限，换红木兰大学", "zh-Hant"), "沒權限，換紅木蘭大學")
         self.assertEqual(i18n.translate("没权限，换Hongmulan University", "en"), "No access, trying Hongmulan University")
 
+    def test_a_list_of_names_in_a_text_is_said_with_the_languages_own_separator(self):
+        # "Tables missing: T1、T2" read as Chinese left in (user, 2026-12-11): a comma in English, Korean and French,
+        # Japanese keeping 、.
+        note = "缺表 T1、T2（网站答 429） · T3（超时）"
+        self.assertEqual(i18n.translate(note, "en"), "Tables missing: T1, T2 (site answered 429) · T3 (timed out)")
+        for lang in ("ko", "fr"):
+            self.assertIn("T1, T2 (", i18n.translate(note, lang))
+        self.assertIn("T1、T2 (", i18n.translate(note, "ja"))
+        self.assertIn("T1、T2（", i18n.translate(note, "zh-Hant"))
+
     def test_they_can_be_chosen(self):
         self.assertEqual(i18n.LANGUAGES, ("zh", "zh-Hant", "en", "ja", "ko", "fr"))
 
@@ -317,14 +337,16 @@ class TraditionalChineseTests(unittest.TestCase):
 
 class LanguageSettingTests(unittest.TestCase):
     def test_the_switch_saves_and_the_window_follows_it(self):
-        from paper_search_school import config
-        # The backend's config path is fixed when it is imported: point it at a scratch file.
+        from paper_search_school.settings import config, system_language
+        # The backend's config path is fixed when it is imported: point it at a scratch file. None picked yet, the
+        # windows speak the system's language (test_system_language.py).
         with TemporaryDirectory() as tmp, patch.object(config, "DATA_DIR", Path(tmp)), \
-             patch.object(config, "CONFIG_FILE", Path(tmp) / "config.json"):
+             patch.object(config, "CONFIG_FILE", Path(tmp) / "config.json"), \
+             patch.object(system_language, "system_locale", return_value="zh-CN"):
             self.assertEqual(user_settings.language(), "zh")
             a = Api(MagicMock(), MagicMock(), MagicMock())
-            with patch("paper_search_school.progress_capsule.read_state", return_value=None), \
-                 patch("paper_search_school.progress_capsule.take_settings_request", return_value=None):
+            with patch("paper_search_school.ui.progress_capsule.read_state", return_value=None), \
+                 patch("paper_search_school.ui.progress_capsule.take_settings_request", return_value=None):
                 self.assertEqual(a.state()["lang"], "zh")
                 self.assertEqual(a.set_language("en"), {"ok": True, "language": "en"})
                 self.assertEqual(a.state()["lang"], "en")
@@ -337,7 +359,7 @@ class LanguageSettingTests(unittest.TestCase):
             self.assertEqual(Api(MagicMock(), MagicMock(), MagicMock()).settings()["language"], "en")
 
     def test_a_notification_speaks_the_windows_language(self):
-        from paper_search_school.progress_capsule import Notifier
+        from paper_search_school.ui.progress_capsule import Notifier
         sent = []
         notifier = Notifier(send=lambda title, body, state: sent.append(body))
         state = {"status": "running", "run_id": "r", "current": "10.1/x",

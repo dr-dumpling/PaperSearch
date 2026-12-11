@@ -61,6 +61,7 @@
     ],
     "institution_input_selectors": [],
     "institution_result_selectors": [],
-    "platform": "generic"
+    "platform": "generic",
+    "no_school_login": "member sign-in only (www.ametsoc.org/ams/log-in); institutions by network address (2026-11-08)"
   }
 }

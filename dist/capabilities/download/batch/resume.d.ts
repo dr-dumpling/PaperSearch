@@ -1,4 +1,4 @@
-import type { DownloadBatchItem, DownloadBatchMode } from "./batch.js";
+import type { DownloadBatchItem, DownloadBatchMode } from "./batchTypes.js";
 import type { SupplementFile } from "../types.js";
 /** The content kinds a batch asked for, as the ledger keeps them. */
 export type ResumeContent = "main" | "supplements" | "both" | "markdown";
@@ -49,6 +49,8 @@ export interface LedgerPaper {
         };
         /** Saved without these figures (marked in it). */
         missingFigures?: string[];
+        /** Not kept for a missing table: how the backend got the page's tables ready (tablesNote). */
+        tablesPrepared?: string;
     };
     /** Its PDF came from the institutional visit, which also checks the supplementary files. */
     byVisit?: boolean;
@@ -56,10 +58,14 @@ export interface LedgerPaper {
     source?: string;
     /** A paper not saved: the code of its last failed stage. */
     reason?: string;
+    /** A paper not saved because the user stopped the batch first (its run record says so, RunLedger.item). */
+    stopped?: boolean;
     /** The PaperSearch version of the run that recorded it (run.json; none before 2026-11-24). */
     version?: string;
     /** Its article.md, when its Markdown was saved. */
     markdownFile?: string;
+    /** Saved with a PDF its first page did not confirm (PDF 待核对): that PDF (its ``path``; in a record before 2026-12-11, in the run's diagnostics). */
+    review?: string;
 }
 /**
  * The latest record of each paper over the runs in ``dirs`` (oldest first). A saved paper is

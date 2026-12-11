@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import pymupdf
 
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
-from paper_search_school.engine.pdf_guard import classify
+from paper_search_school.engine.article.pdf_identity_check import classify
 from paper_search_school.publishers.profiles import get_publisher_profile
 
 DOI = "10.1002/art.70156"
@@ -45,36 +45,36 @@ class ClassifyTests(unittest.TestCase):
 class EngineAcceptanceTests(unittest.TestCase):
     def setUp(self):
         self.d = PublisherBatchDownloader({}, profile=get_publisher_profile("wiley"))
-        self.d._capture_doi, self.d._expected_title, self.d._fallback_pdf = DOI, TITLE, None
+        self.d.article.paper.capture.doi, self.d.article.paper.capture.expected_title, self.d.article.paper.capture.fallback_pdf = DOI, TITLE, None
 
     def test_match_is_accepted_other_refused_unknown_kept_as_fallback(self):
-        self.assertTrue(self.d._accept_pdf_body(pdf([TITLE, "Body"]), URL))
-        self.assertFalse(self.d._accept_pdf_body(pdf(["DOI: 10.9999/other.1"]), URL))
-        self.assertIsNone(self.d._fallback_pdf)
+        self.assertTrue(self.d.article.pdf.accept_pdf_body(pdf([TITLE, "Body"]), URL))
+        self.assertFalse(self.d.article.pdf.accept_pdf_body(pdf(["DOI: 10.9999/other.1"]), URL))
+        self.assertIsNone(self.d.article.paper.capture.fallback_pdf)
         unknown = pdf(["No identifying text"])
-        self.assertFalse(self.d._accept_pdf_body(unknown, URL))
-        self.assertEqual(self.d._fallback_pdf, (unknown, URL))
-        self.d._fallback_pdf = None
-        self.assertFalse(self.d._accept_pdf_body(b"%PDF-1.7" + b"x" * 8000, URL))  # unreadable: refused
-        self.assertIsNone(self.d._fallback_pdf)
+        self.assertFalse(self.d.article.pdf.accept_pdf_body(unknown, URL))
+        self.assertEqual(self.d.article.paper.capture.fallback_pdf, (unknown, URL))
+        self.d.article.paper.capture.fallback_pdf = None
+        self.assertFalse(self.d.article.pdf.accept_pdf_body(b"%PDF-1.7" + b"x" * 8000, URL))  # unreadable: refused
+        self.assertIsNone(self.d.article.paper.capture.fallback_pdf)
 
     def test_supplement_urls_are_never_the_main_text(self):
         supplement = "https://acrjournals.onlinelibrary.wiley.com/action/downloadSupplement?doi=10.1002%2Fart.70156&file=art70156-sup-0001.pdf"
-        self.assertFalse(self.d._accept_pdf_body(pdf(["DOI 10.1002/art.70156"]), supplement))
+        self.assertFalse(self.d.article.pdf.accept_pdf_body(pdf(["DOI 10.1002/art.70156"]), supplement))
 
     def test_capture_uses_the_fallback_only_when_nothing_better_arrived(self):
         page = Mock(); page.evaluate.return_value = TITLE
         unknown = pdf(["No identifying text"])
         def channels(page, doi, result):
-            self.d._accept_pdf_body(unknown, URL)
+            self.d.article.pdf.accept_pdf_body(unknown, URL)
             return None, "", None
-        self.d._capture_pdf_channels = channels
+        self.d.pdf_step._capture_pdf_channels = channels
         result = DownloadResult(doi=DOI, status="failed")
-        self.assertEqual(self.d._capture_pdf(page, DOI, result), (unknown, URL, None))
+        self.assertEqual(self.d.pdf_step.capture_pdf(page, DOI, result), (unknown, URL, None))
         self.assertIn("pdf_saved_unconfirmed", [e["state"] for e in result.events])
-        blocked = lambda page, doi, result: (self.d._accept_pdf_body(unknown, URL), (None, "", "ip_blocked"))[1]
-        self.d._capture_pdf_channels = blocked
-        self.assertEqual(self.d._capture_pdf(page, DOI, DownloadResult(doi=DOI, status="failed")), (None, "", "ip_blocked"))
+        blocked = lambda page, doi, result: (self.d.article.pdf.accept_pdf_body(unknown, URL), (None, "", "ip_blocked"))[1]
+        self.d.pdf_step._capture_pdf_channels = blocked
+        self.assertEqual(self.d.pdf_step.capture_pdf(page, DOI, DownloadResult(doi=DOI, status="failed")), (None, "", "ip_blocked"))
 
     def test_a_fallback_pdf_outlasts_the_steps_budget(self):
         # Science 2026-11-09: the article's own PDF link gave the PDF, but its first pages
@@ -85,27 +85,27 @@ class EngineAcceptanceTests(unittest.TestCase):
         unknown = pdf(["No identifying text"])
 
         def channels(page, doi, result):
-            self.d._accept_pdf_body(unknown, URL)
+            self.d.article.pdf.accept_pdf_body(unknown, URL)
             raise watchdog.BrowserBudgetExhausted("_capture_pdf exhausted its page budget before Page.wait_for_timeout")
-        self.d._capture_pdf_channels = channels
+        self.d.pdf_step._capture_pdf_channels = channels
         result = DownloadResult(doi=DOI, status="failed")
-        self.assertEqual(self.d._capture_pdf(page, DOI, result), (unknown, URL, None))
+        self.assertEqual(self.d.pdf_step.capture_pdf(page, DOI, result), (unknown, URL, None))
         states = [e["state"] for e in result.events]
         self.assertIn("pdf_budget_exhausted", states)
         self.assertIn("pdf_saved_unconfirmed", states)
 
         def nothing(page, doi, result):
             raise watchdog.BrowserBudgetExhausted("out of time")
-        self.d._capture_pdf_channels = nothing
+        self.d.pdf_step._capture_pdf_channels = nothing
         with self.assertRaises(watchdog.BrowserBudgetExhausted):
-            self.d._capture_pdf(page, DOI, DownloadResult(doi=DOI, status="failed"))
+            self.d.pdf_step.capture_pdf(page, DOI, DownloadResult(doi=DOI, status="failed"))
 
         def hung(page, doi, result):  # a call that never returned: the browser is not trusted
-            self.d._accept_pdf_body(unknown, URL)
+            self.d.article.pdf.accept_pdf_body(unknown, URL)
             raise watchdog.BrowserOperationTimeout("a call hung")
-        self.d._capture_pdf_channels = hung
+        self.d.pdf_step._capture_pdf_channels = hung
         with self.assertRaises(watchdog.BrowserOperationTimeout):
-            self.d._capture_pdf(page, DOI, DownloadResult(doi=DOI, status="failed"))
+            self.d.pdf_step.capture_pdf(page, DOI, DownloadResult(doi=DOI, status="failed"))
 
 
 class CallerTitleTests(unittest.TestCase):

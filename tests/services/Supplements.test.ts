@@ -52,14 +52,15 @@ describe("supplementary files", () => {
           succeeded: content === "both" ? 2 : 1, failed: content === "both" ? 0 : 1 },
       ]);
       expect(requests.every(r => r.supplements === "only")).toBe(true);
-      // The last visit ends the attachment stretch; then the batch's outcome for the finished window.
-      expect(sequence).toEqual(["visit:10.1000/a", "visit:10.1000/b", "visit:10.1000/c", "finished", "finished"]);
-      expect(updates.at(-2)).toEqual(expect.objectContaining({ total: 3, done: 3, finished: true,
+      // The batch's end, once, after the last visit, with its outcome for the finished window (the last visit's own end
+      // showed the finished card twice, Windows 2026-12-10).
+      expect(sequence).toEqual(["visit:10.1000/a", "visit:10.1000/b", "visit:10.1000/c", "finished"]);
+      expect(updates.at(-1)).toEqual(expect.objectContaining({ total: 3, done: 3, finished: true,
         succeeded: content === "both" ? 3 : 2, failed: content === "both" ? 0 : 1 }));
       // A file its page lists that the site answers 404 for: the site's error (外部原因, 2026-11-23).
       expect(updates.at(-1)?.results).toEqual(content === "supplements"
         ? expect.objectContaining({ content, main: 0, supplements: 0, no_supplements: 2,
-            failures: [{ cls: "external", reason: "出版社网站出错", doi: "10.1000/b" }] })
+            failures: [{ cls: "external", reason: "网站出错", doi: "10.1000/b" }] })
         : expect.objectContaining({ content, main: 3, failures: [] }));
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -230,6 +231,50 @@ describe("supplementary files", () => {
         } else expect(result.items.every((item) => item.status === "error")).toBe(true);
       }
     }
+  });
+
+  it("says after a stop how many saved papers still lack their files or Markdown, and offers 接着下 for them", async () => {
+    // Windows, 2026-12-08: the open sources had saved every PDF, the stop cut 6 papers' files and Markdown short,
+    // and the end line said none of it (nor 接着下, had no paper failed).
+    const lines: string[] = [];
+    const backend: SchoolBackend = {
+      probe: async () => ({ state: "available", code: "ready", message: "", missing: [] }),
+      downloadLegalDoi: async (request) =>
+        ({ kind: "attempt_error", identifier: request.identifier, code: "batch_stopped", message: "stopped" }),
+    };
+    const tiers = (): DownloadTier[] => [{ id: "oa", stage: "unpaywall",
+      run: async (c) => ({ status: "ok", verified: true, path: `/tmp/${c.doi}.pdf`, message: "ok" }) }];
+    const result = await downloadBatch({} as never, {
+      items: [{ doi: "10.1000/a" }, { doi: "10.1000/b" }, { doi: "10.1000/c" }], savePath: "/tmp/out", content: "both",
+    }, backend, (line) => lines.push(line), tiers);
+    expect(result.items.map((item) => item.status)).toEqual(["ok", "ok", "ok"]);
+    expect(result.failed).toBe(0);
+    const end = lines.find((line) => line.startsWith("[批量] 完成"));
+    expect(end).toContain("成功 3，失败 0，共 3 篇。终止时还没做完 3 篇（补充材料 3）");
+    expect(end).not.toContain("附录未下全");
+    expect(lines.some((line) => line.includes("接着下"))).toBe(true);
+  });
+
+  it("keeps why a supplements-only visit failed in its record, and does not say 没取到 PDF of a saved paper", async () => {
+    // Windows, 2026-12-08: the visit failed in 0.8 s (a backend tool error); the record kept the code alone, and the
+    // end line said "附录未下全 1 篇：没取到 PDF 1" of a paper whose PDF was saved.
+    const lines: string[] = [];
+    const backend: SchoolBackend = {
+      probe: async () => ({ state: "available", code: "ready", message: "", missing: [] }),
+      downloadLegalDoi: async (request) => ({ kind: "attempt_error", identifier: request.identifier,
+        code: "invalid_download_result", message: "School backend returned an unusable download result. "
+          + "Error executing tool school_download: [WinError 2] The system cannot find the file specified: …" }),
+    };
+    const tiers = (): DownloadTier[] => [{ id: "oa", stage: "unpaywall",
+      run: async (c) => ({ status: "ok", verified: true, path: `/tmp/${c.doi}.pdf`, message: "ok" }) }];
+    const result = await downloadBatch({} as never, { items: [{ doi: "10.1000/a" }], savePath: "/tmp/out", content: "both" },
+      backend, (line) => lines.push(line), tiers);
+    expect(result.items[0].supplements).toEqual([{ label: "", status: "failed", reason: "invalid_download_result" }]);
+    expect(lines.find((line) => line.startsWith("[批量] 完成"))).toContain("附录未下全 1 篇：附录没下载成功 1");
+    const ledger = readFileSync(join(result.runLog!, "items.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    const stage = ledger[0].stages.find((s: { stage: string }) => s.stage === "supplements");
+    expect(stage.message).toBe("0/1 supplementary files saved. School backend returned an unusable download result. "
+      + "Error executing tool school_download: [WinError 2] The system cannot find the file specified: …");
   });
 
   it.each(["two_phase", "per_item"] as const)("%s keeps the last saved files when stop arrives during backend cleanup", async (mode) => {

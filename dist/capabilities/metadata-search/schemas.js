@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { HARD_CORE_MAX_RESULTS_CAP, getCoreMaxResultsCap } from '../../config/ResultCaps.js';
 import { isKnownSearchPlatform } from '../../registry/platformMetadata.js';
-const SortBySchema = z.enum(['relevance', 'date', 'citations']);
-const SortOrderSchema = z.enum(['asc', 'desc']);
+export const SortBySchema = z.enum(['relevance', 'date', 'citations']);
+export const SortOrderSchema = z.enum(['asc', 'desc']);
 const SearchPlatformSchema = z
     .string()
     .min(1)

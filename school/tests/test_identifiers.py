@@ -1,7 +1,7 @@
 """DOI normalisation: what users paste becomes a plain DOI."""
 import unittest
 
-from paper_search_school.identifiers import normalize_doi
+from paper_search_school.utils.identifiers import normalize_doi
 
 
 class NormalizeDoiTests(unittest.TestCase):

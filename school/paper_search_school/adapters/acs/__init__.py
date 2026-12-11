@@ -7,7 +7,7 @@ by the title means access. Signed in, the header's institution dropdown
 provided by" text: all three are the shared access rule's
 (engine/access_rules.py). The article PDF endpoint (``/article-pdf/``,
 ``metadata_pdf_patterns``) is the page's ``citation_pdf_url`` when its
-``citation_doi`` is this DOI (the engine's one rule, batch_pdf_urls.py); once
+``citation_doi`` is this DOI (the engine's one rule, engine/article/pdf.py); once
 known, every other PDF response is refused.
 """
 from __future__ import annotations

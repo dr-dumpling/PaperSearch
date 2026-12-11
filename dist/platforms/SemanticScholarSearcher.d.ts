@@ -62,6 +62,8 @@ export declare class SemanticScholarSearcher extends PaperSource {
      * 获取论文详细信息
      */
     getPaperDetails(paperId: string): Promise<Paper | null>;
+    /** Whether SEMANTIC_SCHOLAR_API_KEY is set: the snippet index needs it. */
+    hasApiKey(): boolean;
     searchSnippets(options: SemanticSnippetSearchOptions): Promise<SemanticSnippetResult[]>;
     /**
      * The snippet endpoint gives only the title, authors and licence. DOI, PMID, year and journal come

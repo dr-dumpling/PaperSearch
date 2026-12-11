@@ -1,9 +1,10 @@
 /** File layout only: no publisher rules, browser operations or download routes. */
 import { createHash } from 'node:crypto';
-import { copyFileSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
-import type { Searchers } from '../../core/searchers.js';
+import { copyFileSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, join, relative, resolve } from 'node:path';
+import type { Searchers } from '../../registry/searchers.js';
 import type { Paper } from '../../models/Paper.js';
+import { isInside, realPath } from '../../infrastructure/files/paths.js';
 import { withTimeout } from '../../infrastructure/security/SecurityUtils.js';
 import { plainText } from '../../utils/plainText.js';
 
@@ -16,6 +17,8 @@ export type OutputMetadata = Partial<Pick<Paper, 'title' | 'journal' | 'year' | 
   issn?: string[];
   /** The kind of literature the progress window says before the journal (a CNKI record's 期刊, 博士论文…); never in names. */
   kind?: string;
+  /** The repository that keeps a paper without a journal (a DataCite record's: Zenodo…), named in the journal's place. */
+  repository?: string;
 };
 /**
  * Where one paper's files go (user, 2026-11-11): main texts lie side by side in the download
@@ -222,27 +225,61 @@ async function lookupOnce(searchers: Searchers, source: string, id: string): Pro
   }
 }
 
+/** The shortest and longest names a download folder leaves room for (``nameBudget``). */
+const NAME_BUDGETS = { least: 32, most: 120 };
+
+/**
+ * The room for a paper's name under ``base``: its folder and its main text inside it, both within traditional Windows
+ * paths, <root>/<name>[_NN]/<name>.pdf.
+ */
+function nameBudget(base: string): number {
+  return Math.min(NAME_BUDGETS.most, Math.floor((238 - base.length - '/_NN/.pdf'.length) / 2));
+}
+
+/**
+ * A paper's name in ``budget`` characters: journal, year-month and title (user, 2026-11-15), as "Sci Transl Med_2024-11_A
+ * wearable osmotic microneedle patch": the journal's abbreviation, when the paper first came out. What the journal and
+ * date leave is the title's.
+ */
+function paperName(identity: string, metadata: OutputMetadata, preprint: boolean, budget: number): string {
+  const year = metadata.year || metadata.publishedDate?.getUTCFullYear();
+  const abbreviation = metadata.journalAbbreviation?.replace(/\./g, ' ').replace(/\s+/g, ' ').trim();
+  const journal = preprint ? 'arXiv' : abbreviation || metadata.journal || metadata.repository || '未知期刊';
+  const issued = /^\d{4}(?:-(?:0[1-9]|1[0-2]))?$/.test(metadata.issued ?? '') ? metadata.issued
+    : preprint && metadata.publishedDate ? metadata.publishedDate.toISOString().slice(0, 7) : undefined;
+  const prefix = `${safeComponent(journal, Math.min(28, Math.floor(budget / 3)))}_${issued || (year && Number.isInteger(year) ? year : '未知年份')}_`;
+  // UTF-8 bytes too: a folder name is at most 255 bytes (macOS, Linux), "_NN" after it.
+  return `${prefix}${titleComponent(metadata.title || identity, Math.max(8, budget - prefix.length), 240 - Buffer.byteLength(prefix))}`;
+}
+
+/**
+ * The main text an earlier download saved for this paper in ``root``: its PDF in its own folder, or lying in ``root``,
+ * named for any download folder's length (its title cut elsewhere: the papers copied to another folder, a folder
+ * renamed), this folder's name first. A batch of the files or the Markdown alone puts them beside it: they went to a
+ * new folder (Windows, 2026-12-10: "Br J Surg_2026-10_Combined versus staged resection of synchronous" held the PDF,
+ * "…synchronous rectal cancer" got the files and the Markdown). Undefined when there is none.
+ */
+export function savedMainText(root: string, identity: string, metadata: OutputMetadata): string | undefined {
+  const base = resolve(root);
+  const own = nameBudget(base);
+  const names = new Set<string>();
+  for (let budget = NAME_BUDGETS.most; budget >= NAME_BUDGETS.least; budget -= 1) names.add(paperName(identity, metadata, false, budget));
+  for (const name of own >= NAME_BUDGETS.least ? [paperName(identity, metadata, false, own), ...names] : names) {
+    const found = [join(base, name, `${name}.pdf`), join(base, `${name}.pdf`)].find((file) => existsSync(file));
+    if (found) return found;
+  }
+  return undefined;
+}
+
 export function createOutputLayout(
   root: string, identity: string, metadata: OutputMetadata, preprint = false, placement: OutputPlacement = {},
 ): OutputLayout {
   const base = resolve(root);
   const owner = identity.trim().toLowerCase();
   const key = hash(owner);
-  const year = metadata.year || metadata.publishedDate?.getUTCFullYear();
-  // Journal, year-month and title (user, 2026-11-15), as "Sci Transl Med_2024-11_A wearable
-  // osmotic microneedle patch": the journal's abbreviation, when the paper first came out.
-  const abbreviation = metadata.journalAbbreviation?.replace(/\./g, ' ').replace(/\s+/g, ' ').trim();
-  const journal = preprint ? 'arXiv' : abbreviation || metadata.journal || '未知期刊';
-  const issued = /^\d{4}(?:-(?:0[1-9]|1[0-2]))?$/.test(metadata.issued ?? '') ? metadata.issued
-    : preprint && metadata.publishedDate ? metadata.publishedDate.toISOString().slice(0, 7) : undefined;
-  // The name is the paper's folder and its main text inside it, both within traditional
-  // Windows paths: <root>/<name>[_NN]/<name>.pdf. What the journal and date leave is the title's.
-  const budget = Math.min(120, Math.floor((238 - base.length - '/_NN/.pdf'.length) / 2));
-  if (budget < 32) throw new Error('Download root is too long; choose a shorter savePath.');
-  const prefix = `${safeComponent(journal, Math.min(28, Math.floor(budget / 3)))}_${issued || (year && Number.isInteger(year) ? year : '未知年份')}_`;
-  // UTF-8 bytes too: a folder name is at most 255 bytes (macOS, Linux), "_NN" after it.
-  const title = titleComponent(metadata.title || identity, Math.max(8, budget - prefix.length), 240 - Buffer.byteLength(prefix));
-  const name = `${prefix}${title}`;
+  const budget = nameBudget(base);
+  if (budget < NAME_BUDGETS.least) throw new Error('Download root is too long; choose a shorter savePath.');
+  const name = paperName(identity, metadata, preprint, budget);
   // Another paper of the same name in this run takes name_2; the same paper its own folder again.
   const paperDir = paperFolder(base, name, owner, key);
   return {
@@ -257,6 +294,22 @@ export function createOutputLayout(
 export function inPaperDir(layout: OutputLayout, paperDir: string): OutputLayout {
   const inside = layout.workDiagnosticsDir === join(layout.paperDir, DIAGNOSTICS_FOLDER);
   return { ...layout, paperDir, fileDir: paperDir, workDiagnosticsDir: inside ? join(paperDir, DIAGNOSTICS_FOLDER) : layout.workDiagnosticsDir };
+}
+
+/**
+ * ``layout`` beside a main text saved before (``mainPath``, given or ``savedMainText``'s): in its folder; lying in
+ * ``root``, in the folder of the file's own name (another paper's of that name in this run takes name_2), which the main
+ * text moves into, not renamed; as it was when the main text is elsewhere. The file's name, not the one looked up now:
+ * its date or its title's cut may differ (Windows, 2026-12-10: 接着下 moved "Osteoarthritis Cartilage_2025-10_Effectiveness
+ * of exercise therapy in.pdf" into "…_2026-05_…", the issue's month where the PDF had been named with another).
+ */
+export function besideMainText(layout: OutputLayout, root: string, mainPath: string): OutputLayout {
+  const base = resolve(root);
+  const dir = dirname(mainPath);
+  if (isInside(dir, base)) return inPaperDir(layout, dir);
+  if (realPath(dir) !== realPath(base)) return layout;
+  const owner = layout.metadata.identity.trim().toLowerCase();
+  return inPaperDir(layout, paperFolder(base, basename(mainPath, extname(mainPath)), owner, hash(owner)));
 }
 
 /** The paper's working folder is not left behind once nothing is in it (its main text lies in the download folder). */
@@ -327,24 +380,6 @@ function pruneEmpty(dir: string): void {
   if (!existsSync(dir) || !statSync(dir).isDirectory()) return;
   for (const entry of readdirSync(dir)) pruneEmpty(join(dir, entry));
   if (readdirSync(dir).length === 0) rmdirSync(dir);
-}
-
-/**
- * A path with its links followed where it exists: the backend reports real paths
- * (macOS: /private/tmp), the caller may have named the same folder through a link (/tmp).
- */
-export function realPath(path: string): string {
-  try {
-    return realpathSync(resolve(path));
-  } catch {
-    return resolve(path);
-  }
-}
-
-/** ``path`` lies under ``dir`` (not ``dir`` itself), links followed. */
-export function isInside(path: string, dir: string): boolean {
-  const local = relative(realPath(dir), realPath(path));
-  return !!local && !local.startsWith('..') && !isAbsolute(local);
 }
 
 /** Never overwrite an existing download, including a different revision of the same paper. */
@@ -460,7 +495,9 @@ export function organizeFiles<T extends { status?: string; path?: string; format
     // <run>/<doi>.json, or <run>/diagnostics/<doi>/diagnostic.json
     runFolders.add(key === 'diagnostic' ? dirname(dirname(dirname(path))) : dirname(path));
     manifests.add(join(dirname(path), 'manifest.json'));
-    const own = basename(path) === 'manifest.json' ? 'supplements-manifest.json' : key === 'diagnostic' ? `${state}.json` : 'record.json';
+    // A visit for the page alone keeps its own name (<doi>_page-visit.json): not taken for the paper's PDF record.
+    const own = basename(path) === 'manifest.json' ? 'supplements-manifest.json' : key === 'diagnostic' ? `${state}.json`
+      : basename(path).endsWith('_page-visit.json') ? 'page-visit.json' : 'record.json';
     toDiagnostics(path, own, (placed) => { moved.push(placed); result.trace![key] = placed; });
     // Screenshots and page structures: beside the diagnostic, or in the record's own folder.
     const pictures = key === 'diagnostic' ? dirname(path) : join(dirname(path), 'diagnostics', basename(path, '.json'));

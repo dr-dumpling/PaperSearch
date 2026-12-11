@@ -8,7 +8,8 @@ import pytest
 
 from paper_search_school.adapters.platforms.figshare import resource, supplement_links
 from paper_search_school.engine.supplements import collect, supplements_dir
-from paper_search_school.entitlements import UserStoppedBatch
+from paper_search_school.settings.entitlements import UserStoppedBatch
+from paper_search_school.engine.supplements import Supplements
 
 DOI = '10.1098/rsif.2026.0072'
 ROOT = 'https://doi.org/10.6084/m9.figshare.c.8675280'
@@ -206,7 +207,7 @@ def test_engine_discovers_external_files_when_publisher_has_no_hook(monkeypatch)
     original = figshare.supplement_links
     monkeypatch.setattr(figshare, 'supplement_links', lambda page, doi: original(page, doi, pause=lambda _: None))
     downloader = SimpleNamespace(adapter=SimpleNamespace(supplement_links=lambda *args: None))
-    links = PublisherBatchDownloader._settled_supplement_links(downloader, page_for(), DOI)
+    links = Supplements._settled_supplement_links(downloader, page_for(), DOI)
     assert len(links) == 1 and not links[0].error
 
 

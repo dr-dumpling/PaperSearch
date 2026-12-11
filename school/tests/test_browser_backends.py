@@ -9,6 +9,7 @@ import pytest
 
 import paper_search_school.browser.backend as bb
 from paper_search_school.browser import engine as browser_engine
+from tests.thread_clock import SleepOnThisThread
 
 
 class TestResolveBackend:
@@ -104,7 +105,7 @@ class TestEgo:
             started.append(command)
             (tmp_path / "DevToolsActivePort").write_text("9333\n/devtools/browser/fresh\n")
         monkeypatch.setattr("subprocess.Popen", popen)
-        monkeypatch.setattr(bb.time, "sleep", lambda s: None)
+        monkeypatch.setattr(bb.time, "sleep", SleepOnThisThread())  # every thread's time: this test's alone
         assert bb._start_ego(cfg) is True
         assert str(tmp_path) in started[0]
         assert bb.ego_endpoint(cfg) == "ws://127.0.0.1:9333/devtools/browser/fresh"

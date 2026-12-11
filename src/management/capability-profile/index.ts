@@ -128,18 +128,26 @@ function citationExpansionEntry(): CapabilityEntry {
   };
 }
 
+/** Body snippets from Sciverse or Semantic Scholar, both every field: either key is enough, Sciverse's recommended. */
 function bodySnippetSearchEntry(configuredKeys: Set<string>): CapabilityEntry {
-  const hasKey = configuredKeys.has("SEMANTIC_SCHOLAR_API_KEY");
+  const sources = [
+    { id: "sciverse", name: "Sciverse", key: "SCIVERSE_API_TOKEN" },
+    { id: "semantic_snippet_index", name: "Semantic Scholar", key: "SEMANTIC_SCHOLAR_API_KEY" },
+  ];
+  const configured = sources.filter((source) => configuredKeys.has(source.key));
+  const other = sources.find((source) => !configuredKeys.has(source.key));
+  const keys = sources.map((source) => source.key);
   return {
     id: "body_snippet_search",
-    status: hasKey ? "available" : "unavailable",
-    reason: hasKey
-      ? "SEMANTIC_SCHOLAR_API_KEY is configured, so Semantic Scholar Open Access body snippet search can run."
-      : "SEMANTIC_SCHOLAR_API_KEY is missing; metadata search still works, but body snippet search cannot run.",
-    configured: hasKey ? ["semantic_snippet_index"] : [],
-    missing: hasKey ? [] : ["SEMANTIC_SCHOLAR_API_KEY"],
-    requiredKeys: ["SEMANTIC_SCHOLAR_API_KEY"],
-    ...(hasKey ? {} : { keySetup: [keySetup("SEMANTIC_SCHOLAR_API_KEY")] }),
+    status: configured.length ? "available" : "unavailable",
+    reason: configured.length
+      ? `Body snippets in every field from ${configured.map((source) => source.name).join(" and ")}`
+        + (other ? `; ${other.key} adds ${other.name}.` : ".")
+      : "Body snippets need SCIVERSE_API_TOKEN (recommended: every field, a token is easy to get) or SEMANTIC_SCHOLAR_API_KEY.",
+    configured: configured.map((source) => source.id),
+    missing: configured.length ? [] : keys,
+    optionalKeys: keys,
+    ...(configured.length ? {} : { keySetup: keys.map(keySetup) }),
   };
 }
 

@@ -31,15 +31,7 @@ export const FAILURE_CLASS_LABELS: Readonly<Record<FailureClass, string>> = {
   user_side: "要你处理（你的操作、设置或学校账号）",
   external: "外部原因（网站、学校或网络的问题，过会儿再试）",
   unsupported: "待适配（PaperSearch 的规则还没覆盖这个网站，我们来补）",
-  unexplained: "原因不明（批量最后再试一次，留诊断记录）",
-};
-
-/** The classes before 2026-11-22, as old run records keep them. */
-export const OLD_FAILURE_CLASSES: Readonly<Record<string, FailureClass>> = {
-  school_side: "external",
-  publisher_or_network: "external",
-  article_or_site: "external",
-  adaptation: "unsupported",
+  unexplained: "原因不明（留诊断记录；开了“失败后自动重试”时批量最后再试一次）",
 };
 
 const CLASS_OF_CODE: Readonly<Record<string, FailureClass>> = {
@@ -70,6 +62,7 @@ const CLASS_OF_CODE: Readonly<Record<string, FailureClass>> = {
   login_page_closed: "user_side",
   browser_closed: "user_side",
   profile_busy: "user_side",
+  browser_busy: "user_side",
   // A Markdown missing figures, not kept, as the institutional download, which reads the
   // page, never ran (2026-11-16).
   institutional_not_run: "user_side",
@@ -117,6 +110,9 @@ const CLASS_OF_CODE: Readonly<Record<string, FailureClass>> = {
   cnki_verification_repeated: "external",
   publisher_content_error: "external",
   publisher_unreachable: "external",
+  // The publisher's own maintenance or outage page (IEEE Xplore's "temporarily unavailable"): its doing, tried again
+  // after a wait (review 2026-12-08: it fell to unexplained).
+  publisher_temporarily_unavailable: "external",
   // A supplementary file its page links that the site answers 404 for: the links are the page's
   // own (every site's rules read them from the page), so the site lists a file it does not have
   // (AHA's circoutcomes.125.012945 linked ".../circcqo-2025-012945-supplemental", 2026-11-22).
@@ -143,6 +139,10 @@ const CLASS_OF_CODE: Readonly<Record<string, FailureClass>> = {
   // An article open to all that its site gives as a web page only: nothing on its page names a PDF
   // (CAA Reviews, 2026-11-24).
   pdf_not_offered: "external",
+  // An open-access address that answered with a web page, not a verification page and not its PDF, whose
+  // page declares no PDF either: a dead link's "not found" page, a record page, a viewer wrapping the PDF
+  // (the open stages, 2026-12-07; called a challenge page until then). The site's, as pdf_not_offered.
+  not_pdf: "external",
   // The article only on a platform PaperSearch has no rules for (EM-Consulte, ClinicalKey): the school's access
   // there never tried, so not no access (user, 2026-11-25: it was external for a day, "需单独订阅" read as no access);
   // a DOI leading to no site to sign in on; a site without a profile where the shared rules found no
@@ -161,6 +161,33 @@ const CLASS_OF_CODE: Readonly<Record<string, FailureClass>> = {
 
 export function classifyFailureCode(code: string | undefined): FailureClass {
   return code && Object.hasOwn(CLASS_OF_CODE, code) ? CLASS_OF_CODE[code] : "unexplained";
+}
+
+/**
+ * A PDF whose first page did not show it is this paper (PDF 待核对): saved, to be looked over, not a failure (the user,
+ * 2026-12-11). A record before then said ``status: error`` for it, its file in the run's diagnostics alone.
+ */
+export const REVIEW_CODES: ReadonlySet<string> = new Set(["pdf_identity_unverified", "suspicious_pdf"]);
+
+/** A result's or a run record's ``review`` naming a PDF its first page did not confirm: where it is kept for review. */
+export function reviewPath(review: unknown): string | undefined {
+  if (!review || typeof review !== "object") return undefined;
+  const { path, reason } = review as Record<string, unknown>;
+  return typeof path === "string" && path && typeof reason === "string" && REVIEW_CODES.has(reason) ? path : undefined;
+}
+
+/**
+ * A run record (or a result) of a paper saved with a PDF to check: the PDF to open. Saved as its main text since
+ * 2026-12-11 (``status: ok``, ``review.saved``): its ``path``; a record from before that day said it failed and kept it
+ * in the run's diagnostics alone: ``review.path``. Undefined for any other, a paper the user's stop left too.
+ */
+export function pdfToCheck(record: { status?: unknown; path?: unknown; review?: unknown; stopped?: unknown }): string | undefined {
+  const kept = reviewPath(record.review);
+  if (!kept || record.stopped === true) return undefined;
+  if (record.status === "ok") {
+    return (record.review as { saved?: unknown }).saved === true && typeof record.path === "string" && record.path ? record.path : undefined;
+  }
+  return record.path ? undefined : kept;
 }
 
 export interface FailureDescription {
@@ -204,7 +231,10 @@ export function describeFailure(
   }
   if (failureClass === "unexplained" || code === "publisher_institution_entry_missing") {
     const exception = typeof trace?.exception === "string" ? `程序异常：${trace.exception.slice(0, 160)}` : "";
-    const stoppedAt = lastStep(events) || exception;
+    // The backend's own words for a login it ended itself: an institution search that listed nothing in its time
+    // ("机构搜索 30 秒内没有任何结果", 2026-12-11), not whatever step came after it.
+    const searched = [...events].reverse().find((event) => event.state === "institution_search_empty" && event.detail);
+    const stoppedAt = (searched ? String(searched.detail).slice(0, 200) : lastStep(events)) || exception;
     return stoppedAt ? { failureClass, stoppedAt } : { failureClass };
   }
   return { failureClass };

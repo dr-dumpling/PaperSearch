@@ -6,7 +6,8 @@ import axios from 'axios';
 import * as fs from 'fs';
 import * as path from 'path';
 import { PaperFactory } from '../models/Paper.js';
-import { PaperSource } from './PaperSource.js';
+import { PaperSource, searchInfoOf, withSearchInfo } from './PaperSource.js';
+import { EuropePMCSearcher } from './EuropePMCSearcher.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
 import { logDebug } from '../utils/Logger.js';
 import { RateLimiter } from '../infrastructure/rate-limit/RateLimiter.js';
@@ -31,13 +32,22 @@ export class BioRxivSearcher extends PaperSource {
             fullText: true,
             citations: false,
             requiresApiKey: false,
-            supportedOptions: ['maxResults', 'days', 'category']
+            supportedOptions: ['maxResults', 'year', 'author', 'days', 'category', 'sortBy']
         };
     }
     /**
      * 搜索bioRxiv/medRxiv论文
      */
     async search(query, options = {}) {
+        // Words go through Europe PMC, which holds every bioRxiv and medRxiv preprint and searches
+        // them by words, all years. The server's own API only lists postings by date: it was used for
+        // words too, a whole phrase matched in the last 30 days' postings page by page, which took
+        // minutes and found almost nothing (until 2026-12-07). It stays for browsing recent postings
+        // (`days`, `category`, or no words).
+        const words = (query || '').trim();
+        if (words && words !== '*' && options.days === undefined && !options.category) {
+            return this.searchThroughEuropePmc(words, options);
+        }
         try {
             // 计算日期范围
             const days = options.days || 30;
@@ -80,12 +90,38 @@ export class BioRxivSearcher extends PaperSource {
                 pages += 1;
             }
             logDebug(`${this.serverType} Parsed ${papers.length} papers`);
-            return papers.slice(0, maxResults);
+            // Browsing recent postings takes neither years nor an author; the report says so. The server
+            // lists postings oldest first from the first day asked for (checked 2026-12-08), whatever order
+            // is asked for: the report says that too, not "the newest" (until 2026-12-08).
+            const notApplied = ['year', 'author'].filter(limit => options[limit]);
+            return withSearchInfo(papers.slice(0, maxResults), {
+                order: 'oldest',
+                since: startDate,
+                ...(notApplied.length ? { notApplied: [...notApplied] } : {})
+            });
         }
         catch (error) {
             logDebug(`${this.serverType} Search Error:`, error.message);
             this.handleHttpError(error, 'search');
         }
+    }
+    async searchThroughEuropePmc(query, options) {
+        const publisher = this.serverType === 'medrxiv' ? 'medRxiv' : 'bioRxiv';
+        const found = await new EuropePMCSearcher().search(query, {
+            maxResults: options.maxResults,
+            year: options.year,
+            author: options.author,
+            sortBy: options.sortBy
+        }, ['SRC:PPR', `PUBLISHER:"${publisher}"`]);
+        const site = `https://www.${this.serverType}.org/content`;
+        const papers = found.map(paper => ({
+            ...paper,
+            paperId: paper.doi || paper.paperId,
+            source: this.serverType,
+            url: paper.doi ? `${site}/${paper.doi}` : paper.url,
+            pdfUrl: paper.doi ? `${site}/${paper.doi}.full.pdf` : paper.pdfUrl
+        }));
+        return withSearchInfo(papers, searchInfoOf(found) ?? {});
     }
     /**
      * 下载PDF文件
@@ -170,7 +206,7 @@ export class BioRxivSearcher extends PaperSource {
             const authors = item.authors.split(';').map(author => author.trim());
             // 解析日期
             const publishedDate = this.parseDate(item.date);
-            const year = publishedDate?.getFullYear();
+            const year = publishedDate?.getUTCFullYear();
             // 构建URL
             const paperUrl = `https://www.${this.serverType}.org/content/${item.doi}v${item.version}`;
             const pdfUrl = `https://www.${this.serverType}.org/content/${item.doi}v${item.version}.full.pdf`;

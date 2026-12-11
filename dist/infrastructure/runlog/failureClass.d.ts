@@ -18,9 +18,25 @@ export declare const FAILURE_CLASSES: readonly FailureClass[];
 export declare const FAILURE_CLASS_NAMES: Readonly<Record<FailureClass, string>>;
 /** The name with what it means, for the failures list's headings. */
 export declare const FAILURE_CLASS_LABELS: Readonly<Record<FailureClass, string>>;
-/** The classes before 2026-11-22, as old run records keep them. */
-export declare const OLD_FAILURE_CLASSES: Readonly<Record<string, FailureClass>>;
 export declare function classifyFailureCode(code: string | undefined): FailureClass;
+/**
+ * A PDF whose first page did not show it is this paper (PDF 待核对): saved, to be looked over, not a failure (the user,
+ * 2026-12-11). A record before then said ``status: error`` for it, its file in the run's diagnostics alone.
+ */
+export declare const REVIEW_CODES: ReadonlySet<string>;
+/** A result's or a run record's ``review`` naming a PDF its first page did not confirm: where it is kept for review. */
+export declare function reviewPath(review: unknown): string | undefined;
+/**
+ * A run record (or a result) of a paper saved with a PDF to check: the PDF to open. Saved as its main text since
+ * 2026-12-11 (``status: ok``, ``review.saved``): its ``path``; a record from before that day said it failed and kept it
+ * in the run's diagnostics alone: ``review.path``. Undefined for any other, a paper the user's stop left too.
+ */
+export declare function pdfToCheck(record: {
+    status?: unknown;
+    path?: unknown;
+    review?: unknown;
+    stopped?: unknown;
+}): string | undefined;
 export interface FailureDescription {
     failureClass: FailureClass;
     /** no_access: the page's words or the decisive step. */

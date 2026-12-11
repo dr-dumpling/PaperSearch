@@ -7,7 +7,8 @@ import {
   diffSkillTargets,
   installSkillTargets,
   parseSkillTargets,
-  statusSkillTargets
+  statusSkillTargets,
+  workBuddySkillCopy
 } from '../../src/skills/SkillInstaller.js';
 
 describe('SkillInstaller', () => {
@@ -25,6 +26,22 @@ describe('SkillInstaller', () => {
     expect(defaultSkillTargetIds(tempRoot)).toEqual(['codex', 'claude', 'cursor']);
     installSkillTargets(['agents'], { skillsRoot: tempRoot });
     expect(defaultSkillTargetIds(tempRoot)).toEqual(['agents']);
+  });
+
+  it("adds no copy by default when WorkBuddy's skill marketplace has the Skill", () => {
+    const workBuddy = join(tempRoot, '.workbuddy', 'skills', 'papersearch');
+    mkdirSync(join(tempRoot, '.workbuddy', 'skills', 'other'), { recursive: true });
+    writeFileSync(join(tempRoot, '.workbuddy', 'skills', 'other', 'SKILL.md'), '---\nname: other\nversion: 1.0.0\n---\n');
+    expect(workBuddySkillCopy(tempRoot)).toBeUndefined();
+    mkdirSync(workBuddy, { recursive: true });
+    writeFileSync(join(workBuddy, 'SKILL.md'), '---\nname: papersearch\nversion: 0.9.1\ndisplay_name: 论文搜索\n---\n');
+    expect(workBuddySkillCopy(tempRoot)).toEqual({ path: workBuddy, version: '0.9.1' });
+    expect(defaultSkillTargetIds(tempRoot)).toEqual([]);
+    expect(parseSkillTargets('', tempRoot)).toEqual([]);
+    // a tool named still gets it, and a copy installed elsewhere is still the default
+    expect(parseSkillTargets('claude', tempRoot)).toEqual(['claude']);
+    installSkillTargets(['claude'], { skillsRoot: tempRoot });
+    expect(defaultSkillTargetIds(tempRoot)).toEqual(['claude']);
   });
 
   it('defaults to the copies already installed, one target per directory', () => {

@@ -162,6 +162,21 @@ describe("run ledger", () => {
     expect(timeline).toContain("end succeeded=1 failed=1");
   });
 
+  it("names the school a saved PDF's download signed in with beside its identity", () => {
+    const root = mkdtempSync(join(tmpdir(), "ledger-"));
+    const ledger = RunLedger.open({ kind: "download_batch", total: 1 }, { PAPER_SEARCH_RUNLOG_DIR: root })!;
+    const item = { index: 1, paperId: "10.1/x", doi: "10.1/x" };
+    const outcome = normalizeDownloadResult(toolResult({ success: true, file: "/tmp/x.pdf",
+      artifacts: { driver: "publisher", publisher: "Oxford Academic", state: "pdf_response_captured", school: "甲大学" } }), "10.1/x");
+    if (outcome.kind !== "success") throw new Error(`not a success: ${outcome.kind}`);
+    expect(outcome.trace?.school).toBe("甲大学");
+    ledger.stage(item, { stage: "entitled_access", status: "ok", message: "ok", path: "/tmp/x.pdf", startedAt: new Date().toISOString(),
+      durationMs: 1, trace: { ...outcome.trace, identity: "verified" } });
+    ledger.item(item, { status: "ok", path: "/tmp/x.pdf", attempts: [] });
+    expect(readFileSync(join(ledger.dir, "timeline.log"), "utf8"))
+      .toContain("[Oxford Academic/publisher state=pdf_response_captured identity=verified school=甲大学]");
+  });
+
   it("records an unreadable backend file instead of dropping it", () => {
     const root = mkdtempSync(join(tmpdir(), "ledger-"));
     const ledger = RunLedger.open({ kind: "download", total: 1 }, { PAPER_SEARCH_RUNLOG_DIR: root })!;
@@ -175,6 +190,23 @@ describe("run ledger", () => {
   it("collapses only consecutive repeats", () => {
     expect(collapseEvents([{ state: "a" }, { state: "b" }, { state: "a" }, { state: "a" }]).map((e) => [e.state, e.count]))
       .toEqual([["a", undefined], ["b", undefined], ["a", 2]]);
+  });
+
+  it("keeps notes of one state that say different things, and folds a wait's ticks", () => {
+    // Emerald, 2026-12-08: the verification's "service request" and the note after it were one event, its words lost.
+    const events = collapseEvents([
+      { state: "challenge_wait", detail: "automatic 1" }, { state: "challenge_wait", detail: "automatic 2" },
+      { state: "challenge_observation", detail: "manual widget: reCAPTCHA" },
+      { state: "challenge_observation", detail: "manual widget: reCAPTCHA" },
+      { state: "challenge_observation", detail: "recaptcha: service request images=1 examples=0" },
+      { state: "challenge_observation", detail: "recaptcha: answer submitted; round 1/3" },
+    ]);
+    expect(events.map((e) => [e.state, e.detail, e.count])).toEqual([
+      ["challenge_wait", "automatic 1", 2],
+      ["challenge_observation", "manual widget: reCAPTCHA", 2],
+      ["challenge_observation", "recaptcha: service request images=1 examples=0", undefined],
+      ["challenge_observation", "recaptcha: answer submitted; round 1/3", undefined],
+    ]);
   });
 });
 

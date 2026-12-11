@@ -21,13 +21,23 @@ from urllib.parse import quote, urlparse
 
 from ...engine.fulltext_page import MATHJAX_SOURCES_JS
 from ...browser.driver import is_driver_error
-from ...engine.router import elsevier_journal_article, extract_elsevier_pii
-from ..base import PublisherAdapter, SupplementLink, register
+from .pii import elsevier_journal_article, extract_elsevier_pii
+from ..base import PublisherAdapter, SupplementLink, article_keys_in_url, register
 from . import journal_site, sciencedirect
+
+@article_keys_in_url
+def _pii_keys(url: str) -> list[str]:
+    """Its PII (ScienceDirect's compact form) in article, retrieve, query or signed asset addresses."""
+    pii = extract_elsevier_pii(url or "")
+    return [pii] if pii else []
+
 
 # An account's sign-in route in Elsevier ID's search results ("entityId": null or "...").
 _ENTITY_ID = re.compile(r'"entityId"\s*:\s*(null|"[^"]*")')
 _IP_OR_VPN_ONLY = re.compile(r"can grant access through either an IP address or a VPN", re.I)
+# The organization that page names ("Instructions from your organization <organization> can grant access ...").
+_GRANTING = re.compile(r"(?:^|instructions from your organization\s+)((?:(?!instructions from your organization).)+?)\s+"
+                       r"can grant access through either an IP address or a VPN", re.I)
 from .journal_site import JournalSite, _record_pii
 from .sciencedirect import ScienceDirectSite
 
@@ -121,6 +131,17 @@ _REMEMBERED_JS = """() => {
 _TRY_ANOTHER_JS = """() => {
   const el = [...document.querySelectorAll("#bdd-elsSecondaryBtn-tryAnotherWay, #bdd-elsSecondaryBtn")]
     .find((el) => el.getClientRects().length > 0 && /try another way/i.test(el.textContent || ""));
+  if (!el) return false;
+  el.click();
+  return true;
+}"""
+
+# The page's words, to read the organization it names.
+_PAGE_TEXT_JS = "() => ((document.body && document.body.innerText) || '').slice(0, 4000)"
+# "Try another organization" on that page: back to the organization search.
+_TRY_ANOTHER_ORGANIZATION_JS = """() => {
+  const el = [...document.querySelectorAll("#bdd-elsSecondaryBtn")]
+    .find((el) => el.getClientRects().length > 0 && /try another organi[sz]ation/i.test(el.textContent || ""));
   if (!el) return false;
   el.click();
   return true;
@@ -237,10 +258,10 @@ class ElsevierAdapter(PublisherAdapter):
     # element as data-original-mathml, which PaperSearch reads; MathJax 2 pages too.
     fulltext_prepare_js = MATHJAX_SOURCES_JS
 
-    def __init__(self, downloader: Any):
-        super().__init__(downloader)
-        self.sciencedirect = self.sciencedirect_class(downloader)
-        self.journal_site = self.journal_site_class(downloader)
+    def __init__(self, ctx: Any):
+        super().__init__(ctx)
+        self.sciencedirect = self.sciencedirect_class(ctx)
+        self.journal_site = self.journal_site_class(ctx)
 
     @classmethod
     def profile_pdf_candidates(cls, doi: str, source_url: str) -> list[str]:
@@ -282,29 +303,29 @@ class ElsevierAdapter(PublisherAdapter):
             return "https://linkinghub.elsevier.com/retrieve/doi/" + quote(doi, safe="/")
         return None
 
-    def open_institution_entry(self, page: Any, result: Any) -> bool | None:
+    def open_institution_entry(self, page: Any, result: Any, login: Any) -> bool | None:
         clicked = self.click_institution_entry(page, result)
-        if self.d.federation is not None:
+        if self.ctx.article.places.federation is not None:
             return clicked
         return True if clicked else None  # otherwise the generic entries are tried
 
     def click_institution_entry(self, page: Any, result: Any) -> bool:
-        if self.d._is_human_login_page(page):
+        if self.ctx.webpage.kinds.is_human_login_page(page):
             return False
-        manual_selection = self.d.federation is not None
+        manual_selection = self.ctx.article.places.federation is not None
         if manual_selection and urlparse(str(page.url)).hostname not in sciencedirect.HOSTS | {"auth.elsevier.com"}:
             return False
         try:
             detail = page.evaluate(_ENTRY_JS, {"manualSelection": manual_selection,
-                                               "institutionQuery": self.d.institution_query})
+                                               "institutionQuery": self.ctx.settings.institution_query})
             if isinstance(detail, dict) and detail:
                 if result is not None:
-                    self.d._event(result, "sso_entry_clicked", "elsevier-generic-institution-entry"
-                                  if manual_selection else json.dumps(detail, ensure_ascii=False))
+                    self.ctx.article.events.event(result, "sso_entry_clicked", "elsevier-generic-institution-entry"
+                                                  if manual_selection else json.dumps(detail, ensure_ascii=False))
                 return True
         except Exception as exc:
             if result is not None:
-                self.d._event(result, "elsevier_institution_entry_error", f"{type(exc).__name__}: {exc}")
+                self.ctx.article.events.event(result, "elsevier_institution_entry_error", f"{type(exc).__name__}: {exc}")
         return False
 
     def login_block_reason(self, page: Any, text: str) -> str | None:
@@ -312,11 +333,22 @@ class ElsevierAdapter(PublisherAdapter):
         if self.remembered_institution_entry(text):
             return ""
         # "Instructions from your organization": the school grants access only by
-        # IP address or VPN, no sign-in through it (Elsevier ID, 2026-11-11).
+        # IP address or VPN, no sign-in through it (Elsevier ID, 2026-11-11). Another
+        # organization's such page is a wrong choice, left for another (leave_email_step).
         if (self.is_institution_chooser(str(getattr(page, "url", "") or ""))
                 and _IP_OR_VPN_ONLY.search(" ".join(text.split()))):
-            return "institution_federation_unavailable"
+            return "" if self._another_organization(text) else "institution_federation_unavailable"
         return None
+
+    def _another_organization(self, text: str) -> str:
+        """The organization Elsevier ID's IP-or-VPN page names when it is not the configured school ("The Fifth
+        Affiliated Hospital of <the school>", recorded as 出版社没开通本校, Windows 2026-12-10); "" for the school's own
+        page, a page naming none, or no school configured."""
+        named = _GRANTING.search(" ".join(str(text or "").split()))
+        places = self.ctx.article.places
+        if not named or not places.institution_names():
+            return ""
+        return named.group(1).strip() if places.institution_match_score(named.group(1)) < 2 else ""
 
     def institution_entry_signs_in(self, data: str) -> bool | None:
         """Elsevier ID's organization search keeps each entry's account as JSON in a
@@ -333,10 +365,10 @@ class ElsevierAdapter(PublisherAdapter):
         Generic labels ("your institution", "another organization") do not count.
         With a configured institution only that institution's entry counts.
         """
-        names = [name.lower() for name in self.d._institution_names()]
+        names = [name.lower() for name in self.ctx.article.places.institution_names()]
         for match in re.finditer(r"access through ([^\n\r]{2,80})", text.lower()):
             label = re.sub(r"\s+", " ", match.group(1)).strip(" .:;,")
-            if label in self.d._GENERIC_INSTITUTION_LABELS or label.startswith(("your ", "another ")):
+            if label in self.ctx.webpage.access.GENERIC_INSTITUTION_LABELS or label.startswith(("your ", "another ")):
                 continue
             if not names or any(label.startswith(name) or name.startswith(label) for name in names):
                 return True
@@ -352,16 +384,41 @@ class ElsevierAdapter(PublisherAdapter):
                 raise
             return False  # the page moved on while it was read
         if clicked:
-            self.d._event(result, "elsevier_email_step_left", "Access via another organization")
+            self.ctx.article.events.event(result, "elsevier_email_step_left", "Access via another organization")
             return True
-        return self._leave_remembered_other_school(page, result)
+        return self._leave_remembered_other_school(page, result) or self._leave_another_organization(page, result)
+
+    def _leave_another_organization(self, page: Any, result: Any) -> bool:
+        """Another organization's IP-or-VPN page (``_another_organization``): chosen wrong, not the school without a
+        route. "Try another organization" once, the school's name typed again there; chosen wrong again, the choice is
+        the user's, as their 选错学校 in the window makes it (``Paper.manual_school``)."""
+        if self.ctx.article.paper.manual_school or not self.ctx.article.places.institution_names():
+            return False
+        try:
+            text = page.evaluate(_PAGE_TEXT_JS)
+            other = self._another_organization(text if isinstance(text, str) else "")
+            if not other:
+                return False
+            if getattr(result, "_another_organization_left", False):
+                self.ctx.article.paper.manual_school = True
+                self.ctx.article.events.event(result, "institution_choice_to_user", f"{other[:120]}: chosen again")
+                return False
+            clicked = page.evaluate(_TRY_ANOTHER_ORGANIZATION_JS) is True
+        except Exception as exc:
+            if not is_driver_error(exc):
+                raise
+            return False  # the page moved on while it was read
+        if clicked:
+            result._another_organization_left = result._search_again = True
+            self.ctx.article.events.event(result, "institution_chosen_wrong", f"{other[:120]}: not the configured school")
+        return clicked
 
     def _leave_remembered_other_school(self, page: Any, result: Any) -> bool:
         """Elsevier ID offers only a school chosen before in this browser (``_REMEMBERED_JS``):
         when it is not the configured school, "Try Another way" goes to the search.
         The configured school's own page, and any page with no school configured,
         stay as they are."""
-        names = [n for n in self.d._institution_names() if n]
+        names = [n for n in self.ctx.article.places.institution_names() if n]
         if not names:
             return False
         try:
@@ -377,7 +434,7 @@ class ElsevierAdapter(PublisherAdapter):
                 raise
             return False  # the page moved on while it was read
         if clicked:
-            self.d._event(result, "elsevier_remembered_school_left", f"{shown['school'][:120]}: not the configured school")
+            self.ctx.article.events.event(result, "elsevier_remembered_school_left", f"{shown['school'][:120]}: not the configured school")
         return clicked
 
     def is_redirect_page(self, url: str) -> bool:
@@ -412,7 +469,7 @@ class ElsevierAdapter(PublisherAdapter):
         only: their names ("EM-Consulte", "ClinicalKey"); None for its other pages
         ("Redirecting", the locator's error), and for a locator offering a site with
         rules (ScienceDirect, a journal's own) or none."""
-        if self.d._title(page).strip().lower() != _LOCATOR_TITLE:
+        if self.ctx.webpage.controls.title(page).strip().lower() != _LOCATOR_TITLE:
             return None
         try:
             offered = page.evaluate(_LOCATOR_SITES_JS)
@@ -471,7 +528,7 @@ class ElsevierAdapter(PublisherAdapter):
         url = str(getattr(page, "url", "") or "")
         if (urlparse(url).hostname or "").lower() == _LINKINGHUB:
             # The locator's "Article Not Available": no site of Elsevier's has the article.
-            return self.d._title(page).strip().lower().startswith(_LOCATOR_TITLE + " error")
+            return self.ctx.webpage.controls.title(page).strip().lower().startswith(_LOCATOR_TITLE + " error")
         return self.sciencedirect.content_error(page) if sciencedirect.is_page(url) else False
 
     def open_pdf_entry(self, page: Any, result: Any) -> bool | None:

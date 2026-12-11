@@ -8,6 +8,8 @@ yarn-error.log*
 build/
 # PaperSearch Pro's bundle (node pro/build.mjs)
 pro/dist/
+# The command line's build (npm run build): not kept in development; maintainer/release-public.py builds it
+# into each export, whose repositories keep it (user 2026-12-07)
 *.tsbuildinfo
 
 # Environment variables

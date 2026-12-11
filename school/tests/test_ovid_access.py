@@ -15,7 +15,7 @@ LOGIN = 'https://login.wolterskluwer.com/institution-fixture'
 class OvidPdfUrlTests(unittest.TestCase):
     def test_legacy_article_number_is_bound_to_the_requested_doi(self):
         from paper_search_school.adapters.lww import LWWAdapter
-        adapter = LWWAdapter(Mock(_is_supplementary_url=Mock(return_value=False)))
+        adapter = LWWAdapter(Mock(**{"article.pdf.is_supplementary_url.return_value": False}))
         doi = '10.2106/00004623-200301000-00002'
         url = ('https://www.ovid.com/jnls/jbjsjournal/pdf/'
                '00004623-200301000-00002~the-clinical-importance-of-meniscal-tears')
@@ -32,7 +32,7 @@ class OvidPdfUrlTests(unittest.TestCase):
         # Critical Care Medicine (Windows, 2026-11-25): the article stays on
         # journals.lww.com and its PDF, 200 application/pdf, was passed over.
         from paper_search_school.adapters.lww import LWWAdapter
-        adapter = LWWAdapter(Mock(_is_supplementary_url=Mock(return_value=False)))
+        adapter = LWWAdapter(Mock(**{"article.pdf.is_supplementary_url.return_value": False}))
         doi = '10.1097/CCM.0000000000006917'
         url = ('https://journals.lww.com/ccmjournal/pdf/10.1097/ccm.0000000000006917'
                '~the-association-between-frailty')
@@ -91,12 +91,12 @@ class OvidAccessTests(unittest.TestCase):
 
     def test_abstract_wall_opens_institutional_control_without_personal_login(self):
         self.page.goto(ARTICLE)
-        self.assertTrue(self.downloader._looks_logged_out(self.page))
-        self.assertFalse(self.downloader._article_access_available(self.page))
+        self.assertTrue(self.downloader.webpage.access.looks_logged_out(self.page))
+        self.assertFalse(self.downloader.webpage.access.article_access_available(self.page))
         result = DownloadResult(doi='10.5435/fixture', status='failed')
-        self.assertTrue(self.downloader._click_sso_entry(self.page, result))
+        self.assertTrue(self.downloader.login.entry_finder.click_sso_entry(self.page, result))
         self.page.wait_for_url(LOGIN)
-        self.assertTrue(self.downloader._looks_logged_out(self.page))
+        self.assertTrue(self.downloader.webpage.access.looks_logged_out(self.page))
         self.assertEqual(self.requests, [ARTICLE, LOGIN])
         self.assertEqual(result.events[-1]['detail'], 'ovid-institution-control')
 
@@ -106,7 +106,7 @@ class OvidAccessTests(unittest.TestCase):
                      '<div style="position:fixed;inset:0;background:white;z-index:10">Overlay</div></body>')
         self.page.goto(ARTICLE)
         result = DownloadResult(doi='10.5435/fixture', status='failed')
-        self.assertTrue(self.downloader.adapter.open_institution_entry(self.page, result))
+        self.assertTrue(self.downloader.adapter.open_institution_entry(self.page, result, self.downloader.login.for_adapters))
         self.page.wait_for_url(LOGIN)
         self.assertEqual(self.requests, [ARTICLE, LOGIN])
         self.assertIn('click_intercepted', [e['state'] for e in result.events])
@@ -115,9 +115,9 @@ class OvidAccessTests(unittest.TestCase):
     def test_fulltext_with_pdf_does_not_reenter_login(self):
         self.html = '<title>Fixture article</title><body>Logout <a href="/jnls/fixture/pdf/10.5435/fixture">PDF</a>Full text</body>'
         self.page.goto(FULLTEXT)
-        self.assertFalse(self.downloader._looks_logged_out(self.page))
-        self.assertTrue(self.downloader._article_access_available(self.page))
-        self.assertFalse(self.downloader._click_sso_entry(self.page))
+        self.assertFalse(self.downloader.webpage.access.looks_logged_out(self.page))
+        self.assertTrue(self.downloader.webpage.access.article_access_available(self.page))
+        self.assertFalse(self.downloader.login.entry_finder.click_sso_entry(self.page))
         self.assertEqual(self.requests, [FULLTEXT])
 
     def test_other_hosts_and_login_root_are_not_article_success(self):
@@ -125,7 +125,7 @@ class OvidAccessTests(unittest.TestCase):
                     'https://www.ovid.com.evil.example/jnls/fixture/fulltext/x',
                     'https://evil.example/?next=https://www.ovid.com/jnls/fixture/fulltext/x'):
             with self.subTest(url=url):
-                self.assertFalse(self.downloader._is_success_article_url(url))
+                self.assertFalse(self.downloader.article.identity.is_success_article_url(url))
 
     def test_target_blank_main_pdf_is_captured_once_without_extra_tab_or_download(self):
         pdf_url = ARTICLE.replace('/abstract/', '/pdf/')
@@ -151,11 +151,11 @@ class OvidAccessTests(unittest.TestCase):
         self.page.goto(FULLTEXT)
         downloads = []
         self.page.on('download', lambda event: downloads.append(event))
-        self.downloader._pdf_candidates = Mock(return_value=[])
-        self.downloader._fetch_page_state_pdf = Mock(side_effect=AssertionError('fallback cannot hide capture failure'))
+        self.downloader.article.pdf.pdf_candidates = Mock(return_value=[])
+        self.downloader.pdf_fetcher.fetch_page_state_pdf = Mock(side_effect=AssertionError('fallback cannot hide capture failure'))
         result = DownloadResult(doi=doi, status='failed')
         try:
-            body, url, blocked = self.downloader._capture_pdf(self.page, result.doi, result)
+            body, url, blocked = self.downloader.pdf_step.capture_pdf(self.page, result.doi, result)
         except AssertionError:
             self.fail(f'Capture did not complete: {result.events!r}; requests={self.requests!r}')
         self.assertEqual((body, url, blocked), (data, pdf_url, None))
@@ -171,7 +171,7 @@ class OvidAccessTests(unittest.TestCase):
                     'https://links.lww.com/fixture/supplement.pdf',
                     'https://www.ovid.com.evil.example/jnls/fixture/pdf/10.5435/fixture'):
             with self.subTest(url=url):
-                self.assertFalse(self.downloader._article_pdf_url_matches(url, doi))
+                self.assertFalse(self.downloader.article.pdf.article_pdf_url_matches(url, doi))
 
 
 if __name__ == '__main__':

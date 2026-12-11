@@ -8,6 +8,8 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
+from ..base import AdapterBase
+
 HOST = "journals.lww.com"
 
 
@@ -15,13 +17,13 @@ def is_page(url: str) -> bool:
     return (urlparse(url or "").hostname or "").lower() == HOST
 
 
-class JournalsLwwSite:
+class JournalsLwwSite(AdapterBase):
     """Answers for journals.lww.com pages; ``None`` = no opinion."""
 
-    def __init__(self, downloader: Any):
-        self.d = downloader
+    def __init__(self, ctx: Any):
+        self.ctx = ctx
 
-    def open_institution_entry(self, page: Any, result: Any) -> bool:
+    def open_institution_entry(self, page: Any, result: Any, login: Any) -> bool:
         # The subscriber panel offers "Institutional Users - Access through
         # Ovid"; never the individual-subscriber or society logins.
         for control in page.locator("a, button, [role='button']").filter(
@@ -29,7 +31,7 @@ class JournalsLwwSite:
             try:
                 if control.is_visible() is True:
                     control.click(timeout=10_000, no_wait_after=True)
-                    self.d._event(result, "sso_entry_clicked", "lww-institutional-users")
+                    self.ctx.article.events.event(result, "sso_entry_clicked", "lww-institutional-users")
                     return True
             except Exception:
                 continue

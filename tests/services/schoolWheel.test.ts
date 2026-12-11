@@ -54,7 +54,7 @@ describe("the backend's wheel, packed by PaperSearch (nothing built on the user'
     expect(head).toContain('Requires-Dist: websockets>=13,<18; extra == "ego"');
     expect(head).toContain(`Requires-Python: ${pyproject.project["requires-python"]}`);
     expect(metadata.split("\n\n").slice(1).join("\n\n")).toBe(readFileSync(join(SCHOOL, "README.md"), "utf8"));
-    expect(text(`${INFO}/entry_points.txt`)).toBe("[console_scripts]\npaper-search-school = paper_search_school.cli:main\n\n");
+    expect(text(`${INFO}/entry_points.txt`)).toBe("[console_scripts]\npaper-search-school = paper_search_school.entrypoints.cli:main\n\n");
     expect(text(`${INFO}/WHEEL`)).toContain("Root-Is-Purelib: true\nTag: py3-none-any\n");
     expect(text(`${INFO}/LICENSE`)).toBe(readFileSync(join(SCHOOL, "LICENSE"), "utf8"));
   });
@@ -82,6 +82,17 @@ describe("the backend's wheel, packed by PaperSearch (nothing built on the user'
     expect(metadata).toContain("Name: proxy_tools\nVersion: 0.1.0\n");
     expect(createHash("sha256").update(readFileSync(vendored[0].file)).digest("hex"))
       .toBe("5fa5b47081a4e759c8871bdf3d6f11dd2f3b8a693c910c621fdabb8a74d01625");
+  });
+
+  it("carries each prebuilt wheel's license texts, which the wheel itself lacks", () => {
+    // proxy_tools' wheel has no license file (2026-12-10): vendor/LICENSE-<name> goes with the backend's wheel, and with
+    // the npm package (package.json's files has school/vendor/).
+    for (const file of readdirSync(join(SCHOOL, "vendor")).filter((name) => name.endsWith(".whl"))) {
+      const license = `vendor/LICENSE-${file.split("-")[0]}`;
+      expect(pyproject.project["license-files"]).toContain(license);
+      expect(text(`${INFO}/${license}`)).toBe(readFileSync(join(SCHOOL, license), "utf8"));
+      expect(text(`${INFO}/NOTICE`)).toContain(license);
+    }
   });
 });
 

@@ -185,15 +185,15 @@ def test_embedded_widget_under_generic_verification_title_is_not_full_page_cf(pa
 def test_engine_service_fallback_with_local_clicks_disabled_rechecks_access(page, monkeypatch, accepted):
     requests = serve(page, markup(), accepted=accepted)
     d = PublisherBatchDownloader({**CONFIG, 'browser_stall_notify_after': 0})
-    d._check_user_decision = Mock(return_value=False)
-    d._snapshot = Mock()
-    d._verification_attention = Mock()
-    d._observe_page_activity = Mock(return_value=(Mock(), False))
+    d.waits.user_requests.check_user_decision = Mock(return_value=False)
+    d.webpage.access.snapshot = Mock()
+    d.waits.user_requests.verification_attention = Mock()
+    d.waits.user_requests.observe_page_activity = Mock(return_value=(Mock(), False))
     monkeypatch.setattr(solver, 'solve_turnstile', Mock(return_value=ANSWER))
     local = Mock(side_effect=AssertionError('local clicks disabled for this test'))
     monkeypatch.setattr(interaction, 'click_checkbox', local)
     result = DownloadResult(doi='10.1000/test', status='failed')
-    assert d._wait_for_challenge(page, result, deadline=time.time()+2) is accepted
+    assert d.waits.verification.wait_for_challenge(page, result, deadline=time.time()+2) is accepted
     assert (page.title() == 'Article') is accepted
     assert len(requests) == 1
     assert d._captcha_budget.used == 1
@@ -204,7 +204,7 @@ def test_engine_service_fallback_with_local_clicks_disabled_rechecks_access(page
 def test_school_navigation_checkpoint_stops_response_delivery(page, monkeypatch):
     requests = serve(page, markup())
     d = PublisherBatchDownloader({**CONFIG, 'idp_domains': ['school.example']})
-    d._check_user_decision = Mock(return_value=False)
+    d.waits.user_requests.check_user_decision = Mock(return_value=False)
     page.route('https://school.example/**', lambda r:r.fulfill(body='<title>School login</title>'))
     def answer(*args, **kwargs):
         page.goto('https://school.example/login')
@@ -213,8 +213,8 @@ def test_school_navigation_checkpoint_stops_response_delivery(page, monkeypatch)
     monkeypatch.setattr(solver, 'solve_turnstile', answer)
     attempt = {}
     try:
-        assert not d._continue_challenge(page, DownloadResult(doi='10.1000/test', status='failed'),
-                                         attempt, time.time()+8, 'turnstile')
+        assert not d.waits.verification._continue_challenge(page, DownloadResult(doi='10.1000/test', status='failed'),
+                                                            attempt, time.time()+8, 'turnstile')
         assert not requests
     finally:
         attempt['service_cleanup'].close()

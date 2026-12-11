@@ -24,11 +24,12 @@ class ArticleAfterLoginTests(unittest.TestCase):
         self.result = DownloadResult(doi=DOI, status="failed", article_url=ARTICLE, final_url=FULLTEXT)
         self.result.events.append({"state": "institution_selected", "detail": "Hong Mu-Lan University (entityID)"})
         self.result._visited_idp = True
-        self.d._item_result = self.result
-        for name in ("_challenge_shell", "_wait_past_redirect_page", "_dismiss_cookie_banners"):
-            setattr(self.d, name, Mock(return_value=False))
-        self.d._wait_for_challenge = Mock(return_value=True)
-        self.d._title = Mock(return_value="Store Home | JAMA Network")
+        self.d.article.paper.item_result = self.result
+        self.d.waits.navigation.wait_past_redirect_page = Mock(return_value=False)
+        self.d.webpage.kinds.challenge_shell = Mock(return_value=False)
+        self.d.webpage.controls.dismiss_cookie_banners = Mock(return_value=False)
+        self.d.waits.verification.wait_for_challenge = Mock(return_value=True)
+        self.d.webpage.controls.title = Mock(return_value="Store Home | JAMA Network")
 
     def page(self, url, dois=()):
         page = MagicMock()
@@ -39,12 +40,12 @@ class ArticleAfterLoginTests(unittest.TestCase):
 
     def test_a_store_page_after_the_login_goes_back_to_the_article_once(self):
         page = self.page(STORE)
-        self.d._return_to_article_after_login(page, self.result)
+        self.d.waits.navigation.return_to_article_after_login(page, self.result)
         page.goto.assert_called_once_with(ARTICLE, wait_until="commit", timeout=60_000)
         event = next(e for e in self.result.events if e["state"] == "record_article_return")
         self.assertIn(STORE, event["detail"])
-        self.d._wait_for_challenge.assert_called_once()
-        self.d._return_to_article_after_login(page, self.result)
+        self.d.waits.verification.wait_for_challenge.assert_called_once()
+        self.d.waits.navigation.return_to_article_after_login(page, self.result)
         page.goto.assert_called_once()  # once per item
 
     def test_this_article_s_own_pages_stay(self):
@@ -53,7 +54,7 @@ class ArticleAfterLoginTests(unittest.TestCase):
                           ("https://jamanetwork.com/doi/" + DOI, ())):
             with self.subTest(url=url):
                 page = self.page(url, dois)
-                self.d._return_to_article_after_login(page, self.result)
+                self.d.waits.navigation.return_to_article_after_login(page, self.result)
                 page.goto.assert_not_called()
 
     def test_the_page_the_login_started_from_names_the_article(self):
@@ -62,28 +63,28 @@ class ArticleAfterLoginTests(unittest.TestCase):
         self.result.events.append({"state": "sso_start",
                                    "detail": "https://jamanetwork.com/science/article/abs/pii/S014067367592262X"})
         page = self.page("https://jamanetwork.com/science/article/pii/S014067367592262X")
-        self.d._return_to_article_after_login(page, self.result)
+        self.d.waits.navigation.return_to_article_after_login(page, self.result)
         page.goto.assert_not_called()
 
     def test_without_the_school_s_login_or_on_a_login_page_nothing_moves(self):
         self.result._visited_idp = False  # the school was selected but the IdP was not reached
         page = self.page(STORE)
-        self.d._return_to_article_after_login(page, self.result)
+        self.d.waits.navigation.return_to_article_after_login(page, self.result)
         page.goto.assert_not_called()
         self.result._visited_idp = True
         page = self.page("https://jamanetwork.com/login?return=1")
-        self.d._return_to_article_after_login(page, self.result)
+        self.d.waits.navigation.return_to_article_after_login(page, self.result)
         page.goto.assert_not_called()
 
     def test_a_completed_login_returns_to_the_article_before_the_pdf(self):
-        self.d._complete_login_steps = Mock(return_value=True)
-        self.d._return_to_article_after_login = Mock()
+        self.d.login._complete_login_steps = Mock(return_value=True)
+        self.d.waits.navigation.return_to_article_after_login = Mock()
         page = self.page(STORE)
-        self.assertTrue(self.d._complete_login_from_current_page(page, self.result))
-        self.d._return_to_article_after_login.assert_called_once_with(page, self.result)
-        self.d._complete_login_steps.return_value = False
-        self.assertFalse(self.d._complete_login_from_current_page(page, self.result))
-        self.d._return_to_article_after_login.assert_called_once()
+        self.assertTrue(self.d.login.complete_login_from_current_page(page, self.result))
+        self.d.waits.navigation.return_to_article_after_login.assert_called_once_with(page, self.result)
+        self.d.login._complete_login_steps.return_value = False
+        self.assertFalse(self.d.login.complete_login_from_current_page(page, self.result))
+        self.d.waits.navigation.return_to_article_after_login.assert_called_once()
 
 
 if __name__ == "__main__":

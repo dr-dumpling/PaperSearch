@@ -1,8 +1,10 @@
 import { tmpdir } from "node:os";
-import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "@jest/globals";
-import { BLOCKED_IN_ROW, BLOCKED_PAUSE_MS, batchStopped, downloadBatch } from "../../src/capabilities/download/batch/batch.js";
+import { batchStopped, downloadBatch } from "../../src/capabilities/download/batch/batch.js";
+import { BLOCKED_IN_ROW } from "../../src/capabilities/download/batch/twoPhase/decide.js";
+import { BLOCKED_PAUSE_MS } from "../../src/capabilities/download/batch/twoPhase/holds.js";
 import { latestPapers } from "../../src/capabilities/download/batch/resume.js";
 import { renderFailuresText, selectFailures, summarizeFailures } from "../../src/management/failures/index.js";
 import type {
@@ -620,6 +622,106 @@ describe("a publisher whose site blocks the batch (被网站拦截)", () => {
     expect(selectFailures(dirname(result.runLog!), { run: basename(result.runLog!) }, { forExport: true }).papers
       .map((paper) => [paper.doi, paper.code])).toEqual([[jama(2), "captcha_required"]]);
   });
+
+  it("counts no saved paper whose files were refused as one blocked in a row (BMJ, PLOS, Windows 2026-12-11)", async () => {
+    // Without 失败后自动重试, BMJ's saved papers whose files answered 429 were said "连续第 N 篇：这一篇记为失败" and counted
+    // toward giving BMJ up; the list said 成功.
+    const calls: string[] = [];
+    const lines: string[] = [];
+    const clock = clockFor();
+    const noRetry = { ...windowFor().backend, schoolSwitch: async () => ({ schools: [], group: false, retry: false }) };
+    const refused = new Set([jama(1), jama(4)]);
+    const tiers = (): DownloadTier[] => [{ id: "entitled_access", stage: "entitled_access", run: async (context) => {
+      const doi = context.doi!;
+      calls.push(doi);
+      const trace = { publisher: "JAMA" };
+      return refused.has(doi) ? { status: "ok", verified: true, path: `/tmp/${doi.split("/")[1]}.pdf`, message: "saved", trace,
+        supplements: [{ status: "failed" as const, label: "Supplement 1", reason: "http_429" }] }
+        : { status: "error", code: "captcha_required", message: "", trace: { ...trace, state: "challenge_or_viewer_timeout" } };
+    } }];
+    const result = await downloadBatch({} as never, { items: [1, 2, 3, 4, 5].map((n) => ({ doi: jama(n) })), savePath: "/tmp/out",
+      mode: "entitled_only", content: "both" }, noRetry, (line) => { lines.push(line); }, tiers, clock.pause, async () => true, clock.now);
+    // 1 saved (files refused), 2 and 3 blocked, 4 saved (files refused), 5 blocked: never three blocked in a row.
+    expect(calls).toEqual([1, 2, 3, 4, 5].map(jama));
+    expect(result.items.map((item) => item.status)).toEqual(["ok", "error", "error", "ok", "error"]);
+    expect(result.items.map(codeOf)).not.toContain("blocked_paused");
+    expect(lines.some((line) => line.includes("本批不再试"))).toBe(false);
+    for (const saved of [jama(1), jama(4)]) {
+      expect(lines.filter((line) => line.includes(saved) && line.includes("记为失败"))).toEqual([]);
+      expect(lines).toContain(`[批量] JAMA 的网站以请求太多拒绝了 ${saved} 的附录：PDF 已保存，附录记为被网站拦截`);
+    }
+  });
+
+  it("says a paper still in a window when its publisher was given up failed, not that the others go on (Windows 2026-12-11)", async () => {
+    const lines: string[] = [];
+    const clock = clockFor();
+    const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+    const backend = { ...windowFor().backend, schoolSwitch: async () => ({ schools: [], group: false, retry: false }),
+      parallelSetting: async () => ({ publishers: 1, perPublisher: 5, prefixes: {} }) };
+    // All five in their windows at once: 1–3 blocked first (JAMA given up), 4 saved after them, 5 blocked last.
+    const takes: Record<number, number> = { 1: 5, 2: 10, 3: 15, 4: 60, 5: 120 };
+    const tiers = (): DownloadTier[] => [{ id: "entitled_access", stage: "entitled_access", run: async (context) => {
+      const n = Number(context.doi!.split(".").pop());
+      await sleep(takes[n]);
+      const trace = { publisher: "JAMA" };
+      return n === 4 ? { status: "ok", verified: true, path: `/tmp/jama.${n}.pdf`, message: "saved", trace }
+        : { status: "error", code: "captcha_required", message: "", trace: { ...trace, state: "challenge_or_viewer_timeout" } };
+    } }];
+    const result = await downloadBatch({} as never, { items: [1, 2, 3, 4, 5].map((n) => ({ doi: jama(n) })), savePath: "/tmp/out",
+      mode: "entitled_only" }, backend, (line) => { lines.push(line); }, tiers, clock.pause, async () => true, clock.now);
+    const givenUp = lines.findIndex((line) => line.includes("本批不再试"));
+    expect(givenUp).toBeGreaterThan(-1);
+    const after = lines.slice(givenUp + 1).filter((line) => line.includes(jama(5)));
+    expect(after.filter((line) => line.includes("接着试"))).toEqual([]);
+    expect(after).toContain(`[批量] JAMA 的网站拦截了 ${jama(5)}：这一篇记为失败（这家出版社本批已不再试）`);
+    expect(result.items.map((item) => item.status)).toEqual(["error", "error", "error", "ok", "error"]);
+  });
+
+  it("says how each paper it left untried came to it: blocked in a row, blocked again after the pause, or stopped (PLOS, 2026-12-10)", async () => {
+    // PLOS answered three papers in a row with HTTP 429, 失败后自动重试 off: its other 7 were given up at once, with no
+    // pause and no stop in the 146 s the batch took, and their note said "暂停 10 分钟再试时仍被拦截，或任务已终止".
+    const notes = (result: Awaited<ReturnType<typeof downloadBatch>>) => result.items.filter((item) => codeOf(item) === "blocked_paused")
+      .map((item) => [...item.attempts].reverse().find((attempt) => attempt.code === "blocked_paused")!.message);
+    const items = [1, 2, 3, 4, 5].map((n) => ({ doi: jama(n) }));
+
+    // Without 失败后自动重试: the first BLOCKED_IN_ROW blocked one after another, no pause.
+    const noRetry = { ...windowFor().backend, schoolSwitch: async () => ({ schools: [], group: false, retry: false }) };
+    let clock = clockFor();
+    const inRow = await downloadBatch({} as never, { items, savePath: "/tmp/out", mode: "entitled_only" }, noRetry, () => {},
+      tiersFor([], () => "captcha_required"), clock.pause, async () => true, clock.now);
+    expect(notes(inRow)).toHaveLength(5 - BLOCKED_IN_ROW);
+    for (const note of notes(inRow)) {
+      expect(note).toContain(`连续 ${BLOCKED_IN_ROW} 篇拦截了访问`);
+      expect(note).toContain("没有暂停后再试");
+      expect(note).not.toMatch(/再试时|终止/);
+    }
+    // The run record says the same.
+    const recorded = readFileSync(join(inRow.runLog!, "items.jsonl"), "utf8").trim().split("\n")
+      .map((line) => JSON.parse(line) as { doi: string; stages: Array<{ code?: string; message?: string }> });
+    expect(recorded.find((item) => item.doi === jama(5))?.stages.at(-1)?.message).toBe(notes(inRow).at(-1));
+
+    // With it: JAMA paused, blocked again when tried once more.
+    clock = clockFor();
+    const again = await downloadBatch({} as never, { items: [jama(1), jama(2), wiley(3), jama(4), jama(5)].map((doi) => ({ doi })),
+      savePath: "/tmp/out", mode: "entitled_only" }, windowFor().backend, () => {},
+      tiersFor([], (doi) => (doi === jama(1) || doi === wiley(3) ? "ok" : "captcha_required")), clock.pause, async () => true, clock.now);
+    expect(notes(again)).toHaveLength(2);
+    for (const note of notes(again)) {
+      expect(note).toContain("暂停 10 分钟后再试时又被拦截");
+      expect(note).not.toMatch(/连续|终止/);
+    }
+
+    // Stopped while JAMA's papers waited out the pause.
+    clock = clockFor();
+    const stopped = await downloadBatch({} as never, { items: [jama(1), jama(2), jama(3)].map((doi) => ({ doi })),
+      savePath: "/tmp/out", mode: "entitled_only" }, windowFor([], (update) => PAUSED.exec(update.phase ?? "")?.[1] === "2").backend,
+      () => {}, tiersFor([], (doi) => (doi === jama(1) ? "ok" : "captcha_required")), clock.pause, async () => true, clock.now);
+    expect(notes(stopped)).toHaveLength(2);
+    for (const note of notes(stopped)) {
+      expect(note).toContain("暂停期间你终止了任务");
+      expect(note).not.toMatch(/再试时|连续/);
+    }
+  });
 });
 
 describe("serial download batch", () => {
@@ -678,21 +780,21 @@ describe("serial download batch", () => {
       expect.objectContaining({ index: 3, total: 3, done: 2, succeeded: 2, failed: 0 }),
     ]);
     expect(new Set(contexts.map((c) => c.batch?.id)).size).toBe(1);
-    // item 1 never reached the backend; item 2 was recorded by the backend
-    // itself; item 3, 原因不明, is held for its try at the end, which the window
-    // is told before it; then, last, the batch end is reported with final totals;
-    // then the whole batch's outcome for the finished window.
+    // Each item is counted after it, also item 2 the backend downloaded (it counts none itself, Windows 2026-12-10);
+    // item 3, 原因不明, is held for its try at the end, which the window is told before it; then the batch's end, once,
+    // with the final totals and the whole batch's outcome for the finished window (the last item's own end showed the
+    // finished card twice, Windows 2026-12-10).
     expect(updates).toEqual([
       expect.objectContaining({ done: 1, succeeded: 1, failed: 0, finished: false, current: "10.1000/oa" }),
+      expect.objectContaining({ done: 2, succeeded: 2, failed: 0, finished: false, current: "10.1000/ok" }),
       expect.objectContaining({ done: 2, succeeded: 2, failed: 0, finished: false,
         later: expect.objectContaining({ noAccess: 0, unexplained: 1, blocked: 0, login: 0 }) }),
-      expect.objectContaining({ done: 3, succeeded: 2, failed: 1, finished: true }),
       expect.objectContaining({
         total: 3, done: 3, succeeded: 2, failed: 1, finished: true,
         results: expect.objectContaining({
           content: "main", main: 2, stopped: false,
           sources: [["开放下载", 1], ["机构下载", 1]],
-          failures: [{ cls: "unexplained", reason: "没进入学校登录页", doi: "10.1000/fail" }],
+          failures: [{ cls: "unexplained", reason: "中途卡住", doi: "10.1000/fail" }],
         }),
       }),
     ]);
@@ -710,7 +812,7 @@ describe("serial download batch", () => {
     expect(ledger.map((item) => [item.index, item.status])).toEqual([[1, "ok"], [2, "ok"], [3, "error"]]);
     expect(ledger[2].stages.length).toBeGreaterThan(0);
     expect(lines.at(-2)).toBe(
-      "[批量] 完成：成功 2，失败 1，共 3 篇。失败分类：原因不明 1（没进入学校登录页 1）；详情：paper-search failures --format text");
+      "[批量] 完成：成功 2，失败 1，共 3 篇。失败分类：原因不明 1（中途卡住 1）；详情：paper-search failures --format text");
     // What is left goes on with one word.
     expect(lines.at(-1)).toContain("“接着下”");
   });
@@ -806,13 +908,16 @@ describe("serial download batch", () => {
       [3, 3, 2, 2],
     ]);
     expect(dirname(entitled[0].savePath!)).toBe(resolve("/tmp/own"));
-    // Under five items the open-access lane is not shown; the window is told of the item held for its try at the end,
-    // which then ends the count.
-    expect(updates).toEqual([
-      expect.objectContaining({ total: 3, done: 2, succeeded: 2, failed: 0, finished: false,
-        later: { noAccess: 0, unexplained: 1, blocked: 0, login: 0,
-          papers: { noAccess: [], unexplained: ["10.1000/fail"], blocked: [], login: [] } } }),
-      expect.objectContaining({ total: 3, done: 3, succeeded: 2, failed: 1, finished: true }),
+    // Under five items the open-access lane is not shown. The paper saved through the school is counted after its visit
+    // (the backend counts none itself, Windows 2026-12-10), the counts never going back; the window is told of the item
+    // held for its try at the end; the batch's end says the rest, once.
+    const dones = updates.map((update) => update.done);
+    expect(dones).toEqual([...dones].sort((x, y) => x - y));
+    expect(updates[0]).toMatchObject({ total: 3, done: 1, succeeded: 1, failed: 0, finished: false });
+    expect(updates).toContainEqual(expect.objectContaining({ total: 3, done: 2, succeeded: 2, failed: 0, finished: false,
+      later: { noAccess: 0, unexplained: 1, blocked: 0, login: 0,
+        papers: { noAccess: [], unexplained: ["10.1000/fail"], blocked: [], login: [] } } }));
+    expect(updates.filter((update) => update.finished)).toEqual([
       expect.objectContaining({
         total: 3, done: 3, succeeded: 2, failed: 1, finished: true,
         results: expect.objectContaining({ main: 2, failures: [expect.objectContaining({ doi: "10.1000/fail" })] }),
@@ -883,13 +988,12 @@ describe("serial download batch", () => {
     }
     expect(open[5].phase).toBe("开放下载：已查 6/6 篇，找到 4 篇");
     expect(open.some((u) => u.lanes !== undefined)).toBe(true);
-    // Between the school's papers the lanes line goes on; the one held for its try at the end is told of; the last one
-    // ends the count.
+    // Between the school's papers the lanes line goes on; the one held for its try at the end is told of; the batch's end
+    // ends the count, once.
     expect(updates.slice(6)).toEqual([
       expect.objectContaining({ total: 6, done: 5, succeeded: 5, failed: 0, finished: false, lanes: "开放下载 4 篇 · 机构下载 1 篇" }),
       expect.objectContaining({ total: 6, done: 5, succeeded: 5, failed: 0, finished: false,
         later: expect.objectContaining({ noAccess: 0, unexplained: 1, blocked: 0, login: 0 }) }),
-      expect.objectContaining({ total: 6, done: 6, succeeded: 5, failed: 1, finished: true }),
       expect.objectContaining({ total: 6, done: 6, succeeded: 5, failed: 1, finished: true, results: expect.any(Object) }),
     ]);
     // The first school paper while open access goes on (its place after the papers found by then), then the failed one
@@ -1233,7 +1337,7 @@ describe("serial download batch", () => {
       sources: [["开放下载", 1]],
       source_details: [["开放下载", "出版社 API 1"]],
       failures: [
-        { cls: "no_access", reason: "学校没有订阅", title: "A Denied Paper", doi: "10.1000/denied", note: "附录 1 个已保存" },
+        { cls: "no_access", reason: "学校没有权限", title: "A Denied Paper", doi: "10.1000/denied", note: "附录 1 个已保存" },
         { cls: "unsupported", reason: "没有有效 DOI" },
       ],
       supplement_failures: [],  // main text only: no supplementary files to list
@@ -1264,6 +1368,143 @@ describe("serial download batch", () => {
       stopped_count: 2,
       failures: [],
     }));
+    // They come to the window as such, not as failed (Windows, 2026-12-10: the card said 0 成功 3 失败, the last line 已终止 3).
+    expect(updates.at(-1)).toMatchObject({ total: 2, done: 2, succeeded: 0, failed: 0, finished: true });
+    expect(updates.filter((update) => update.failed > 0)).toEqual([]);
+  });
+
+  it("counts the papers a stop left undone as done, never as failed, in every kind of batch (Windows, 2026-12-10)", async () => {
+    const stopAt = "10.1000/b";
+    const stopping: DownloadTier[] = [{
+      id: "entitled_access",
+      stage: "entitled_access",
+      run: async (context) => context.doi === stopAt
+        ? { status: "error", message: "stopped", code: "batch_stopped" }
+        : context.doi === "10.1000/x"
+          ? { status: "error", message: "denied", code: "entitlement_missing" }
+          : { status: "ok", verified: true, path: `/tmp/${context.doi?.replace("/", "_")}.pdf`, message: "ok" },
+    }];
+    const items = [{ doi: "10.1000/x" }, { doi: "10.1000/a" }, { doi: stopAt }, { doi: "10.1000/c" }];
+    for (const mode of ["entitled_only", "per_item"] as const) {
+      const updates: SchoolBatchUpdate[] = [];
+      const result = await downloadBatch({} as never, { mode, items }, fakeBackend(updates), () => undefined, () => stopping);
+      expect([mode, result.stoppedItems]).toEqual([mode, 2]);
+      // 10.1000/x failed (no access, no other school), 10.1000/a saved, the stopped one and the one not reached left.
+      expect([mode, updates.at(-1)]).toEqual([mode, expect.objectContaining({ done: 4, succeeded: 1, failed: 1, finished: true,
+        results: expect.objectContaining({ stopped: true, stopped_count: 2 }) })]);
+      expect([mode, updates.filter((update) => update.failed > 1)]).toEqual([mode, []]);
+    }
+    // The files alone, stopped during a paper's visit: that paper too is left by the stop, not failed.
+    const updates: SchoolBatchUpdate[] = [];
+    const backend: SchoolBackend = { ...fakeBackend(updates), downloadLegalDoi: async (request) => request.identifier === stopAt
+      ? { kind: "attempt_error", identifier: request.identifier, code: "batch_stopped", message: "" }
+      : { kind: "attempt_error", identifier: request.identifier, code: "supplements_only", message: "", supplements: [] } };
+    const root = mkdtempSync(join(tmpdir(), "batch-stop-files-"));
+    try {
+      const result = await downloadBatch({} as never, { items: items.slice(1), content: "supplements", savePath: root }, backend, () => undefined);
+      expect(result).toMatchObject({ succeeded: 1, failed: 2, stoppedItems: 2 });
+      expect(updates.at(-1)).toMatchObject({ done: 3, succeeded: 1, failed: 0, finished: true, results: expect.objectContaining({ stopped_count: 2 }) });
+      expect(updates.filter((update) => update.failed > 0)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("counts a PDF its first page did not confirm as saved, to check, in every kind of batch (PDF 待核对, the user 2026-12-11)", async () => {
+    const check = "10.1000/check";
+    for (const mode of ["per_item", "entitled_only", "two_phase"] as const) {
+      const root = mkdtempSync(join(tmpdir(), "batch-review-"));
+      try {
+        const tiers = (): DownloadTier[] => [{
+          id: "entitled_access",
+          stage: "entitled_access",
+          run: async (context) => {
+            if (context.doi !== check) return { status: "ok", verified: true, path: "/tmp/ok.pdf", message: "ok" };
+            const kept = join(root, "unconfirmed.pdf");
+            writeFileSync(kept, "%PDF-1.4");
+            return { status: "error", code: "pdf_identity_unverified", message: "unconfirmed",
+              review: { path: kept, reason: "pdf_identity_unverified" } };
+          },
+        }];
+        const updates: SchoolBatchUpdate[] = [];
+        const lines: string[] = [];
+        // 失败后自动重试 on (fakeBackend's retry): the same school would give the same PDF, so it is not tried again.
+        const result = await downloadBatch({} as never, { mode, items: [{ doi: check, title: "To Check" }, { doi: "10.1000/ok" }],
+          savePath: root }, fakeBackend(updates), (line) => lines.push(line), tiers);
+        expect([mode, result]).toEqual([mode, expect.objectContaining({ status: "ok", succeeded: 2, failed: 0, pdfToReview: 1 })]);
+        expect([mode, result.failureClasses]).toEqual([mode, undefined]);
+        // Saved where a confirmed PDF goes, under the paper's name (2026-12-11), a copy left in the run's diagnostics.
+        const item = result.items.find((each) => each.doi === check)!;
+        expect([mode, item.status, dirname(item.path!), item.review]).toEqual([mode, "ok", root,
+          { path: expect.stringMatching(/_review\.pdf$/), reason: "pdf_identity_unverified", saved: true }]);
+        expect([mode, basename(item.path!)]).toEqual([mode, expect.stringMatching(/_To Check\.pdf$/)]);
+        expect([mode, readFileSync(item.path!, "utf8"), readFileSync(item.review!.path, "utf8")]).toEqual([mode, "%PDF-1.4", "%PDF-1.4"]);
+        expect([mode, lines.filter((line) => line.includes("再试一次"))]).toEqual([mode, []]);
+        expect([mode, lines.find((line) => line.startsWith("[批量] 完成："))]).toEqual([mode,
+          expect.stringMatching(/^\[批量\] 完成：成功 2，失败 0，共 2 篇。PDF 待核对 1 篇（已保存，算成功；/)]);
+        // The window: saved, counted, its own section on the card.
+        expect([mode, updates.at(-1)]).toEqual([mode, expect.objectContaining({ succeeded: 2, failed: 0, finished: true,
+          results: expect.objectContaining({ failures: [], main: 2,
+            pdf_reviews: [{ reason: "首页没认出这篇", title: "To Check", doi: check }] }) })]);
+        // The run record, the batch folder's list, `paper-search failures`, 接着下.
+        const paper = latestPapers([result.runLog!]).get(check)!;
+        expect([mode, paper.status, paper.review]).toEqual([mode, "ok", item.path]);
+        const row = readFileSync(join(root, "_run", "article_index.csv"), "utf8").split("\r\n").find((line) => line.includes(check))!;
+        expect([mode, row]).toEqual([mode, expect.stringContaining(`,成功（待核对）,${basename(item.path!)},`)]);
+        expect([mode, row]).toEqual([mode, expect.stringContaining(",PDF 首页没认出这篇，请打开看一眼是不是这篇,")]);
+        const summary = failuresOf(result.runLog);
+        expect([mode, summary.failed, summary.pdfToReview, summary.reviews])
+          .toEqual([mode, 0, 1, [{ doi: check, runId: basename(result.runLog!), path: item.path }]]);
+        expect(renderFailuresText(summary)).toContain(`PDF 待核对  1（已保存，不算失败；首页没认出是这篇，请打开看一眼）\n    ${check}\n      ${item.path}`);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it("saves a PDF to check in the paper's folder beside its supplementary files, as a confirmed one (records 628/646)", async () => {
+    const root = mkdtempSync(join(tmpdir(), "batch-review-files-"));
+    try {
+      const tiers = (): DownloadTier[] => [{ id: "entitled_access", stage: "entitled_access", run: async (context) => {
+        const kept = join(context.savePath, "unconfirmed.pdf");
+        const file = join(context.savePath, "S1.xlsx");
+        mkdirSync(context.savePath, { recursive: true });
+        writeFileSync(kept, "%PDF-1.4");
+        writeFileSync(file, "files");
+        return { status: "error", code: "pdf_identity_unverified", message: "unconfirmed", review: { path: kept, reason: "pdf_identity_unverified" },
+          supplements: [{ status: "saved", label: "S1", file }] };
+      } }];
+      const result = await downloadBatch({} as never, { mode: "per_item", content: "both", items: [{ doi: "10.1000/files", title: "With Files" }],
+        savePath: root }, fakeBackend([]), () => undefined, tiers);
+      const item = result.items[0];
+      expect(result).toMatchObject({ succeeded: 1, pdfToReview: 1 });
+      // The paper's own folder, named as the PDF, its files in supplements/ there.
+      expect(basename(dirname(item.path!))).toBe(basename(item.path!, ".pdf"));
+      expect(dirname(dirname(item.supplements![0].file!))).toBe(dirname(item.path!));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a PDF saved after all apart from the review an earlier channel left (the open lane's unconfirmed one)", async () => {
+    const root = mkdtempSync(join(tmpdir(), "batch-review-later-"));
+    try {
+      const tiers = (): DownloadTier[] => [
+        { id: "oa", stage: "unpaywall", run: async () => {
+          const kept = join(root, "open.pdf");
+          writeFileSync(kept, "%PDF-1.4");
+          return { status: "error", code: "pdf_identity_unverified", message: "unconfirmed", review: { path: kept, reason: "pdf_identity_unverified" } };
+        } },
+        { id: "entitled_access", stage: "entitled_access", run: async () => ({ status: "ok", verified: true, path: "/tmp/school.pdf", message: "ok" }) },
+      ];
+      const result = await downloadBatch({} as never, { items: [{ doi: "10.1000/x" }], savePath: root }, fakeBackend([]), () => undefined, tiers);
+      expect(result).toMatchObject({ succeeded: 1, failed: 0 });
+      expect(result.pdfToReview).toBeUndefined();
+      // The open lane's PDF to check waited for the school's lane (reviewLater), which brought one confirmed.
+      expect([result.items[0].path, result.items[0].review?.saved]).toEqual(["/tmp/school.pdf", undefined]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("works without a backend progress method", async () => {

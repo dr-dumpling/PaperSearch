@@ -30,7 +30,7 @@ afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, {recursive: true
 
 describe('published version before arXiv', () => {
   it('places preprint after every existing route', () => {
-    expect(createDefaultDownloadTiers().map(t => t.stage)).toEqual(['primary', 'direct_pdf_url', 'repositories', 'unpaywall', 'publisher_api', 'scihub', 'entitled_access', 'preprint']);
+    expect(createDefaultDownloadTiers().map(t => t.stage)).toEqual(['primary', 'direct_pdf_url', 'repositories', 'unpaywall', 'doi_landing', 'publisher_api', 'scihub', 'entitled_access', 'preprint']);
   });
   it('resolves the published DOI from arXiv before attempting the formal routes', async () => {
     const {searchers, arxiv} = setup();

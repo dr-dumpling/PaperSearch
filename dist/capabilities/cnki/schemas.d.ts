@@ -21,8 +21,8 @@ export declare const SearchCnkiSchema: z.ZodEffects<z.ZodEffects<z.ZodEffects<z.
     yearTo: z.ZodOptional<z.ZodNumber>;
     degree: z.ZodOptional<z.ZodEnum<["doctoral", "master"]>>;
 }, "strip", z.ZodTypeAny, {
+    type: "all" | "journal" | "thesis" | "conference" | "newspaper";
     pages: number;
-    type: "journal" | "all" | "thesis" | "conference" | "newspaper";
     field: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI";
     query?: string | undefined;
     degree?: "doctoral" | "master" | undefined;
@@ -34,8 +34,8 @@ export declare const SearchCnkiSchema: z.ZodEffects<z.ZodEffects<z.ZodEffects<z.
     yearFrom?: number | undefined;
     yearTo?: number | undefined;
 }, {
+    type?: "all" | "journal" | "thesis" | "conference" | "newspaper" | undefined;
     pages?: number | undefined;
-    type?: "journal" | "all" | "thesis" | "conference" | "newspaper" | undefined;
     query?: string | undefined;
     field?: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI" | undefined;
     degree?: "doctoral" | "master" | undefined;
@@ -47,8 +47,8 @@ export declare const SearchCnkiSchema: z.ZodEffects<z.ZodEffects<z.ZodEffects<z.
     yearFrom?: number | undefined;
     yearTo?: number | undefined;
 }>, {
+    type: "all" | "journal" | "thesis" | "conference" | "newspaper";
     pages: number;
-    type: "journal" | "all" | "thesis" | "conference" | "newspaper";
     field: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI";
     query?: string | undefined;
     degree?: "doctoral" | "master" | undefined;
@@ -60,8 +60,8 @@ export declare const SearchCnkiSchema: z.ZodEffects<z.ZodEffects<z.ZodEffects<z.
     yearFrom?: number | undefined;
     yearTo?: number | undefined;
 }, {
+    type?: "all" | "journal" | "thesis" | "conference" | "newspaper" | undefined;
     pages?: number | undefined;
-    type?: "journal" | "all" | "thesis" | "conference" | "newspaper" | undefined;
     query?: string | undefined;
     field?: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI" | undefined;
     degree?: "doctoral" | "master" | undefined;
@@ -73,8 +73,8 @@ export declare const SearchCnkiSchema: z.ZodEffects<z.ZodEffects<z.ZodEffects<z.
     yearFrom?: number | undefined;
     yearTo?: number | undefined;
 }>, {
+    type: "all" | "journal" | "thesis" | "conference" | "newspaper";
     pages: number;
-    type: "journal" | "all" | "thesis" | "conference" | "newspaper";
     field: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI";
     query?: string | undefined;
     degree?: "doctoral" | "master" | undefined;
@@ -86,8 +86,8 @@ export declare const SearchCnkiSchema: z.ZodEffects<z.ZodEffects<z.ZodEffects<z.
     yearFrom?: number | undefined;
     yearTo?: number | undefined;
 }, {
+    type?: "all" | "journal" | "thesis" | "conference" | "newspaper" | undefined;
     pages?: number | undefined;
-    type?: "journal" | "all" | "thesis" | "conference" | "newspaper" | undefined;
     query?: string | undefined;
     field?: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI" | undefined;
     degree?: "doctoral" | "master" | undefined;
@@ -99,8 +99,8 @@ export declare const SearchCnkiSchema: z.ZodEffects<z.ZodEffects<z.ZodEffects<z.
     yearFrom?: number | undefined;
     yearTo?: number | undefined;
 }>, {
+    type: "all" | "journal" | "thesis" | "conference" | "newspaper";
     pages: number;
-    type: "journal" | "all" | "thesis" | "conference" | "newspaper";
     field: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI";
     query?: string | undefined;
     degree?: "doctoral" | "master" | undefined;
@@ -112,8 +112,8 @@ export declare const SearchCnkiSchema: z.ZodEffects<z.ZodEffects<z.ZodEffects<z.
     yearFrom?: number | undefined;
     yearTo?: number | undefined;
 }, {
+    type?: "all" | "journal" | "thesis" | "conference" | "newspaper" | undefined;
     pages?: number | undefined;
-    type?: "journal" | "all" | "thesis" | "conference" | "newspaper" | undefined;
     query?: string | undefined;
     field?: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI" | undefined;
     degree?: "doctoral" | "master" | undefined;
@@ -125,8 +125,8 @@ export declare const SearchCnkiSchema: z.ZodEffects<z.ZodEffects<z.ZodEffects<z.
     yearFrom?: number | undefined;
     yearTo?: number | undefined;
 }>, {
+    type: "all" | "journal" | "thesis" | "conference" | "newspaper";
     pages: number;
-    type: "journal" | "all" | "thesis" | "conference" | "newspaper";
     field: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI";
     query?: string | undefined;
     degree?: "doctoral" | "master" | undefined;
@@ -138,8 +138,8 @@ export declare const SearchCnkiSchema: z.ZodEffects<z.ZodEffects<z.ZodEffects<z.
     yearFrom?: number | undefined;
     yearTo?: number | undefined;
 }, {
+    type?: "all" | "journal" | "thesis" | "conference" | "newspaper" | undefined;
     pages?: number | undefined;
-    type?: "journal" | "all" | "thesis" | "conference" | "newspaper" | undefined;
     query?: string | undefined;
     field?: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI" | undefined;
     degree?: "doctoral" | "master" | undefined;
@@ -174,102 +174,102 @@ export declare const DownloadCnkiSchema: z.ZodObject<{
         cited: z.ZodOptional<z.ZodString>;
         downloads: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
-        title: string;
         id: string;
+        title: string;
         source?: string | undefined;
-        authors?: string[] | undefined;
-        abstract?: string | undefined;
-        doi?: string | undefined;
-        keywords?: string[] | undefined;
         journal?: string | undefined;
+        date?: string | undefined;
+        cited?: string | undefined;
+        downloads?: string | undefined;
+        doi?: string | undefined;
+        issn?: string | undefined;
+        year?: string | undefined;
         volume?: string | undefined;
         issue?: string | undefined;
         pages?: string | undefined;
-        year?: string | undefined;
-        date?: string | undefined;
         published?: string | undefined;
-        issn?: string | undefined;
+        abstract?: string | undefined;
         affiliations?: string | undefined;
-        cited?: string | undefined;
-        downloads?: string | undefined;
         reference?: string | undefined;
         database?: string | undefined;
+        authors?: string[] | undefined;
+        keywords?: string[] | undefined;
     }, {
-        title: string;
         id: string;
+        title: string;
         source?: string | undefined;
-        authors?: string[] | undefined;
-        abstract?: string | undefined;
-        doi?: string | undefined;
-        keywords?: string[] | undefined;
         journal?: string | undefined;
+        date?: string | undefined;
+        cited?: string | undefined;
+        downloads?: string | undefined;
+        doi?: string | undefined;
+        issn?: string | undefined;
+        year?: string | undefined;
         volume?: string | undefined;
         issue?: string | undefined;
         pages?: string | undefined;
-        year?: string | undefined;
-        date?: string | undefined;
         published?: string | undefined;
-        issn?: string | undefined;
+        abstract?: string | undefined;
         affiliations?: string | undefined;
-        cited?: string | undefined;
-        downloads?: string | undefined;
         reference?: string | undefined;
         database?: string | undefined;
+        authors?: string[] | undefined;
+        keywords?: string[] | undefined;
     }>, "many">;
     savePath: z.ZodOptional<z.ZodString>;
     folderName: z.ZodOptional<z.ZodString>;
     school: z.ZodOptional<z.ZodString>;
 }, "strip", z.ZodTypeAny, {
     items: {
-        title: string;
         id: string;
+        title: string;
         source?: string | undefined;
-        authors?: string[] | undefined;
-        abstract?: string | undefined;
-        doi?: string | undefined;
-        keywords?: string[] | undefined;
         journal?: string | undefined;
+        date?: string | undefined;
+        cited?: string | undefined;
+        downloads?: string | undefined;
+        doi?: string | undefined;
+        issn?: string | undefined;
+        year?: string | undefined;
         volume?: string | undefined;
         issue?: string | undefined;
         pages?: string | undefined;
-        year?: string | undefined;
-        date?: string | undefined;
         published?: string | undefined;
-        issn?: string | undefined;
+        abstract?: string | undefined;
         affiliations?: string | undefined;
-        cited?: string | undefined;
-        downloads?: string | undefined;
         reference?: string | undefined;
         database?: string | undefined;
+        authors?: string[] | undefined;
+        keywords?: string[] | undefined;
     }[];
+    school?: string | undefined;
     savePath?: string | undefined;
     folderName?: string | undefined;
-    school?: string | undefined;
 }, {
     items: {
-        title: string;
         id: string;
+        title: string;
         source?: string | undefined;
-        authors?: string[] | undefined;
-        abstract?: string | undefined;
-        doi?: string | undefined;
-        keywords?: string[] | undefined;
         journal?: string | undefined;
+        date?: string | undefined;
+        cited?: string | undefined;
+        downloads?: string | undefined;
+        doi?: string | undefined;
+        issn?: string | undefined;
+        year?: string | undefined;
         volume?: string | undefined;
         issue?: string | undefined;
         pages?: string | undefined;
-        year?: string | undefined;
-        date?: string | undefined;
         published?: string | undefined;
-        issn?: string | undefined;
+        abstract?: string | undefined;
         affiliations?: string | undefined;
-        cited?: string | undefined;
-        downloads?: string | undefined;
         reference?: string | undefined;
         database?: string | undefined;
+        authors?: string[] | undefined;
+        keywords?: string[] | undefined;
     }[];
+    school?: string | undefined;
     savePath?: string | undefined;
     folderName?: string | undefined;
-    school?: string | undefined;
 }>;
 //# sourceMappingURL=schemas.d.ts.map

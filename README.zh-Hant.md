@@ -5,7 +5,7 @@
 <h1 align="center">PaperSearch</h1>
 
 <p align="center"><b>輕量、全自動的 AI 文獻全能工具</b><br>
-一句話讓AI完成文獻檢索、核對、下載全文和補充材料，後台自動完成。</p>
+從找文獻、查期刊到下載全文、存進 Zotero，一句話交給 AI，後台自動完成。</p>
 
 <p align="center"><a href="README.md">简体中文</a> | <a href="README.en.md">English</a> | 繁體中文 | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.fr.md">Français</a></p>
 
@@ -24,15 +24,17 @@
 
 PaperSearch 提供 `paper-search` 命令和一份隨包 Skill。裝好後，Claude Code、Codex、DeepSeek、GLM、Kimi Code、Qwen Code、CodeBuddy 等支援本機命令調用的 AI 工具，就能替你：
 
-- **檢索論文**：一次查 PubMed、Crossref、OpenAlex、Semantic Scholar、arXiv 等 20 多個資料源，按 DOI 合併重複，核對 DOI。
-- **搜正文片段**：利用 Semantic Scholar 收錄的論文正文，搜原句，找到方法、結果的原文和出處。
+- **檢索論文**：可查 PubMed、OpenAlex、Crossref、arXiv、SSRN、ERIC 等近 30 個不用 key 的資料源，按學科（醫學、工程、經濟、社會科學、教育、人文等，見[各學科查哪些來源](docs/guide.zh-Hant.md#檢索來源)）選來源，可要最相關、最新或被引最多的，按 DOI 合併重複，核對 DOI。找中文文獻時也查知網（可組合多個條件、限定年份、只要博士或碩士論文）。
+  <br><img src="assets/images/06-search-flow.en.png" width="800" alt="按學科檢索：你的問題 → AI 選學科組 → 同時檢索這一組的來源（每組都有 OpenAlex 和 Crossref）→ 按 DOI 合併重複 → 總數和每個來源的命中數；要查全時再加跨學科組">
+  <details><summary>展開看 11 個學科組的來源</summary><img src="assets/images/06-search-groups.en.png" width="460" alt="11 個學科組及其來源：醫學、計算機、工程、物理、數學、化學、經濟、社會科學、教育、人文和跨學科；每組都有 OpenAlex 和 Crossref，* 為需要 key 的來源"></details>
+- **搜正文片段**：按問題找論文正文裡的原文段落（方法、參數、結果），附出處。來自 Sciverse 或 Semantic Scholar，覆蓋全學科，填其中一個 key 即可（推薦 Sciverse）。
 - **查期刊 IF 與分區**：利用 EasyScholar，查找 JCR 影響因子、JCR 分區、中科院分區和新銳分區。
 - **查引文和參考文獻**：順著一篇論文，找出引用它的研究和它引用的文獻。
-- **下載全文和補充材料**：
+- **下載全文 PDF 和補充材料**：
   - OA 文章：直接下載。
   - 非 OA 文章：通過「[學校訂閱下載](#1-桌面擴展)」（推薦）或 [API key](#2-api-key) 配置。
+  - 知網文獻：經學校訂閱下載 PDF（需要[桌面擴展](#1-桌面擴展)）。使用前請閱讀[使用聲明](#使用聲明)。
 - **存進 Zotero**：把下好的論文連同補充材料存進你電腦上的 Zotero，存之前先查庫、不重複存；也能找出缺 PDF 的條目下載補上、整理標籤和分類、匯出參考文獻。不用裝外掛、不登入帳號，全在本機完成。
-- **檢索和下載知網文獻**：點名知網或找中文文獻時檢索知網，可組合多個條件、限定年份、只要博士或碩士論文；再透過學校訂閱下載 PDF，需要[桌面擴展](#1-桌面擴展)。使用前請閱讀[知網使用聲明](#知網使用聲明)。
 
 <p align="center"><img src="assets/images/01-overview.en.png" width="840" alt="PaperSearch 能做的事：檢索論文、搜正文片段、查期刊 IF 與分區、查引文和參考文獻、下載全文和補充材料、存進 Zotero"></p>
 
@@ -56,10 +58,9 @@ https://github.com/user-attachments/assets/57fcb287-843c-4730-b0c4-8091c3bedf7a
 
 ```text
 請幫我安裝 PaperSearch 的 Skill：npx skills add dr-dumpling/PaperSearch -g -y
+沒有 Node.js 22+（Windows 還要 Git）就先幫我裝上。
 裝好後提醒我發“/paper-search 請開始配置”開始配置。
 ```
-
-Windows 上這條命令需要 Git，沒有的話先裝 [Git for Windows](https://git-scm.com/download/win)。
 
 裝好後引用 Skill，發這句：
 
@@ -82,13 +83,13 @@ AI 問的那一次就包括[桌面擴展](#1-桌面擴展)：學校訂閱下載�
 裝好後分兩種情況：
 
 - **裝了桌面擴展**：彈出的設定視窗首頁有四頁，除了 API key，其他幾頁不改也能用：
-  - **API key**：AI 建議把「推薦配置」裡的 5 項都填上：YesCaptcha（網站驗證時使用）、EasyScholar（查影響因子和分區）、Semantic Scholar（搜正文片段）、Unpaywall 信箱（找免費全文）、Crossref 信箱（核對 DOI）。每個 key 都能點「測試」。
+  - **API key**：AI 建議把推薦的 6 項都填上（「推薦配置」裡的 5 項和「搜正文片段」裡的 Sciverse）：YesCaptcha（網站驗證時使用）、EasyScholar（查影響因子和分區）、OpenAlex（檢索論文、查施引和參考文獻）、Sciverse（搜正文片段）、Unpaywall 信箱（找免費全文）、Crossref 信箱（核對 DOI）。每個 key 都能點「測試」。
   - **下載**：下載資料夾位置、平行還是依序下載。
   - **等待和提醒**：等你登入學校的時間、系統通知。
   - **Zotero**：要把論文存進 Zotero 的，需要在這裡設定。
 
   之後想改，讓 AI 打開設定，或點膠囊上的齒輪。
-- **沒裝**（沒有圖形介面的電腦，或你不要這個擴展）：AI 建議填 EasyScholar、Semantic Scholar 和兩個聯絡信箱（也見 [API key](#2-api-key)），你在終端執行 `paper-search setup` 填入，輸入時不顯示；填完 AI 逐個測試能不能用，再問預設下載資料夾。
+- **沒裝**（沒有圖形介面的電腦，或你不要這個擴展）：AI 建議填 EasyScholar、Sciverse 和兩個聯絡信箱（也見 [API key](#2-api-key)），你在終端執行 `paper-search setup` 填入，輸入時不顯示；填完 AI 逐個測試能不能用，再問預設下載資料夾。
 
 ### 4. 開始使用
 
@@ -217,7 +218,7 @@ paper-search school status --format text   # 查看是否裝好
 
 ### 2. API key
 
-按用途分四類，需要哪類就申請對應的 key（電子郵件直接填，不用申請），再用[快速開始第 3 步](#3-按需填-api-key)里的任一方式填入。
+按用途分五類，需要哪類就申請對應的 key（電子郵件直接填，不用申請），再用[快速開始第 3 步](#3-按需填-api-key)里的任一方式填入。
 
 #### 推薦配置
 
@@ -225,10 +226,24 @@ paper-search school status --format text   # 查看是否裝好
 |---|---|---|
 | 學校訂閱下載時的網站驗證 | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)（[申請教程](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)） |
 | 查影響因子和分區 | `EASYSCHOLAR_KEY` | [EasyScholar](https://www.easyscholar.cc/)（[申請教程](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN)） |
-| 搜正文片段 | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api)（[申請教程](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)） |
+| 檢索論文、查施引和參考文獻 | `OPENALEX_API_KEY` | [OpenAlex](https://openalex.org/settings/api-key)（[申請教程](https://docs.qq.com/aio/DTWF3bnV6S1BVSU1m)） |
 | 下載時找免費全文 | `PAPER_SEARCH_UNPAYWALL_EMAIL` | 不用申請（[Unpaywall 說明](https://unpaywall.org/products/api)） |
 | 檢索論文、核對 DOI 是否真實 | `CROSSREF_MAILTO` | 不用申請（[Crossref 說明](https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/)） |
 
+
+#### 搜正文片段（推薦配置）
+
+| 功能 | 要填的 key | 去哪裡申請 |
+|---|---|---|
+| 搜正文片段，更準，覆蓋全學科 | `SCIVERSE_API_TOKEN` | [Sciverse](https://sciverse.space/tokens)（[申請教程](https://docs.qq.com/aio/DTVZXbkFKbmVIR0JS)） |
+| 補充更多正文片段（申請較麻煩，可不填） | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api)（[申請教程](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)） |
+
+#### 檢索更快、更穩定（非必須）
+
+| 來源 | 要填的 key | 去哪裡申請 |
+|---|---|---|
+| PubMed | `PUBMED_API_KEY` | [NCBI](https://ncbiinsights.ncbi.nlm.nih.gov/2017/11/02/new-api-keys-for-the-e-utilities/) |
+| CORE | `CORE_API_KEY` | [CORE](https://core.ac.uk/services/api) |
 
 #### 下載訂閱全文（非必須）
 
@@ -245,15 +260,6 @@ paper-search school status --format text   # 查看是否裝好
 | IEEE Xplore | `IEEE_API_KEY` | [IEEE](https://developer.ieee.org/docs/read/Searching_the_IEEE_Xplore_Metadata_API) |
 | ScienceDirect、Scopus | `ELSEVIER_API_KEY`（和上面同一個） | [Elsevier](https://dev.elsevier.com/apikey/manage) |
 | Springer | `SPRINGER_API_KEY`（和上面同一個） | [Springer Nature](https://dev.springernature.com/) |
-
-#### 檢索更快、更穩定（非必須）
-
-| 來源 | 要填的 key | 去哪裡申請 |
-|---|---|---|
-| PubMed | `PUBMED_API_KEY` | [NCBI](https://ncbiinsights.ncbi.nlm.nih.gov/2017/11/02/new-api-keys-for-the-e-utilities/) |
-| OpenAlex（被引超過 1 萬篇時列全） | `OPENALEX_API_KEY` | [OpenAlex](https://openalex.org/settings/api) |
-| CORE | `CORE_API_KEY` | [CORE](https://core.ac.uk/services/api) |
-| OpenAIRE | `OPENAIRE_API_KEY` | [OpenAIRE](https://develop.openaire.eu/) |
 
 配置儲存在 `~/.config/paper-search-cli/config.json`，只有你自己能讀。下載資料夾、代理和自動更新等其他設定，見 [使用說明 · 其他設定](docs/guide.zh-Hant.md#其他設定)。
 
@@ -285,28 +291,27 @@ Zotero 10 版本新增功能，允許其他軟體控制 Zotero 進行通訊，�
 
 ## 更多文檔
 
-[使用說明](docs/guide.zh-Hant.md)：[命令示例](docs/guide.zh-Hant.md#命令示例)、[工作方式](docs/guide.zh-Hant.md#工作方式)、[檢索來源](docs/guide.zh-Hant.md#檢索來源)、[Agent Skill](docs/guide.zh-Hant.md#agent-skill)、[全部命令](docs/guide.zh-Hant.md#全部命令)、[排障](docs/guide.zh-Hant.md#排障)。也可以在終端執行 `paper-search tools --pretty` 查看全部工具和參數。
+[使用說明](docs/guide.zh-Hant.md)：[命令示例](docs/guide.zh-Hant.md#命令示例)、[工作方式](docs/guide.zh-Hant.md#工作方式)、[檢索來源](docs/guide.zh-Hant.md#檢索來源)、[Agent Skill](docs/guide.zh-Hant.md#agent-skill)、[全部命令](docs/guide.zh-Hant.md#全部命令)、[排障](docs/guide.zh-Hant.md#排障)。也可以在終端執行 `paper-search tools --pretty` 查看全部工具和參數，`paper-search <命令> --help` 查看某個命令的寫法和參數。
 
 [更新記錄](CHANGELOG.md)：每個版本按安裝與配置、檢索與核對、開放下載、學校訂閱下載、進度視窗、下載結果、文檔七個方面列出。
 
 ## 路線圖
 
-接下來計劃做這幾件事：
+接下來計劃做這件事：
 
 1. **進度膠囊優化**：提醒時機更准，學校登入頁能自動放行時不提前打擾；減少 Windows 上瀏覽器啟動、換頁時短暫跳到前台的情況，優化顯示效果。
-2. **檢索論文、搜正文片段再優化**：參考同類工具的做法，進一步提升檢索論文和搜正文片段的效果。
 
 完整計劃見 [路線圖](docs/ROADMAP.md)（英文），原理和程式碼結構見 [架構說明](docs/ARCHITECTURE.md)（英文）。還想要什麼功能，歡迎提 [Issue](https://github.com/dr-dumpling/PaperSearch/issues/new/choose) 和 PR；下載失敗或想支援某家出版社，請用對應的 Issue 模板，想自己加出版社規則見 [school/CONTRIBUTING.md](school/CONTRIBUTING.md)。
 
-## 知網使用聲明
+## 使用聲明
 
-PaperSearch 只是把使用者在知網網頁上的檢索和下載操作自動化，在使用者本機的瀏覽器中、透過使用者本人或所屬機構的合法訂閱存取知網。本專案不贊成、也不支援對知網進行批次下載，知網要求的安全驗證由使用者本人完成。請遵守知網的使用條款和所屬機構的規定，下載的文獻僅限個人學習和研究使用；違反規定使用的後果由使用者自行承擔。
+PaperSearch 只是把你在出版社網站、知網等資料庫上的檢索和下載操作自動化：在你本機的瀏覽器裡，用你本人或所屬機構的合法訂閱存取這些網站，不繞過付費牆，也不提供任何訂閱權限。
+
+學校登入用你自己的帳號，程式預設限制每家出版社每小時的下載篇數（知網另有更嚴的限制），本專案不贊成批次抓取。請遵守各出版社、資料庫（包括知網）的使用條款和所屬機構的規定，下載的文獻僅限個人學習和研究使用；違反規定使用的後果由使用者自行承擔。
 
 ## 致謝
 
 - 感謝 [LINUX DO 社區](https://linux.do/)：命令 + Skill 的路線和工作流改進來自社區交流與開源分享。
-- [openags/paper-search-mcp](https://github.com/openags/paper-search-mcp)：本項目參考了它的思路，並改成獨立的命令行工具。
-- [Rimagination/scansci-pdf](https://github.com/Rimagination/scansci-pdf)（MIT）：機構下載後端（`school/`）借鑑了它的架構（CARSI 等聯盟登入、出版社網站抓取、會話復用、PDF 捕獲）。
 
 ## License
 

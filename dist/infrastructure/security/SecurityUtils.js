@@ -312,12 +312,6 @@ export function withTimeout(promise, ms, message) {
     return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 /**
- * Generate a correlation ID for request tracking
- */
-export function generateCorrelationId() {
-    return `${Date.now()}-${Math.random().toString(36).substring(2, 15)}`;
-}
-/**
  * Mask sensitive data in strings
  */
 export function maskSensitiveData(str) {
@@ -328,34 +322,4 @@ export function maskSensitiveData(str) {
         '*'.repeat(str.length - visibleChars * 2) +
         str.substring(str.length - visibleChars);
 }
-/**
- * Check if a string looks like an API key or token
- */
-export function looksLikeToken(str) {
-    if (!str || typeof str !== 'string')
-        return false;
-    // Common token patterns
-    const tokenPatterns = [
-        /^[a-zA-Z0-9_-]{20,}$/, // Long alphanumeric
-        /^Bearer\s+[a-zA-Z0-9_-]+$/, // Bearer token
-        /^Basic\s+[A-Za-z0-9+/=]+$/, // Basic auth
-        /^[0-9a-f]{32,}$/i, // Hex token
-        /^[A-Za-z0-9+/]{20,}={0,2}$/ // Base64-like
-    ];
-    return tokenPatterns.some(pattern => pattern.test(str));
-}
-export default {
-    sanitizeRequest,
-    sanitizeHeaders,
-    sanitizeParams,
-    sanitizeBody,
-    sanitizeUrl,
-    sanitizeDoi,
-    escapeQueryValue,
-    validateQueryComplexity,
-    withTimeout,
-    generateCorrelationId,
-    maskSensitiveData,
-    looksLikeToken
-};
 //# sourceMappingURL=SecurityUtils.js.map

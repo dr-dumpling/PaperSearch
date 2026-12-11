@@ -7,7 +7,8 @@ keeps what it needs, in two steps that never load the article page again:
    stopped changing, and only when it names this DOI and shows the full text (the
    adapter's ``fulltext_shown_js``, waited for up to 15 s: a body may come after; not waited for
    when the adapter's ``fulltext_withheld_js`` finds the site saying this reader gets the abstract
-   alone), the page's HTML and the figure images it lists
+   alone, nor on any site when the page asks this reader to sign in or start a trial to read it,
+   ``PREVIEW_NOTICE_JS``), the page's HTML and the figure images it lists
    (the adapter's ``fulltext_images_js``). An adapter's ``fulltext_prepare_js`` runs
    first, in the page's own world (ScienceDirect keeps each formula's MathML), given the
    text of the document its ``fulltext_prepare_source`` names (PLOS's article XML, which the
@@ -32,7 +33,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import unquote, urlparse
 
-from ..identifiers import normalize_doi
+from ..utils.identifiers import normalize_doi
 
 MAX_IMAGES = 50
 MAX_FORMULA_IMAGES = 1000  # a logic paper of OUP's had 742 (2026-11-30)
@@ -276,6 +277,37 @@ _PDF_ONLY_JS = """() => {
   return said && (body ? body.innerText.trim().length : 0) < 600 ? said[0].trim().slice(0, 160) : '';
 }"""
 
+# A shown notice that this reader must sign in, subscribe or start a trial to read the article: the preview a site
+# gives a reader without access. One site's sections cut short, each under "Access restricted. Please log in or start a
+# trial to view this content." (wintest33, 2026-12-08): read before the school's login, the preview's 3000-odd
+# characters passed the general rule, and the full text was never read after the login. Whatever the page's length
+# or the site's own scripts say, such a page is a paywall (``fulltext_denied``): the read after the school's login is
+# the caller's. The notice's sentence ends there (a guest's note, "log in to access the content to which you are
+# entitled", is not one), in a shown element of at most 300 characters. On 213 saved pages of 46 sites (2026-12-08)
+# it named all 46 previews of that site and no other page. A preview that says nothing of the kind still passes as the text.
+# A page that shows the article's body at length (its own container: Atypon's section#bodymatter, schema.org's
+# articleBody; 10,000 characters and more) is no preview cut short: a notice beside it is another part's, and the
+# site's and the general rules read the page (Science, §3.7 rerun with three windows, 2026-12-10: seven pages after
+# the school's login said "Log in to view the full text" though their badge said Full access, and the same flow read
+# them in full on its own; where the notice stood was not kept: the denial now says the page's body sizes).
+PREVIEW_NOTICE_JS = r"""() => {
+  if (['section#bodymatter', '[property="articleBody"]'].some((s) => (document.querySelector(s)?.innerText || '').length >= 10000)) return '';
+  const said = /\b(?:log ?in|sign ?in|subscribe|start a (?:free )?trial)\b[^.<>]{0,40}?\bto (?:view|read|access|see|continue reading) (?:(?:this|the) (?:full )?(?:content|article|full text|text|chapter|paper)|the rest of (?:this|the) (?:article|content))\s*(?:[.!]|$)/i;
+  const boxes = new Set();
+  const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!/\b(?:log ?in|sign ?in|subscribe|trial)\b/i.test(node.data)) continue;
+    const box = node.parentElement && node.parentElement.closest('p, div, li, section, aside, dd, td, blockquote, h1, h2, h3, h4, h5, h6');
+    if (!box || boxes.has(box) || box.closest('script, style, noscript, template')) continue;
+    boxes.add(box);
+    const text = (box.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text.length > 300 || !said.test(text)) continue;
+    if (!box.getClientRects().length || getComputedStyle(box).visibility === 'hidden') continue;
+    return text;
+  }
+  return '';
+}"""
+
 _NOT_SHOWN_EVIDENCE_JS = """() => {
   const sizes = ['#body', 'section#bodymatter', '[property="articleBody"]', 'article', 'main']
     .map((selector) => `${selector}=${document.querySelector(selector)?.innerText.length ?? '-'}`);
@@ -303,6 +335,9 @@ def read_page(page: Any, doi: str, adapter: Any, *, sample: bool = False) -> tup
         pdf_only = str(page.evaluate(_PDF_ONLY_JS) or "")
         if pdf_only:
             return None, f"fulltext_not_shown: {PDF_ONLY}: {pdf_only}"
+        notice = " ".join(str(page.evaluate(PREVIEW_NOTICE_JS) or "").split())
+        if notice:
+            return None, f"fulltext_denied: {notice[:160]} ({page.evaluate(_NOT_SHOWN_EVIDENCE_JS)})"
         # The site's own words that this reader gets the abstract alone (Optica's "Not Accessible"
         # box): no body is coming, not a page to wait SHOWN_WAIT_MS on. The school's login may
         # still open it (the read after the login is the caller's).
@@ -415,9 +450,12 @@ def save_page(read: dict[str, Any], output_dir: Path, doi: str, request: Any, *,
     budget = {"total": 0, "deadline": clock() + TIME_BUDGET_SEC}
     saved, failed = _fetch_images(read.get("image_urls") or [], folder, request, taken, budget, clock)
     formulas, formulas_failed = _fetch_images(read.get("formula_image_urls") or [], folder, request, taken, budget, clock)
+    # What the site's preparation did (``read_page``: "1/2 tables; T2 http 403"), for the Markdown's note when a part is
+    # missing (wintest46: a BMJ page's Markdown said a table was missing, not which or why).
     return {"file": str(html_file), "url": read["url"], "images": saved, "failed_images": failed,
             **({"formula_images": formulas, "failed_formula_images": formulas_failed}
-               if read.get("formula_image_urls") else {})}
+               if read.get("formula_image_urls") else {}),
+            **({"prepared": read["prepared"]} if read.get("prepared") else {})}
 
 
 def _fetch_images(urls: list[str], folder: Path, request: Any, taken: set[str], budget: dict[str, Any],

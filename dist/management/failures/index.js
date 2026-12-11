@@ -1,8 +1,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { classifyFailureCode, describeFailure, FAILURE_CLASSES, FAILURE_CLASS_LABELS, hostOf, } from "../../infrastructure/runlog/failureClass.js";
+import { classifyFailureCode, describeFailure, FAILURE_CLASSES, FAILURE_CLASS_LABELS, hostOf, pdfToCheck, } from "../../infrastructure/runlog/failureClass.js";
 import { picturesOf } from "../../infrastructure/runlog/RunLedger.js";
-import { CHALLENGE_TYPE_LABELS, schoolShortReason } from "../../infrastructure/school/index.js";
+import { CHALLENGE_TYPE_LABELS, schoolReasonDetail, schoolShortReason, supplementShortReason } from "../../infrastructure/school/index.js";
 /**
  * The codes of a paper the batch left untried while its publisher was paused (被网站拦截, 学校登录中途失效): its run
  * record has the school stage the batch gave it, no visit (batch.ts ``untried``).
@@ -12,17 +12,30 @@ const UNTRIED = new Set(["blocked_paused", "login_paused"]);
 export function selectFailures(root, query = {}, options = {}) {
     const runs = selectRuns(root, query);
     const papers = [];
+    const reviews = [];
     let notAttempted = 0;
+    let stopped = 0;
     let exportBytes = 0;
     for (const runId of runs) {
         for (const item of readItems(join(root, runId, "items.jsonl"))) {
             const doi = String(item.doi ?? item.paperId ?? "");
             if (query.doi && doi.toLowerCase() !== query.doi.toLowerCase())
                 continue;
+            // Left undone by the user's stop: no failure (Windows, 2026-12-10: the paper waiting for its publisher's hour was
+            // listed 外部原因 · 达到每小时下载上限, which the batch had not counted a failure).
+            if (item.stopped === true) {
+                stopped += 1;
+                continue;
+            }
+            // Saved with a PDF to look over (PDF 待核对): no failure, also in a record from before that said it failed.
+            const review = pdfToCheck(item);
+            if (review)
+                reviews.push({ doi, runId, path: review });
+            const status = review ? "ok" : item.status;
             const supplements = Array.isArray(item.supplements) ? item.supplements : [];
             const incomplete = supplements.find((f) => f.status === "failed" ||
                 (f.status === "skipped" && !["no_supplements", "not_requested"].includes(String(f.reason))));
-            if (item.status === "ok" && !incomplete)
+            if (status === "ok" && !incomplete)
                 continue;
             const stages = Array.isArray(item.stages) ? item.stages : [];
             // The batch's mark on a paper its publisher's pause left untried is no visit: the export keeps to the paper's
@@ -31,7 +44,7 @@ export function selectFailures(root, query = {}, options = {}) {
                 ? stages.filter((s) => !(s.stage === "entitled_access" && UNTRIED.has(String(s.code)))) : stages;
             const main = [...visits].reverse().find((s) => s.stage === "entitled_access");
             const attachment = [...stages].reverse().find((s) => s.stage === "supplements");
-            const part = incomplete && (item.status === "ok" || !main || main.status !== "error") ? "supplements" : undefined;
+            const part = incomplete && (status === "ok" || !main || main.status !== "error") ? "supplements" : undefined;
             const stage = part ? attachment ?? main : main;
             if (!stage || (!part && stage.status !== "error")) {
                 notAttempted += 1;
@@ -46,7 +59,7 @@ export function selectFailures(root, query = {}, options = {}) {
             const backend = stage.backend;
             // A saved paper's missing file: its reason's class alone. The visit's last step was the
             // paper's own ("停在 pdf_saved"), not where the file failed (AHA, 2026-11-22).
-            const paperSaved = part === "supplements" && item.status === "ok";
+            const paperSaved = part === "supplements" && status === "ok";
             const current = paperSaved ? { failureClass: classifyFailureCode(code) }
                 : describeFailure(code, backend, stage.trace);
             // An unregistered entry's evidence as said now: records before 2026-11-19 may carry an old
@@ -73,7 +86,7 @@ export function selectFailures(root, query = {}, options = {}) {
                 ...(!options.forExport && screenshotsOf(backend).length ? { screenshots: screenshotsOf(backend) } : {}),
                 ...(typeof record === "string" && record ? { record } : {}),
                 detail: options.forExport ? detail : {},
-                outcome: options.forExport ? { status: item.status, supplements,
+                outcome: options.forExport ? { status, supplements,
                     stages: stages.map(({ stage, status, code, message, startedAt, durationMs }) => ({ stage, status, code, message, startedAt, durationMs })) } : {}, };
             if (options.forExport) {
                 exportBytes += Buffer.byteLength(JSON.stringify(paper));
@@ -84,10 +97,10 @@ export function selectFailures(root, query = {}, options = {}) {
             papers.push(paper);
         }
     }
-    return { runs, papers, notAttempted };
+    return { runs, papers, notAttempted, stopped, reviews };
 }
 export function summarizeFailures(root, query = {}) {
-    const { runs, papers, notAttempted } = selectFailures(root, query);
+    const { runs, papers, notAttempted, stopped, reviews } = selectFailures(root, query);
     const classes = Object.fromEntries(FAILURE_CLASSES.map((c) => [c, 0]));
     const groups = new Map();
     const shortfalls = new Map();
@@ -104,8 +117,10 @@ export function summarizeFailures(root, query = {}) {
         };
         if (paper.paperSaved) {
             // Saved, a file short: not a failure of the paper (the batch counts it succeeded).
-            const group = shortfalls.get(key) ?? { failureClass, publisher, site, code,
-                reason: schoolShortReason(code, "附录没下载成功"), count: 0, items: [] };
+            // Its merged wording's own cause (one said 附录没下载成功 in place of the PDF's words has none).
+            const reason = supplementShortReason(code);
+            const detail = reason === schoolShortReason(code, "") ? schoolReasonDetail(code) : undefined;
+            const group = shortfalls.get(key) ?? { failureClass, publisher, site, code, reason, ...(detail ? { detail } : {}), count: 0, items: [] };
             group.count += 1;
             group.items.push(entry);
             shortfalls.set(key, group);
@@ -123,8 +138,8 @@ export function summarizeFailures(root, query = {}) {
     }
     const order = (c) => FAILURE_CLASSES.indexOf(c);
     const byClass = (list) => [...list].sort((a, b) => order(a.failureClass) - order(b.failureClass) || b.count - a.count);
-    return { root, runs, failed, notAttempted, classes, groups: byClass(groups.values()),
-        supplementsMissing: papers.length - failed, supplementGroups: byClass(shortfalls.values()) };
+    return { root, runs, failed, notAttempted, stopped, classes, groups: byClass(groups.values()),
+        supplementsMissing: papers.length - failed, supplementGroups: byClass(shortfalls.values()), pdfToReview: reviews.length, reviews };
 }
 /** The diagnostic's screenshots: the page when it failed, then the pages kept on the way; only its own, also in a
  *  run recorded before 0.8.1, whose list held the pictures of the papers before it (picturesOf). */
@@ -177,9 +192,10 @@ export function renderFailuresText(summary, options = {}) {
     const span = summary.runs.length
         ? `${day(summary.runs[0])} 至 ${day(summary.runs[summary.runs.length - 1])}，${summary.runs.length} 个批次`
         : "没有运行记录";
+    const aside = [summary.notAttempted ? `另有 ${summary.notAttempted} 篇没有走到机构下载` : "",
+        summary.stopped ? `已终止 ${summary.stopped} 篇，不算失败，说“接着下”会重下` : ""].filter(Boolean).join("；");
     const lines = [
-        `失败汇总：${span}；机构下载失败 ${summary.failed} 篇` +
-            (summary.notAttempted ? `（另有 ${summary.notAttempted} 篇没有走到机构下载）` : ""),
+        `失败汇总：${span}；机构下载失败 ${summary.failed} 篇${aside ? `（${aside}）` : ""}`,
         `运行记录：${summary.root}`,
     ];
     for (const failureClass of FAILURE_CLASSES) {
@@ -208,12 +224,21 @@ export function renderFailuresText(summary, options = {}) {
     if (summary.supplementsMissing) {
         lines.push("", `附录未下全  ${summary.supplementsMissing}（正文已保存，不算失败）`);
         for (const group of summary.supplementGroups) {
-            lines.push(`  ${group.publisher} · ${group.site} · ${group.reason} · ${group.code}  ${group.count}`);
+            const reason = group.detail ? `${group.reason}（${group.detail}）` : group.reason;
+            lines.push(`  ${group.publisher} · ${group.site} · ${reason} · ${group.code}  ${group.count}`);
             for (const item of group.items.slice(0, shown))
                 lines.push(`    ${item.doi}`);
             if (group.items.length > shown)
                 lines.push(`    …另 ${group.items.length - shown} 篇（--all 全部列出）`);
         }
+    }
+    // Saved, the PDF's first page not showing the paper: its own short section, no failure (the user, 2026-12-11).
+    if (summary.pdfToReview) {
+        lines.push("", `PDF 待核对  ${summary.pdfToReview}（已保存，不算失败；首页没认出是这篇，请打开看一眼）`);
+        for (const item of summary.reviews.slice(0, shown))
+            lines.push(`    ${item.doi}\n      ${item.path}`);
+        if (summary.reviews.length > shown)
+            lines.push(`    …另 ${summary.reviews.length - shown} 篇（--all 全部列出）`);
     }
     const toLookInto = (c) => c === "unsupported" || c === "unexplained";
     if (summary.classes.unsupported || summary.classes.unexplained

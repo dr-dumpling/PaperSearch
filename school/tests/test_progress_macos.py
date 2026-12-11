@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from paper_search_school import progress_macos as mac
+from paper_search_school.ui import progress_macos as mac
 
 
 @pytest.fixture(autouse=True)
@@ -32,9 +32,9 @@ def test_a_new_icon_changes_the_version_and_registers_the_bundle_again(tmp_path,
     assets = tmp_path / "assets"
     assets.mkdir()
     for name in ("icon-32.png", "icon-64.png", "papersearch-notifier"):
-        (assets / name).write_bytes((Path(mac.__file__).with_name("assets") / name).read_bytes())
+        (assets / name).write_bytes((Path(mac.__file__).parent.parent / "assets" / name).read_bytes())
     (assets / "icon-512.png").write_bytes(b"\x89PNG another icon")
-    monkeypatch.setattr(mac, "__file__", str(assets.parent / "progress_macos.py"))
+    monkeypatch.setattr(mac, "__file__", str(assets.parent / "ui" / "progress_macos.py"))
     mac.prepare_app(tmp_path)
     assert plistlib.loads((bundle / "Contents/Info.plist").read_bytes())["CFBundleVersion"] != version
     registered.assert_called_once_with(bundle)
@@ -116,7 +116,7 @@ def test_long_notification_and_exited_helper_are_explicit_failures():
 def test_notification_preserves_task_identity_and_clear_is_scoped_to_helper():
     bridge = Mock()
     with patch.object(mac, "_bridge", bridge), \
-            patch('paper_search_school.user_settings.notify_enabled', return_value=True):
+            patch('paper_search_school.settings.user_settings.notify_enabled', return_value=True):
         mac.notify("PaperSearch", "请登录学校", {"current": "doi", "run_id": "run"})
         mac.clear_notifications()
     assert bridge.send.call_args_list[0].kwargs == {
@@ -128,7 +128,7 @@ def test_disabled_notifications_never_prepare_or_start_the_native_host():
     callback = Mock()
     with patch.object(mac, '_bridge', None), patch.object(mac, '_callback', None), \
             patch.object(mac, 'prepare_app') as prepare, patch.object(mac, 'NotificationBridge') as bridge, \
-            patch('paper_search_school.user_settings.notify_enabled', return_value=False):
+            patch('paper_search_school.settings.user_settings.notify_enabled', return_value=False):
         mac.install_notification_handler(callback)
         mac.notify('PaperSearch', '请登录学校', {'current':'doi','run_id':'run'})
         prepare.assert_not_called()
@@ -140,7 +140,7 @@ def test_enabling_lazily_starts_one_host_and_disabling_reclaims_it():
     with patch.object(mac, '_bridge', None), patch.object(mac, '_callback', None), \
             patch.object(mac, 'prepare_app', return_value=Path('/fixture/PaperSearch')) as prepare, \
             patch.object(mac, 'NotificationBridge') as factory, \
-            patch('paper_search_school.user_settings.notify_enabled', return_value=True) as enabled:
+            patch('paper_search_school.settings.user_settings.notify_enabled', return_value=True) as enabled:
         mac.install_notification_handler(callback)
         prepare.assert_not_called()
         mac.notify('PaperSearch', '请登录学校', {'current':'doi','run_id':'run'})

@@ -38,7 +38,7 @@ export type Probe = (url: string) => Promise<number | undefined>;
  * Reads up to ``bytes`` of ``url`` (a range request) for at most ``timeoutMs``: the speed of what arrived, also when
  * the time ran out first (a slow source is slow, not failed); undefined when nothing arrived. A smaller file is read whole.
  */
-export function speedProbe(options: { fetch?: typeof fetch; timeoutMs?: number; bytes?: number; now?: () => number } = {}): Probe {
+export function speedProbe(options: { fetch?: typeof globalThis.fetch; timeoutMs?: number; bytes?: number; now?: () => number } = {}): Probe {
   const get = options.fetch ?? fetch;
   const timeoutMs = options.timeoutMs ?? 5_000;
   const bytes = options.bytes ?? 1024 * 1024;

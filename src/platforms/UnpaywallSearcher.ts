@@ -21,6 +21,8 @@ export interface UnpaywallPdfCandidate {
   url: string;
   hostType: string;
   version: string;
+  /** The location gives only its page (no url_for_pdf): the PDF is the one that page declares. */
+  page?: boolean;
 }
 
 interface UnpaywallRecord {
@@ -101,11 +103,19 @@ export class UnpaywallSearcher extends PaperSource {
     const record = await this.fetchRecord(cleanDoi, 'resolvePdfCandidates');
     const versionRank: Record<string, number> = { publishedVersion: 0, acceptedVersion: 1, submittedVersion: 2 };
     const seen = new Set<string>();
+    // A location with only its page (url, no url_for_pdf) is an open copy too: 13 of the 270-paper
+    // test's misses were such Crossref journal articles (2026-12-07); its page is read for the PDF.
+    // Not a doi.org link: that is the DOI itself, leading to the publisher's page, which the open
+    // stages do not read by plain request (doi_landing; Wiley answered 403, none gave a PDF).
     return (record?.oa_locations || [])
-      .filter((location) => location.url_for_pdf && !seen.has(location.url_for_pdf) && seen.add(location.url_for_pdf))
-      .map((location) => ({ url: location.url_for_pdf!, hostType: location.host_type || '', version: location.version || '' }))
+      .map((location) => location.url_for_pdf
+        ? { url: location.url_for_pdf, hostType: location.host_type || '', version: location.version || '' }
+        : location.url && !isDoiLink(location.url)
+          ? { url: location.url, hostType: location.host_type || '', version: location.version || '', page: true } : null)
+      .filter((candidate): candidate is UnpaywallPdfCandidate => !!candidate && !seen.has(candidate.url) && !!seen.add(candidate.url))
       .sort((a, b) =>
         (versionRank[a.version] ?? 3) - (versionRank[b.version] ?? 3) ||
+        Number(!!a.page) - Number(!!b.page) ||
         Number(a.hostType !== 'repository') - Number(b.hostType !== 'repository'));
   }
 
@@ -175,5 +185,14 @@ export class UnpaywallSearcher extends PaperSource {
     const candidate = value.match(/10\.\d{4,9}\/[-._;()/:A-Z0-9]+/i)?.[0] || value;
     const result = sanitizeDoi(candidate);
     return result.valid ? result.sanitized : '';
+  }
+}
+
+/** A link to doi.org (or dx.doi.org): the DOI itself, not a copy's own page. */
+function isDoiLink(url: string): boolean {
+  try {
+    return /^(?:dx\.)?doi\.org$/i.test(new URL(url).hostname);
+  } catch {
+    return false;
   }
 }

@@ -1,13 +1,26 @@
 import { isAbsolute, resolve } from "node:path";
-import { isInside } from "../../capabilities/download/outputLayout.js";
+import { isInside } from "../files/paths.js";
 import { CHALLENGE_TYPE_LABELS } from "./SchoolAttempt.js";
 export class SchoolToolResultError extends Error {
     code;
-    constructor(code) {
+    detail;
+    /** ``detail``: the tool's own error text, when it answered with one (errorDetail). */
+    constructor(code, detail = "") {
         super(code);
         this.code = code;
+        this.detail = detail;
         this.name = "SchoolToolResultError";
     }
+}
+/**
+ * An error's text for the paper's record: one line of at most 300 characters, each word in it that holds an address,
+ * a path or a credential-like name given as "…". A call that failed kept no reason before (Windows, 2026-12-08: a
+ * paper's supplementary files failed in 0.8 s, its record saying invalid_download_result alone).
+ */
+export function errorDetail(text) {
+    const line = text.replace(/\s+/g, " ").trim().split(" ")
+        .map((word) => (containsSensitiveDiagnosticValue(word) ? "…" : word)).join(" ");
+    return line.length > 300 ? `${line.slice(0, 299)}…` : line;
 }
 export function normalizeCacheClearResult(result) {
     const payload = parseSingleTextJson(result, "cache_clear_failed");
@@ -40,8 +53,10 @@ export function normalizeDownloadResult(result, identifier, outputDir, diagnosti
                 return {
                     kind: "attempt_error",
                     identifier,
-                    // No text on it; a paywall or denial on it (pnas.org's "Get full access", 2026-11-17); else not saved.
-                    code: missed === "fulltext_not_shown" ? "page_no_fulltext" : missed === "fulltext_denied" ? "page_not_entitled" : "page_not_saved",
+                    // No text on it; a paywall or denial on it (pnas.org's "Get full access", 2026-11-17); the publisher's own error
+                    // page (网站出错, 外部原因: not a page without its text, 2026-12-11); else not saved.
+                    code: missed === "fulltext_not_shown" ? "page_no_fulltext" : missed === "fulltext_denied" ? "page_not_entitled"
+                        : missed === "publisher_temporarily_unavailable" ? missed : "page_not_saved",
                     message: `School backend opened the article but did not save its page (${missed}).`,
                     ...(trace ? { trace } : {}),
                 };
@@ -159,7 +174,10 @@ function backendFulltextPage(value, outputDir) {
     };
     // The figures, and the formulas given only as images (2026-11-30).
     const formulaImages = saved(page.formula_images, 1000);
-    return { file, url, images: saved(page.images, 200), ...(formulaImages.length ? { formulaImages } : {}) };
+    // How its tables were got ready (BMJ's adapter, 2026-12-11): one line of the backend's own words, no address in it.
+    const prepared = cleanLabel(page.prepared);
+    return { file, url, images: saved(page.images, 200), ...(formulaImages.length ? { formulaImages } : {}),
+        ...(prepared ? { prepared } : {}) };
 }
 function webAddress(value) {
     if (typeof value !== "string" || value.length > 2048)
@@ -223,8 +241,15 @@ function backendTrace(value, outputDir, diagnosticsDir) {
     if (typeof artifacts.challenge_type === "string" && Object.hasOwn(CHALLENGE_TYPE_LABELS, artifacts.challenge_type)) {
         trace.challengeType = artifacts.challenge_type;
     }
+    if (typeof artifacts.challenge_host === "string" && artifacts.challenge_host.length <= 253
+        && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(artifacts.challenge_host)) {
+        trace.challengeHost = artifacts.challenge_host;
+    }
     if (artifacts.browser_stopped === true)
         trace.browserStopped = true;
+    const school = safeDiagnosticLabel(artifacts.school);
+    if (school)
+        trace.school = school;
     for (const key of ["record", "diagnostic"]) {
         const file = insideOutputDir(artifacts[key], diagnosticsDir) || insideOutputDir(artifacts[key], outputDir);
         if (file)
@@ -237,9 +262,14 @@ function parseSingleTextJson(result, errorCode) {
         throw new SchoolToolResultError(errorCode);
     }
     const toolResult = result;
-    if (toolResult.isError === true ||
-        !Array.isArray(toolResult.content) ||
-        toolResult.content.length !== 1) {
+    if (toolResult.isError === true) {
+        // The backend's tool raised: its text says what ("Error executing tool school_download: …").
+        const texts = Array.isArray(toolResult.content) ? toolResult.content : [];
+        const text = texts.map((block) => (block && typeof block === "object" && typeof block.text === "string"
+            ? block.text : "")).join(" ");
+        throw new SchoolToolResultError(errorCode, errorDetail(text));
+    }
+    if (!Array.isArray(toolResult.content) || toolResult.content.length !== 1) {
         throw new SchoolToolResultError(errorCode);
     }
     const block = toolResult.content[0];

@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "profile": {
+    "name": "American Mathematical Society",
+    "article_url_template": "https://doi.org/{doi}",
+    "pdf_url_templates": [],
+    "success_url_markers": [
+      "ams.org/journals/"
+    ],
+    "auth_url_markers": [
+      "ams.org/account",
+      "/login"
+    ],
+    "sso_text_markers": [],
+    "aliases": [
+      "ams-math",
+      "american-mathematical-society"
+    ],
+    "doi_prefixes": [
+      "10.1090"
+    ],
+    "sample_dois": [
+      "10.1090/qam/1662"
+    ],
+    "base_domains": [
+      "ams.org"
+    ],
+    "pdf_url_markers": [
+      "pdf"
+    ],
+    "pdf_link_text_markers": [
+      "pdf"
+    ],
+    "no_school_login": "AMS account sign-in only; institutions by network address (2026-12-08)"
+  }
+}

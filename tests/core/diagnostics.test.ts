@@ -3,7 +3,7 @@ import {
   diagnoseError,
   diagnoseToolResult,
   getRequirementStatus
-} from '../../src/core/diagnostics.js';
+} from '../../src/management/diagnostics/index.js';
 
 const ORIGINAL_ENV = { ...process.env };
 

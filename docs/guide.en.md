@@ -20,8 +20,8 @@ paper-search run get_paper_citations --arg doi="10.1038/nature12373" --pretty
 # Journal impact factors and quartiles (EasyScholar key)
 paper-search journal-metrics "Nature" "BMJ" --pretty
 
-# Find Methods wording in body text (Semantic Scholar key)
-paper-search run search_semantic_snippets --arg query="propensity score matching" --arg limit=3 --pretty
+# Find Methods wording in body text (needs a Sciverse or Semantic Scholar key; Sciverse recommended)
+paper-search run search_snippets --arg query="propensity score matching" --arg limit=3 --pretty
 
 # Download one paper
 paper-search download "<DOI>" --platform crossref
@@ -52,12 +52,12 @@ A literature request
 │    └─ Entries confirmed, full text needed → go to "Download" below
 ├─ Citing papers, references → paper-search run get_paper_citations / get_paper_references
 ├─ Impact factor, quartiles → paper-search journal-metrics (EasyScholar key)
-├─ Methods wording, parameters → paper-search run search_semantic_snippets (Semantic Scholar key)
+├─ Methods wording, parameters → paper-search run search_snippets (a Sciverse or Semantic Scholar key)
 ├─ Save to Zotero, find items without a PDF → paper-search zotero / run zotero_* (the Zotero on your computer)
 │
 └─ Download main text, supplementary files → paper-search download / run download_with_fallback / run download_batch
      One download command, tried in order:
-     ├─ ① Open downloading (built in): the source's own download, PMC, Unpaywall, publisher APIs
+     ├─ ① Open downloading (built in): the source's own download, PMC, Unpaywall, the DOI's record page, publisher APIs
      ├─ ② Sci-Hub fallback (on by default, can be turned off; only for papers published in 2021 or earlier)
      ├─ ③ Institutional download (desktop extension): a browser signs in to your school through its academic identity federation or OpenAthens and takes the PDF and supplementary files from the publisher's site
      ├─ ④ arXiv preprint: only when no published version was found, and labelled as a preprint
@@ -71,7 +71,7 @@ A literature request
 |---|---|---|
 | Available | As soon as PaperSearch is installed | After `paper-search school install` |
 | Gets | Open-access main text | Main text your school subscribes to; supplementary files from the publishers with rules for them |
-| How | Direct downloads, usually seconds, no login: the source's own download, PDF links in the metadata, PubMed Central, Unpaywall, publisher APIs (your own Elsevier/Springer keys); last, the Sci-Hub fallback, on by default, for papers published in 2021 or earlier | Chrome signs in to your school through its academic identity federation or OpenAthens and takes the PDF from the publisher's site |
+| How | Direct downloads, usually seconds, no login: the source's own download, PDF links in the metadata, PubMed Central, Unpaywall, the record page the DOI leads to (repositories such as Zenodo and university repositories), publisher APIs (your own Elsevier/Springer keys); last, the Sci-Hub fallback, on by default, for papers published in 2021 or earlier | Chrome signs in to your school through its academic identity federation or OpenAthens and takes the PDF from the publisher's site |
 | What you do | Nothing | Sign in to your school in the browser; verification is handled automatically, with a prompt when manual action is needed |
 
 Both use the same download command: open downloading first, and when it finds nothing, the institutional download if the desktop extension is installed.
@@ -91,25 +91,51 @@ A batch can be named with `folderName`: its folder takes that name, with no time
 
 ## Search sources
 
+When searching by subject (`--sources <subject>`; an AI tool picks it from your question), each subject searches these sources:
+
+| Subject | `--sources` | Searches |
+|---|---|---|
+| Medicine, life sciences | `medicine` | PubMed, Europe PMC, PubMed Central, OpenAlex, Crossref |
+| Computer science, AI | `cs` | OpenAlex, arXiv, OpenReview, ACM, Crossref, Semantic Scholar* |
+| Engineering | `engineering` | OpenAlex, Crossref, OSTI, arXiv, engrXiv, TechRxiv, DOAJ, IEEE Xplore* |
+| Physics | `physics` | arXiv, OpenAlex, Crossref, OSTI |
+| Mathematics | `math` | arXiv, OpenAlex, Crossref |
+| Chemistry, materials | `chemistry` | OpenAlex, Crossref, ChemRxiv, OSTI, DOAJ |
+| Economics, finance, business | `economics` | EconBiz, SSRN, NBER, OpenAlex, arXiv, Crossref |
+| Social sciences, psychology, law | `social` | OpenAlex, Crossref, OSF Preprints, SSRN, DOAJ |
+| Education | `education` | ERIC, EdArXiv, OpenAlex, Crossref, DOAJ |
+| Humanities (history, philosophy, arts, literature) | `humanities` | OpenAlex, Crossref, HAL, DOAJ, CORE |
+| Several subjects or unsure | `general` | Crossref, OpenAlex, CORE, OpenAIRE, DOAJ, Semantic Scholar* |
+
+* needs its key; without it the source is not searched.
+
 | Kind | Sources | API key |
 |---|---|---|
-| General academic metadata | Crossref, OpenAlex, Semantic Scholar, Google Scholar | None (Semantic Scholar body snippets need one) |
+| General academic metadata | Crossref, OpenAlex, CORE, OpenAIRE, DOAJ, Semantic Scholar, Google Scholar | None (OpenAlex allows about 100 searches a day without a key, ten times that with a free key; Semantic Scholar refuses most searches without a key, and its body snippets need one) |
 | Biomedicine | PubMed, PubMed Central, Europe PMC | None (a PubMed key raises the limits) |
-| Preprints and conference papers | arXiv, bioRxiv, medRxiv, OpenReview, IACR ePrint | None |
-| Computer science and engineering | DBLP, ACM, USENIX | None |
-| Open access and repositories | CORE, OpenAIRE, Unpaywall | Unpaywall takes an email; CORE and OpenAIRE optional |
+| Engineering, physics, chemistry | OSTI, arXiv, engrXiv, TechRxiv, ChemRxiv; IEEE Xplore | None; IEEE needs its key |
+| Computer science | arXiv, OpenReview, ACM, DBLP, USENIX, IACR ePrint | None |
+| Economics, finance, business | EconBiz, SSRN, NBER | None |
+| Social sciences, psychology, law, education | ERIC, OSF Preprints (SocArXiv, PsyArXiv, EdArXiv, LawArXiv) | None |
+| Humanities and open archives | HAL, DOAJ, CORE | None |
+| Other preprints | bioRxiv, medRxiv, Preprints.org, Research Square | None |
 | Publishers and citation databases | ScienceDirect, Scopus, Springer Nature, IEEE Xplore, Web of Science | Each needs its key (ScienceDirect and Scopus share the Elsevier key) |
+| DOI lookup only | Unpaywall | An email |
 | Journal metrics | EasyScholar | Needed |
 
+- By subject: `--sources engineering` searches the engineering sources; the other subjects are `general`, `medicine`, `cs`, `physics`, `math`, `chemistry`, `economics`, `social`, `education`, `humanities`. When an AI tool searches for you, it picks the subject from your question.
+- SSRN, NBER, engrXiv, TechRxiv, ChemRxiv, Preprints.org, Research Square and ACM are searched through Crossref by publisher: titles, authors and abstracts, ranked by relevance.
 - The sources that need no key already cover the major publishers' papers; a key adds the publisher's own search.
 - One source with `--platform`, several with `--sources a,b,c`; `--sources no-key` needs no keys at all (Crossref, PubMed, Europe PMC, arXiv, OpenReview).
-- Google Scholar is read from its web pages and often meets human checks, so it is not in `--sources all`; use `--platform googlescholar` when you need it.
+- Every search first gives the total after merging duplicates, then says for each source how many papers matched and which it took (the most relevant by default; OSTI can only give the newest); sources it could not search are listed with the reason (rate limited, timed out, ...); when there are more results, it says how many each source gave first. Sources without their key are not mentioned.
+- For the newest or the most cited, add `--sort-by date` or `--sort-by citations` (with an AI tool, just ask for the latest papers); a source that cannot sort that way takes the most relevant as usual, and the report says so.
+- Google Scholar and DBLP often answer with human checks (USENIX is searched through DBLP), so they are not in `--sources all`; use `--platform googlescholar` or `--platform dblp` when you need them.
 - The same paper from several sources is merged by DOI; when an arXiv preprint is explicitly linked to its published DOI, the published record is kept.
 - Sci-Hub is not a search source; it only serves as a DOI fallback when downloading.
 
 ## Agent Skill
 
-The Skill ships in the npm package (`skills/paper-search/`). It is written in English, opens with the same overall diagram, and points the AI to focused references as needed: routing and the open download channels, the command contract, setup ("start setup"), the management commands, installing and using the institutional download, the [publisher support table](../skills/paper-search/references/publisher-support.md), the [federation support table](../skills/paper-search/references/federation-support.md), Zotero, and troubleshooting. It only tells the AI how to call `paper-search`; it keeps no keys, cookies or accounts.
+The Skill ships in the npm package (`skills/paper-search/`). It is written in English, opens with the same overall diagram, and points the AI to focused references as needed: routing and the open download channels, the command contract, the search sources and subject groups, setup ("start setup"), the management commands, installing and using the institutional download, the [publisher support table](../skills/paper-search/references/publisher-support.md), the [federation support table](../skills/paper-search/references/federation-support.md), Zotero, and troubleshooting. It only tells the AI how to call `paper-search`; it keeps no keys, cookies or accounts.
 
 To install the Skill on its own (Node.js 22 or later), run this and pick the AI tools you use:
 
@@ -144,8 +170,10 @@ Without `--targets`, these check and update only the places where the Skill is a
 | `paper-search search` | Search paper metadata |
 | `paper-search journal-metrics` | Journal metrics (EasyScholar) |
 | `paper-search download` | Download the PDF of a verified paper |
+| `paper-search cnki` | Search (`cnki search`) and download (`cnki download`) Chinese literature on CNKI (needs the desktop extension) |
 | `paper-search run <tool>` | Call one tool exactly, with `--arg` or `--json-args` |
 | `paper-search failures` | Why downloads failed, summarized |
+| `paper-search runs` | Recent download runs; `paper-search runs show latest --format text` lists each paper's steps with their results and times, and for a batch still running, how many papers are done |
 | `paper-search update check` | Check for a new version |
 | `paper-search update install` | Update to the new version (or press "Update to" on the settings window's About page, which updates every part at once) |
 | `paper-search update notes` | What each version changed, one sentence each (`--since 0.8.2` for those after a version; `0.8.3 --full` for that version's full notes); the same as "What's new" on the settings window's About page after a check |
@@ -154,14 +182,14 @@ Without `--targets`, these check and update only the places where the Skill is a
 | `paper-search setup` / `config` | Configure keys, the Skill and the extension |
 | `paper-search settings` | Open the settings window: download folder, waits and reminders, API keys, Zotero (needs the desktop extension) |
 | `paper-search uninstall` | Uninstall: lists what goes (the desktop extension and the school login, run records, config and API keys, the Skill in each AI tool), then removes it all once you agree; downloaded papers stay; `--dry-run` only lists |
-| `paper-search doctor` | Health check: configuration, available features, Skill and extension status |
+| `paper-search doctor` | Health check: configuration, available features, Skill and extension status, how it connects (direct or through a proxy) |
 | `paper-search status` | Whether each search source works; `--validate` tests the keys you filled in |
 | `paper-search diagnostics` | Which keys and settings each feature needs, and which are filled in |
 | `paper-search skills` | Skill status, differences and updates |
 | `paper-search smoke` | Offline or live self-check |
 | `paper-search tools` | All tool names and their arguments |
 
-Commands print JSON by default; `--pretty` formats it and `--format text` prints a report for people. All commands: `paper-search tools --pretty`, or the [command contract](../skills/paper-search/references/cli-contract.md).
+Commands print JSON by default; `--pretty` formats it and `--format text` prints a report for people. All commands: `paper-search tools --pretty`, or the [command contract](../skills/paper-search/references/cli-contract.md). One command's forms and every parameter: `paper-search <command> --help` (or `paper-search help <command>`).
 
 ## Other settings
 
@@ -171,7 +199,7 @@ Change them with `paper-search config set <setting> <value>`, or run `paper-sear
 |---|---|---|
 | `DEFAULT_DOWNLOAD_PATH` | Folder downloaded papers go to | `PaperSearch` in your Downloads folder (`~/Downloads/PaperSearch` on macOS, `C:\Users\<name>\Downloads\PaperSearch` on Windows); also on the Downloads page of the settings window |
 | `PAPER_SEARCH_UNPAYWALL_EMAIL`, `CROSSREF_MAILTO` | Contact emails for Unpaywall's open-access PDF lookup by DOI and Crossref's polite pool | Generated by `paper-search setup` when left blank; also in the settings window |
-| `HTTP_PROXY`, `HTTPS_PROXY` | Proxy for search and download requests | Not set |
+| `HTTP_PROXY`, `HTTPS_PROXY` | Proxy for search and open downloads; sites listed in the `NO_PROXY` environment variable connect directly. The school download browser uses the system proxy | Not set |
 | `GOOGLE_SCHOLAR_PROXY_URL` | Egress proxy for Google Scholar, when direct requests keep being challenged; use a proxy you are allowed to use | Not set |
 | `PAPER_SEARCH_SKILL_AUTO_UPDATE` | `false` stops upgrades from updating the installed Skill | On |
 | `PAPER_SEARCH_SCHOOL_AUTO_UPDATE` | `false` stops upgrades from updating the desktop extension; run `paper-search school update` yourself | On |

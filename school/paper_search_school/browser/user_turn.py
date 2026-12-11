@@ -24,7 +24,10 @@ _cond = threading.Condition()
 _holder: int | None = None
 _depth = 0
 _parallel = False
-_expired_at = 0.0
+#: How many waits on the user ran out unanswered (``note_expired``): counted, not timed, so one that runs out just after
+#: a window began to wait is seen whatever the clock's resolution (Windows' monotonic clock moves in steps of about
+#: 16 ms, and an expiry in the same step as the start of the wait was missed).
+_expired_count = 0
 _window: ContextVar[int | None] = ContextVar("papersearch_batch_window", default=None)
 #: How often a window waiting for its turn lets its page answer (its pump).
 POLL_SEC = 0.25
@@ -115,12 +118,18 @@ def holder() -> int | None:
 
 def note_expired() -> None:
     """A wait on the user ran out unanswered: the user seems away."""
-    global _expired_at
+    global _expired_count
     with _cond:
-        _expired_at = time.monotonic()
+        _expired_count += 1
 
 
-def expired_since(since: float) -> bool:
-    """Whether a wait on the user ran out after ``since`` (time.monotonic())."""
+def expiry_mark() -> int:
+    """Where the waits run out stand now, for ``expired_since``."""
     with _cond:
-        return _expired_at > since
+        return _expired_count
+
+
+def expired_since(mark: int) -> bool:
+    """Whether a wait on the user ran out after ``mark`` (``expiry_mark``)."""
+    with _cond:
+        return _expired_count > mark

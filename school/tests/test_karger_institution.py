@@ -1,5 +1,6 @@
 """Karger federation gateway fixtures; all browser requests are intercepted."""
 import os
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -7,6 +8,8 @@ from unittest.mock import Mock, patch
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
 from paper_search_school.publishers.profiles import PublisherProfile, RSC_PROFILE
 from fixture_network import network_is_the_fixture
+from tests.thread_clock import this_thread_only
+from tests.support.components import set_settings
 
 DOI = '10.1159/000000001'
 ARTICLE = 'https://karger.com/crd/article-abstract/146/6/772/123/Offline-article'
@@ -56,7 +59,7 @@ class KargerInstitutionTests(unittest.TestCase):
           <a href="/ExternalAuthentication/OIDCLogin">Personal sign in</a>
           <a href="{GATEWAY}">Access via Shibboleth and OpenAthens</a></div>'''
         self.page.goto(ARTICLE)
-        self.assertTrue(self.downloader._click_sso_entry(self.page, self.result))
+        self.assertTrue(self.downloader.login.entry_finder.click_sso_entry(self.page, self.result))
         self.page.wait_for_url(GATEWAY)
         self.assertEqual(self.requests, [ARTICLE, GATEWAY])
 
@@ -64,7 +67,7 @@ class KargerInstitutionTests(unittest.TestCase):
         self.html += f'''<button onclick="document.querySelector('#menu').hidden=true">LOGIN</button>
           <div id="menu"><a href="{GATEWAY}">Access via Shibboleth and OpenAthens</a></div>'''
         self.page.goto(ARTICLE)
-        self.assertTrue(self.downloader._click_sso_entry(self.page, self.result))
+        self.assertTrue(self.downloader.login.entry_finder.click_sso_entry(self.page, self.result))
         self.page.wait_for_url(GATEWAY)
         self.assertFalse(any(e['state'] == 'publisher_login_menu_opened' for e in self.result.events))
 
@@ -74,16 +77,16 @@ class KargerInstitutionTests(unittest.TestCase):
                      'https://karger.com/ExternalAuthentication/OIDCLogin'):
             self.html = f'<a href="{href}">Institutional login</a>'
             self.page.goto(ARTICLE)
-            self.assertFalse(self.downloader._click_sso_entry(self.page, self.result))
+            self.assertFalse(self.downloader.login.entry_finder.click_sso_entry(self.page, self.result))
             self.assertEqual(self.requests[-1], ARTICLE)
 
     def test_user_form_input_is_preserved(self):
         self.html = f'<input name="user"><input type="password"><a href="{GATEWAY}">Institution</a>'
         self.page.goto(ARTICLE)
         self.page.locator('input[name=user]').fill('User input')
-        self.assertFalse(self.downloader._click_sso_entry(self.page, self.result))
+        self.assertFalse(self.downloader.login.entry_finder.click_sso_entry(self.page, self.result))
         self.assertEqual(self.page.locator('input[name=user]').input_value(), 'User input')
-        self.downloader._select_institution(self.page, self.result)
+        self.downloader.login.choose_school.select_institution(self.page, self.result)
         self.assertEqual(self.page.locator('input[name=user]').input_value(), 'User input')
         self.assertEqual(self.requests, [ARTICLE])
 
@@ -92,22 +95,22 @@ class KargerInstitutionTests(unittest.TestCase):
           <button onclick="location.href='/other'">Access through Synthetic University B</button>'''
         chooser = 'https://wayfinder.openathens.net/fixture'
         self.page.goto(chooser)
-        self.assertTrue(self.downloader._select_institution(self.page, self.result))
+        self.assertTrue(self.downloader.login.choose_school.select_institution(self.page, self.result))
         self.page.wait_for_url('https://wayfinder.openathens.net/configured')
         self.assertNotIn('https://wayfinder.openathens.net/other', self.requests)
         self.assertIn('auto_remembered_entry', [e['state'] for e in self.result.events])
 
     def test_wayfinder_without_configured_school_opens_search_once_and_never_chooses(self):
-        self.downloader.institution_query = ''
+        set_settings(self.downloader, institution_query='')
         self.html='''<button onclick="location.href='/wrong'">Access through Synthetic University A</button>
           <button onclick="document.querySelector('#panel').innerHTML='<input placeholder=Institution><button>Continue</button>'">Find another institution...</button><div id="panel"></div>'''
         chooser='https://wayfinder.openathens.net/fixture'
         self.page.goto(chooser)
-        self.downloader._select_institution(self.page,self.result)
+        self.downloader.login.choose_school.select_institution(self.page,self.result)
         field=self.page.get_by_placeholder('Institution')
         self.assertEqual(field.input_value(),'')
         field.fill('User-selected institution')
-        self.downloader._select_institution(self.page,self.result)
+        self.downloader.login.choose_school.select_institution(self.page,self.result)
         self.assertEqual(field.input_value(),'User-selected institution')
         self.assertEqual(self.requests,[chooser])
         self.assertEqual(sum(e['state']=='karger_institution_chooser_opened' for e in self.result.events),1)
@@ -116,8 +119,7 @@ class KargerInstitutionTests(unittest.TestCase):
         from patchright.sync_api import Error
         # No configured school: the user picks one. (A configured school missing
         # from the list ends the login at once, 2026-11-01.)
-        self.downloader.institution_query = ''
-        self.downloader.login_timeout_sec = 3
+        set_settings(self.downloader, institution_query='', login_timeout_sec=3)
         self.page.set_default_timeout(3_000)
         chooser = 'https://wayfinder.openathens.net/fixture'
         school = 'https://synthetic-school.example/login'
@@ -147,10 +149,14 @@ class KargerInstitutionTests(unittest.TestCase):
                 self.page.wait_for_url(chooser)
             if self.page.url == school:
                 self.page.goto(article)
-        self.downloader._item_result = self.result  # as fetch_one sets it
+        self.downloader.article.paper.item_result = self.result  # as fetch_one sets it
+        # time.sleep is every thread's: on another thread (a batch session's, the watchdog's) the stand-in drove this
+        # page from there ("Cannot switch to a different thread") and the read was counted cut twice (Windows,
+        # 2026-12-09). The user signs in on this test's thread alone.
+        _, sleep = this_thread_only(time.time, user_completes_login)
         with patch.object(self.page, 'evaluate', side_effect=observe), \
-                patch('paper_search_school.engine.batch.time.sleep', side_effect=user_completes_login):
-            self.assertTrue(self.downloader._complete_login_from_current_page(self.page, self.result))
+                patch('time.sleep', side_effect=sleep):
+            self.assertTrue(self.downloader.login.complete_login_from_current_page(self.page, self.result))
         self.assertEqual(interrupted, [True])
         self.assertFalse(self.page.is_closed())
         self.assertEqual(self.page.url, article)
@@ -165,10 +171,10 @@ class KargerInstitutionTests(unittest.TestCase):
         self.html = '<input placeholder="Institution">'
         self.page.goto(chooser)
         with patch.object(self.page, 'evaluate', side_effect=Error('Cannot find context with specified id')):
-            self.assertFalse(self.downloader._select_institution(self.page, self.result))
+            self.assertFalse(self.downloader.login.choose_school.select_institution(self.page, self.result))
         field = self.page.get_by_placeholder('Institution')
         field.fill('User-selected school')
-        self.assertFalse(self.downloader._select_institution(self.page, self.result))
+        self.assertFalse(self.downloader.login.choose_school.select_institution(self.page, self.result))
         self.assertEqual(field.input_value(), 'User-selected school')
         self.assertFalse(self.page.is_closed())
         self.assertEqual(self.requests, [chooser])
@@ -181,37 +187,37 @@ class KargerInstitutionTests(unittest.TestCase):
                       Error('Unexpected protocol failure')):
             with self.subTest(error=str(error)), patch.object(self.page, 'evaluate', side_effect=error):
                 with self.assertRaises(type(error)):
-                    self.downloader._select_institution(self.page, self.result)
+                    self.downloader.login.choose_school.select_institution(self.page, self.result)
         self.assertFalse(any(e['state']=='login_navigation_interrupted' for e in self.result.events))
 
     def test_abstract_requires_access_and_login_is_not_article(self):
         self.page.goto(ARTICLE)
-        self.assertTrue(self.downloader._looks_logged_out(self.page))
-        self.assertFalse(self.downloader._article_access_available(self.page))
+        self.assertTrue(self.downloader.webpage.access.looks_logged_out(self.page))
+        self.assertFalse(self.downloader.webpage.access.article_access_available(self.page))
         for url in (GATEWAY, 'https://karger.com/institutional-login',
                     'https://karger.com/404', ARTICLE.replace('karger.com', 'karger.com.evil.example')):
-            self.assertFalse(self.downloader._is_success_article_url(url))
-        self.assertTrue(self.downloader._is_success_article_url(ARTICLE.replace('article-abstract', 'article')))
+            self.assertFalse(self.downloader.article.identity.is_success_article_url(url))
+        self.assertTrue(self.downloader.article.identity.is_success_article_url(ARTICLE.replace('article-abstract', 'article')))
 
     def test_only_exact_doi_main_endpoint_is_discovered(self):
         wrong = PDF.replace('000000001.pdf', '000000002.pdf')
         supplement = PDF.replace('article-pdf', 'article-supplement')
         self.html += f'<a href="{supplement}">Supplementary PDF</a><a href="{wrong}">PDF</a><meta name="citation_pdf_url" content="{PDF}">'
         self.page.goto(ARTICLE)
-        self.assertEqual(self.downloader._pdf_candidates(self.page, DOI), [PDF])
+        self.assertEqual(self.downloader.article.pdf.pdf_candidates(self.page, DOI), [PDF])
         for url in (wrong, supplement, PDF.replace('karger.com', 'karger.com.evil.example'),
                     PDF.replace('https:', 'http:'), PDF.replace('000000001.pdf', '000000001_suppl.pdf')):
-            self.assertFalse(self.downloader._article_pdf_url_matches(url, DOI))
+            self.assertFalse(self.downloader.article.pdf.article_pdf_url_matches(url, DOI))
 
     def test_redirect_or_disposition_cannot_turn_an_attachment_into_main(self):
         response = SimpleNamespace(url=PDF, status=200, headers={}, history=[])
         options={'article_pdf_urls':frozenset({PDF})}
-        self.assertTrue(self.downloader._response_matches_article(response, DOI, **options))
+        self.assertTrue(self.downloader.article.pdf.response_matches_article(response, DOI, **options))
         response.history = [SimpleNamespace(url=PDF, headers={'Content-Disposition':'attachment; filename=supplementary.pdf'})]
-        self.assertFalse(self.downloader._response_matches_article(response, DOI, **options))
+        self.assertFalse(self.downloader.article.pdf.response_matches_article(response, DOI, **options))
         response.history = [SimpleNamespace(url=PDF, headers={})]
         response.url = 'https://unobserved.example/main.pdf'
-        self.assertFalse(self.downloader._response_matches_article(response, DOI, **options))
+        self.assertFalse(self.downloader.article.pdf.response_matches_article(response, DOI, **options))
 
     def test_native_main_capture_saves_bytes_without_extra_download_or_http(self):
         import pymupdf
@@ -229,23 +235,23 @@ class KargerInstitutionTests(unittest.TestCase):
                 downloads=[]
                 self.page.on('download', lambda download: downloads.append(download))
                 d=PublisherBatchDownloader({},profile=profile)
-                d._fetch_page_state_pdf = Mock(return_value=(None,'',None))
+                d.pdf_fetcher.fetch_page_state_pdf = Mock(return_value=(None,'',None))
                 result=DownloadResult(doi=doi,status='failed',article_url=article)
-                captured, url, blocked = d._capture_pdf(self.page,doi,result)
+                captured, url, blocked = d.pdf_step.capture_pdf(self.page,doi,result)
                 self.assertEqual(captured,body)
                 self.assertEqual(url,pdf)
                 self.assertIsNone(blocked)
                 self.assertEqual(downloads,[])
                 self.assertEqual(self.requests.count(pdf),1)
-                d._fetch_page_state_pdf.assert_not_called()
+                d.pdf_fetcher.fetch_page_state_pdf.assert_not_called()
 
     def test_conflicting_or_wrong_doi_metadata_never_fetches_pdf(self):
         for metadata in (f'<meta name="citation_doi" content="{DOI}"><meta name="citation_doi" content="10.1159/other">',
                          '<meta name="citation_doi" content="10.1159/other">'):
             self.html = metadata + f'<meta name="citation_pdf_url" content="{PDF}"><a href="{PDF}">PDF</a>'
             self.page.goto(ARTICLE)
-            self.assertEqual(self.downloader._pdf_candidates(self.page,DOI),[])
-            self.assertIsNone(self.downloader._capture_pdf(self.page,DOI,self.result)[0])
+            self.assertEqual(self.downloader.article.pdf.pdf_candidates(self.page,DOI),[])
+            self.assertIsNone(self.downloader.pdf_step.capture_pdf(self.page,DOI,self.result)[0])
             self.assertNotIn(PDF,self.requests)
 
     def test_without_metadata_the_link_naming_the_article_is_tried(self):
@@ -259,8 +265,8 @@ class KargerInstitutionTests(unittest.TestCase):
         other = PDF.replace('000000001.pdf', '000000002.pdf')
         self.html = f'<title>Offline article</title><a href="{other}">PDF</a><a target="_blank" class="al-link pdf" href="{PDF}">PDF</a>'
         self.page.goto(ARTICLE.replace('article-abstract', 'article'))
-        self.downloader._fetch_page_state_pdf = Mock(return_value=(None, '', None))
-        captured, url, _ = self.downloader._capture_pdf(self.page, DOI, self.result)
+        self.downloader.pdf_fetcher.fetch_page_state_pdf = Mock(return_value=(None, '', None))
+        captured, url, _ = self.downloader.pdf_step.capture_pdf(self.page, DOI, self.result)
         self.assertEqual((captured, url), (body, PDF))
         self.assertNotIn(other, self.requests)
         detail = next(e['detail'] for e in self.result.events if e['state'] == 'publisher_pdf_link_unverified')
@@ -278,12 +284,12 @@ class KargerInstitutionTests(unittest.TestCase):
         self.page.goto(ARTICLE)
         downloads=[]
         self.page.on('download',lambda download: downloads.append(download))
-        self.downloader._fetch_pdf_url=Mock(side_effect=AssertionError('rejected PDF must not be fetched again'))
-        captured,_,_=self.downloader._capture_pdf(self.page,DOI,self.result)
+        self.downloader.pdf_fetcher._fetch_pdf_url=Mock(side_effect=AssertionError('rejected PDF must not be fetched again'))
+        captured,_,_=self.downloader.pdf_step.capture_pdf(self.page,DOI,self.result)
         self.assertIsNone(captured)
         self.assertEqual(downloads,[])
         self.assertEqual(self.requests.count(PDF),1)
-        self.downloader._fetch_pdf_url.assert_not_called()
+        self.downloader.pdf_fetcher._fetch_pdf_url.assert_not_called()
 
     def test_unknown_redirect_is_rejected_without_download_or_http_replay(self):
         import pymupdf
@@ -300,20 +306,20 @@ class KargerInstitutionTests(unittest.TestCase):
                 self.requests.clear()
                 downloads=[]
                 self.page.on('download',lambda download:downloads.append(download))
-                self.downloader._fetch_pdf_url=Mock(side_effect=AssertionError('unverified redirect must not replay'))
-                captured,_,_=self.downloader._capture_pdf(self.page,DOI,self.result)
+                self.downloader.pdf_fetcher._fetch_pdf_url=Mock(side_effect=AssertionError('unverified redirect must not replay'))
+                captured,_,_=self.downloader.pdf_step.capture_pdf(self.page,DOI,self.result)
                 self.assertIsNone(captured)
                 self.assertEqual(downloads,[])
                 self.assertEqual(self.requests.count(PDF),1)
                 self.assertEqual(self.requests.count(other),1)
-                self.downloader._fetch_pdf_url.assert_not_called()
+                self.downloader.pdf_fetcher._fetch_pdf_url.assert_not_called()
 
     def test_supplement_is_never_clicked_or_requested(self):
         supplement=PDF.replace('article-pdf','article-supplement')
         self.html += f'<a href="{supplement}">Supplementary information (PDF)</a>'
         self.page.goto(ARTICLE)
-        self.assertFalse(self.downloader._click_pdf_entry(self.page,self.result,doi=DOI))
-        self.assertEqual(self.downloader._pdf_candidates(self.page,DOI),[])
+        self.assertFalse(self.downloader.pdf_step.click_pdf_entry(self.page,self.result,doi=DOI))
+        self.assertEqual(self.downloader.article.pdf.pdf_candidates(self.page,DOI),[])
         self.assertEqual(self.requests,[ARTICLE])
 
 
@@ -326,21 +332,21 @@ class KargerArticlePageTests(unittest.TestCase):
         for url in ('https://karger.com/drm/article/doi/10.1159/drm/ackag031/957101/Maternal-Diabetes',
                     'https://karger.com/drm/article-abstract/doi/10.1159/drm/ackag031/957101/M?redirectedFrom=fulltext',
                     'https://karger.com/crd/article-abstract/146/6/772/123/Offline-article'):
-            self.assertTrue(d._is_success_article_url(url), url)
+            self.assertTrue(d.article.identity.is_success_article_url(url), url)
         for url in ('https://karger.com/drm/article-pdf/doi/10.1159/drm/ackag031/4596715/000554965.pdf',
                     'https://karger.com/drm/issue/doi/10.1159/x/5/'):
-            self.assertFalse(d._is_success_article_url(url), url)
+            self.assertFalse(d.article.identity.is_success_article_url(url), url)
 
     def test_citation_metadata_is_awaited_only_when_missing(self):
         d = PublisherBatchDownloader({}, profile=PROFILE)
         result = DownloadResult(doi=DOI, status='failed')
         page = Mock()
         page.evaluate.return_value = True
-        d._await_citation_metadata(page, result)
+        d.pdf_step.await_citation_metadata(page, result)
         page.wait_for_load_state.assert_not_called()
         self.assertEqual(result.events, [])
         page.evaluate.side_effect = [False, False, True]
-        d._await_citation_metadata(page, result)
+        d.pdf_step.await_citation_metadata(page, result)
         page.wait_for_load_state.assert_called_once_with('load', timeout=10_000)
         self.assertEqual(result.events[-1]['state'], 'citation_metadata_wait')
         self.assertIn('ended: citation_doi present', result.events[-1]['detail'])

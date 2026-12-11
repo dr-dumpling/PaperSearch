@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isCnkiId } from "../../infrastructure/school/index.js";
-import { RUN_FOLDER } from "../download/batch/batchFolder.js";
+import { RUN_FOLDER } from "../../infrastructure/runlog/runFolder.js";
 export const CNKI_RECORDS_FILE = "cnki-records.json";
 const recordsPath = (folder) => join(folder, RUN_FOLDER, CNKI_RECORDS_FILE);
 /** The folder's CNKI records by id; none when it has no file (or one that cannot be read). */

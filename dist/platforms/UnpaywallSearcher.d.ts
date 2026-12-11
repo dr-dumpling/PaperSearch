@@ -4,6 +4,8 @@ export interface UnpaywallPdfCandidate {
     url: string;
     hostType: string;
     version: string;
+    /** The location gives only its page (no url_for_pdf): the PDF is the one that page declares. */
+    page?: boolean;
 }
 export declare class UnpaywallSearcher extends PaperSource {
     private readonly client;

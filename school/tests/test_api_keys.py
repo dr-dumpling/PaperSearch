@@ -14,8 +14,9 @@ from unittest.mock import MagicMock, patch
 
 import requests
 
-from paper_search_school import api_keys, cli, config as school_config
-from paper_search_school.progress_capsule import Api
+from paper_search_school.settings import api_keys, config as school_config
+from paper_search_school.entrypoints import cli
+from paper_search_school.ui.progress_capsule import Api
 
 SECRET = "sk-" + "0123456789abcdef9f3c"  # a made-up key, joined at run time so secret scanners do not flag it
 
@@ -52,7 +53,8 @@ class ApiKeyTests(unittest.TestCase):
         self.assertEqual((config["captcha_service"], config["captcha_key"], config["captcha_service_url"]),
                          ("yescaptcha", "key-fixture", "https://cn.yescaptcha.com"))
         self.assertEqual(config["output_dir"], "/existing")
-        self.assertEqual(stat.S_IMODE(self.school_file.stat().st_mode), 0o600)
+        if sys.platform != "win32":  # Windows has no such file modes (as test_saving_trims_the_key... below)
+            self.assertEqual(stat.S_IMODE(self.school_file.stat().st_mode), 0o600)
 
         self.assertTrue(api.clear_api_key("yescaptcha")["ok"])
         self.assertEqual(api.api_key_values("yescaptcha")["values"], {api_keys.YESCAPTCHA_KEY: ""})
@@ -67,26 +69,34 @@ class ApiKeyTests(unittest.TestCase):
             result = api.save_api_key("yescaptcha", {**values, api_keys.YESCAPTCHA_KEY: "replacement"})
         self.assertFalse(result["ok"])
         self.assertEqual(self.school_file.read_bytes(), original)
-        self.assertEqual(list(self.school_dir.iterdir()), [self.school_file])
+        # No temporary file left behind (the writers' lock file stays, config.writing).
+        self.assertEqual([p for p in self.school_dir.iterdir() if p.name != ".config.json.lock"], [self.school_file])
 
     def test_the_list_shows_whether_each_key_is_set_and_only_its_last_four_characters(self):
         listing = api_keys.listing()
+        # 13 since OpenAIRE's key went (2026-12-11).
         self.assertEqual((listing["filled"], listing["total"]), (1, 13))
         # What to fill first in one group at the top, the rest by what they are for (user, 2026-11-11); YesCaptcha first
         # of them, or some sites stop at their verification (user, 2026-12-01).
-        self.assertEqual([g["title"] for g in listing["groups"]], ["推荐配置", "下载订阅全文（非必须）",
-                                                                 "增加检索来源（非必须）", "检索更快、更稳定（非必须）"])
+        # 2026-12-08: OpenAlex recommended (free key, ten times the daily budget); Semantic Scholar its own group (its
+        # key is reviewed); the keys that are hard to get (Web of Science, IEEE) last. 2026-12-08: snippets from Sciverse
+        # first (more accurate in a blind test, every field, its token easy to get), Semantic Scholar after it.
+        self.assertEqual([g["title"] for g in listing["groups"]], ["推荐配置", "搜正文片段（推荐配置）", "检索更快、更稳定（非必须）",
+                                                                 "下载订阅全文（非必须）", "增加检索来源（非必须）"])
         self.assertEqual([s["id"] for s in listing["groups"][0]["services"]],
-                         ["yescaptcha", "easyscholar", "semantic_scholar", "unpaywall", "crossref"])
-        self.assertEqual(listing["groups"][-1]["services"][0]["id"], "pubmed")
+                         ["yescaptcha", "easyscholar", "openalex", "unpaywall", "crossref"])
+        self.assertEqual([s["id"] for s in listing["groups"][1]["services"]], ["sciverse", "semantic_scholar"])
+        self.assertEqual(self.service(listing, "sciverse")["url"], "https://sciverse.space/tokens")
+        self.assertEqual([s["id"] for s in listing["groups"][-1]["services"]], ["wos", "ieee"])
         pubmed = self.service(listing, "pubmed")
         self.assertEqual((pubmed["set"], pubmed["masked"]), (True, "••••efgh"))
         self.assertNotIn("abcd1234efgh", json.dumps(listing, ensure_ascii=False))
         # Elsevier's institution token only reaches institutions: the window asks for the API key alone.
         self.assertEqual([k["key"] for k in self.service(listing, "elsevier")["keys"]], ["ELSEVIER_API_KEY"])
-        for service in ("easyscholar", "semantic_scholar"):  # both recommended keys come with a tutorial
+        for service in ("easyscholar", "openalex", "sciverse", "semantic_scholar"):  # keys to apply for come with a tutorial
             self.assertEqual(self.service(listing, service)["guide_label"], "申请教程")
         self.assertEqual(self.service(listing, "easyscholar")["guide"], "https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN")
+        self.assertEqual(self.service(listing, "sciverse")["guide"], "https://docs.qq.com/aio/DTVZXbkFKbmVIR0JS")
         every = [s for g in listing["groups"] for s in g["services"]]
         self.assertEqual([s["id"] for s in every if not s["use"]], [])  # each says what it is for
 
@@ -123,7 +133,7 @@ class ApiKeyTests(unittest.TestCase):
             ("easyscholar", {"EASYSCHOLAR_KEY": "  "}, "请先粘贴 key"),
             ("easyscholar", {"EASYSCHOLAR_KEY": "abc def"}, "key 里不能有空格、换行或中文字符"),
             ("easyscholar", {"EASYSCHOLAR_KEY": "密钥1234"}, "key 里不能有空格、换行或中文字符"),
-            ("easyscholar", {"EASYSCHOLAR_KEY": "x" * 513}, "太长了，请确认粘贴的是 key"),
+            ("easyscholar", {"EASYSCHOLAR_KEY": "x" * 4097}, "太长了，请确认粘贴的是 key"),
             ("elsevier", {"ELSEVIER_API_KEY": ""}, "请先粘贴 key"),
             ("EASYSCHOLAR_KEY", {"EASYSCHOLAR_KEY": SECRET}, "没有这一项"),
             ("nope", {}, "没有这一项"),
@@ -132,6 +142,29 @@ class ApiKeyTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, problem):
                     api_keys.save(service, values)
         self.assertEqual(self.saved(), {"DEFAULT_DOWNLOAD_PATH": "/papers", "PUBMED_API_KEY": "abcd1234efgh"})
+
+    def test_no_openaire_key(self):
+        # OpenAIRE is searched without a key (the user, 2026-12-11: "key 去掉就行，不然太麻烦").
+        keys = [key["key"] for group in api_keys.groups() for service in group["services"] for key in service["keys"]]
+        self.assertNotIn("OPENAIRE_API_KEY", keys)
+        self.assertIsNone(api_keys.find("openaire"))
+
+    def test_a_long_token_saves(self):
+        # A JWT longer than 512 characters (OpenAIRE's token, 2026-12-11: "太长了，请确认粘贴的是 key"); 4096 the most.
+        jwt = "eyJhbGciOiJSUzI1NiJ9." + "a" * 1500 + "." + "b" * 342
+        api_keys.save("core", {"CORE_API_KEY": jwt})
+        self.assertEqual(self.saved()["CORE_API_KEY"], jwt)
+        api_keys.save("core", {"CORE_API_KEY": "x" * 4096})
+        self.assertEqual(len(self.saved()["CORE_API_KEY"]), 4096)
+
+    def test_the_sciverse_token_saves_and_shows_only_its_end(self):
+        a = Api(MagicMock(), MagicMock(), MagicMock())
+        reply = a.save_api_key("sciverse", {"SCIVERSE_API_TOKEN": f" {SECRET} "})
+        self.assertTrue(reply["ok"])
+        self.assertEqual((self.service(reply, "sciverse")["set"], self.service(reply, "sciverse")["masked"]), (True, "••••9f3c"))
+        self.assertNotIn(SECRET, json.dumps(reply, ensure_ascii=False))
+        self.assertEqual(self.saved()["SCIVERSE_API_TOKEN"], SECRET)
+        self.assertEqual(api_keys.find("SCIVERSE_API_TOKEN")["id"], "sciverse")
 
     def test_clearing_removes_every_key_of_the_service_only(self):
         self.config.write_text(json.dumps({"ELSEVIER_API_KEY": SECRET, "PUBMED_API_KEY": "p"}))
@@ -168,7 +201,7 @@ class ApiKeyTests(unittest.TestCase):
             self.assertEqual(a.open_signup("yescaptcha", True), {"ok": True})
             self.assertEqual(a.open_signup("pubmed", True)["ok"], False)  # no guide listed
         self.assertEqual([c.args[0] for c in opened.call_args_list],
-                         ["https://openalex.org/settings/api", api_keys.find("semantic_scholar")["guide"],
+                         ["https://openalex.org/settings/api-key", api_keys.find("semantic_scholar")["guide"],
                           "https://docs.qq.com/aio/DTUhYbkVjektKeHdV"])
 
 
@@ -188,7 +221,7 @@ class YesCaptchaTestButtonTests(unittest.TestCase):
 
     def test_the_balance_reads_as_a_number_of_points_in_every_language(self):
         """User, 2026-11-25: "ClientKey is valid; 1110" was not understood; 1.23457e+06 was not translated at all."""
-        from paper_search_school import i18n
+        from paper_search_school.ui import i18n
         from paper_search_school.browser.challenge.services import solver
 
         said = {}
@@ -263,7 +296,7 @@ class ApiKeyTestButtonTests(unittest.TestCase):
 class SettingsCommandTests(unittest.TestCase):
     def run_cli(self, *argv, env=None):
         screen = {"DISPLAY": ":0", "SSH_CONNECTION": ""}
-        with patch("paper_search_school.progress_reporter.open_settings", return_value="opened") as open_settings, \
+        with patch("paper_search_school.ui.progress_reporter.open_settings", return_value="opened") as open_settings, \
              patch.dict(os.environ, {**screen, **(env or {})}), patch("builtins.print") as printed:
             code = cli.main(["settings", *argv])
         return code, json.loads(printed.call_args[0][0]), open_settings

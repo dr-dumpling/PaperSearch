@@ -122,7 +122,7 @@ def _apply(page: Any, snapshot: Any, token: str, limits: Any, note: Any) -> bool
     if snapshot.evaluate(_CURRENT, **main_world(snapshot)):
         control = snapshot.get_property('submit').as_element()
         if control is not None:
-            control.click(timeout=min(3000, int(limits.remaining()*1000)), no_wait_after=True)
+            control.click(timeout=limits.call_ms(), no_wait_after=True)
             note('turnstile: form submitted; awaiting page verification')
     return True
 

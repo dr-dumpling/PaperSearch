@@ -3,7 +3,7 @@ import {
   runLiveSmoke,
   summarizeLiveSmoke,
   type SmokeCase,
-} from "../../src/core/liveSmoke.js";
+} from "../../src/management/smoke/index.js";
 import type { CapabilityProfile } from "../../src/management/capability-profile/index.js";
 import type { EntitledAccessReadiness } from "../../src/management/capability-profile/schoolReadiness.js";
 

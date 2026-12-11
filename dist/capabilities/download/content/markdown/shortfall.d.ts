@@ -3,7 +3,7 @@
  * 以及未登记规则的网站缺了什么。
  */
 import { type FailureClass } from "../../../../infrastructure/runlog/failureClass.js";
-import type { DownloadBatchItemResult } from "../../batch/batch.js";
+import type { DownloadBatchItemResult } from "../../batch/batchTypes.js";
 /**
  * Why a paper has no Markdown, in a few words and a class, named as a PDF's or the files'
  * failure is (user, 2026-11-16): a full text missing figures goes to the institutional
@@ -16,6 +16,7 @@ import type { DownloadBatchItemResult } from "../../batch/batch.js";
 export declare function markdownMissing(markdown: NonNullable<DownloadBatchItemResult["markdown"]>): {
     cls: FailureClass;
     reason: string;
+    detail?: string;
 };
 /**
  * Where a page from a site not yet supported fell short: "ard.eular.org · 不完整：参考文献少 1 条，

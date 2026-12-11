@@ -13,6 +13,8 @@
  */
 import { PaperSource, SearchOptions, DownloadOptions, PlatformCapabilities } from './PaperSource.js';
 import { Paper } from '../models/Paper.js';
+/** The years as Springer's query takes them: `year:2020`, or `year:2018 TO 2022` (`TO *` from a year on). */
+export declare function springerYears(year?: string): string;
 export declare class SpringerSearcher extends PaperSource {
     private metadataClient;
     private openAccessClient;

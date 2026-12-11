@@ -12,12 +12,38 @@ from __future__ import annotations
 import json
 import re
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urlparse, urlunparse
 
-from ...engine.router import _append_aps_candidates
+from ...engine.router import _append_candidate, _clean
 from ...engine.batch_common import open_page
 from ...engine.fulltext_page import MATHJAX_SOURCES_JS, paragraph_text_js
 from ..base import PublisherAdapter, SupplementLink, register
+
+
+def _append_aps_candidates(candidates: list[str], source_url: str) -> None:
+    normalized = _clean(source_url)
+    if not normalized:
+        return
+    parsed = urlparse(normalized)
+    host = (parsed.hostname or "").lower()
+    source_path = parsed.path.rstrip("/")
+    if parsed.scheme not in {"http", "https"} or not host or not source_path:
+        return
+    if host.endswith("link.aps.org") and source_path.startswith("/doi/"):
+        pdf_path = source_path.replace("/doi/", "/pdf/", 1)
+        _append_candidate(candidates, urlunparse((parsed.scheme, parsed.netloc, pdf_path, "", "", "")))
+
+
+        return
+    if not host.endswith("journals.aps.org"):
+        return
+    if "/abstract/" in source_path:
+        pdf_path = source_path.replace("/abstract/", "/pdf/", 1)
+    elif source_path.endswith("/pdf"):
+        pdf_path = source_path
+    else:
+        return
+    _append_candidate(candidates, urlunparse((parsed.scheme, parsed.netloc, pdf_path, "", "", "")))
 
 _SUPPLEMENT_ROWS_JS = """() => [...document.querySelectorAll('a[href]')].map(a => ({
     href: a.href, label: (a.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 240)
@@ -216,14 +242,14 @@ class APSAdapter(PublisherAdapter):
             return True
         return host.endswith("journals.aps.org") and ("/abstract/" in path or "/pdf/" in path)
 
-    def open_institution_entry(self, page: Any, result: Any) -> bool | None:
+    def open_institution_entry(self, page: Any, result: Any, login: Any) -> bool | None:
         host = (urlparse(str(getattr(page, "url", "") or "")).hostname or "").lower()
         if host == "openathens.net" or host.endswith(".openathens.net"):
             return None  # a federation page: the engine clicks nothing there
         if self.institution_sign_in(page, result):
             return True
         if result is not None:
-            self.d._event(result, "aps_institution_entry_missing", getattr(page, "url", ""))
+            self.ctx.article.events.event(result, "aps_institution_entry_missing", getattr(page, "url", ""))
         return False
 
     def institution_sign_in(self, page: Any, result: Any = None) -> bool:
@@ -233,7 +259,6 @@ class APSAdapter(PublisherAdapter):
         "username/password provided by your institution" link is an APS
         account form, not the institution's own login, and is never used.
         """
-        d = self.d
         current_url = str(getattr(page, "url", "") or "").lower()
         if "/auth/openathens/login" in current_url or "/login_inst_user" in current_url:
             return False
@@ -260,9 +285,9 @@ class APSAdapter(PublisherAdapter):
                 return False
             open_page(page, str(detail["href"]), timeout_ms=30_000)
             if result is not None:
-                d._event(result, "sso_entry_clicked", json.dumps(detail, ensure_ascii=False))
+                self.ctx.article.events.event(result, "sso_entry_clicked", json.dumps(detail, ensure_ascii=False))
             return True
         except Exception as exc:
             if result is not None:
-                d._event(result, "sso_entry_error", f"{type(exc).__name__}: {exc}")
+                self.ctx.article.events.event(result, "sso_entry_error", f"{type(exc).__name__}: {exc}")
             return False

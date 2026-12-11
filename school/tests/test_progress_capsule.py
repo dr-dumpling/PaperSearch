@@ -13,10 +13,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 
-from paper_search_school import capsule_window as native_window
-from paper_search_school import progress_capsule as capsule
-from paper_search_school.capsule_placement import ScreenArea
-from paper_search_school import progress_view as pv
+from paper_search_school.ui import capsule_window as native_window
+from paper_search_school.ui import progress_capsule as capsule
+from paper_search_school.ui.capsule_placement import ScreenArea
+from paper_search_school.ui import progress_view as pv
 
 NOW = 1_800_000_000.0
 
@@ -178,7 +178,7 @@ class ViewTests(unittest.TestCase):
                     self.assertFalse(a["login"])
 
     def test_blocked_entry_uses_specific_titles_and_existing_login_card(self):
-        from paper_search_school.school_login import entry_notice
+        from paper_search_school.schools.school_login import entry_notice
         cases = [({'entry': 'qr_only', 'app': app}, '请用' + app + '扫码')
                  for app in ('微信', '企业微信', '钉钉')]
         cases.append(({'entry': 'sms_only'}, '请用短信验证码登录'))
@@ -227,11 +227,12 @@ class ViewTests(unittest.TestCase):
         self.assertEqual(pv.view(running(switch_note=note, status="done"), NOW)["switch_note"], "")
 
     def test_the_papers_a_stop_left_undone_are_not_counted_as_failed(self):
-        # A stopped batch said 失败 69 (Windows, 2026-11-16): 已终止 in place of the time.
-        v = pv.view(running(status="cancelled", total=86, done=86, success=17, failed=69,
+        # A stopped batch said 失败 69 (Windows, 2026-11-16): 已终止 in place of the time. They come done and not failed,
+        # apart (``stopped_count``, 2026-12-10).
+        v = pv.view(running(status="cancelled", total=86, done=86, success=17, failed=0,
                             results={"content": "supplements", "stopped": True, "stopped_count": 69}), NOW)
         self.assertEqual((v["ok"], v["bad"], v["stopped"]), (17, 0, 69))
-        v = pv.view(running(status="cancelled", total=10, done=10, success=5, failed=5,
+        v = pv.view(running(status="cancelled", total=10, done=10, success=5, failed=2,
                             results={"content": "both", "stopped": True, "stopped_count": 3}), NOW)
         self.assertEqual((v["bad"], v["stopped"]), (2, 3))
         self.assertEqual(pv.view(running(success=5, failed=5, results={"stopped_count": 3}), NOW)["stopped"], 0)
@@ -300,7 +301,7 @@ class ViewTests(unittest.TestCase):
         results = {"content": "both", "main": 7, "supplements": 4, "no_supplements": 0, "sources": [],
                    "failures": [item("学校没有订阅", "no_access", "Spine")],
                    "supplement_failures": [item("被网站拦截", "external", "APL")] * 2
-                                          + [item("附录暂未适配", "unsupported", "SIAM J")]}
+                                          + [item("附录暂未适配", "unsupported", "Math J")]}
         summary = pv.view(running(status="done", results=results), NOW)["summary"]
         self.assertTrue(summary["groups"][0]["open"])  # one main-text failure: open as before
         self.assertEqual([(g["reason"], g["count"], g["open"]) for g in summary["supplement_groups"]],
@@ -370,7 +371,7 @@ class ApiTests(unittest.TestCase):
         return patch.object(capsule.sys, "platform", "linux") if sys.platform == "win32" else nullcontext()
 
     def test_notification_switch_persists_immediately_without_changing_other_settings(self):
-        from paper_search_school import config, user_settings
+        from paper_search_school.settings import config, user_settings
         with TemporaryDirectory() as directory, \
                 patch.object(config, 'DATA_DIR', Path(directory)), \
                 patch.object(config, 'CONFIG_FILE', Path(directory) / 'config.json'), \
@@ -388,7 +389,7 @@ class ApiTests(unittest.TestCase):
 
     def test_the_hourly_limit_switch_is_off_by_default_and_saves_at_once(self):
         """马上生效 beside the hourly limit (user, 2026-11-19): off by default, saved by itself."""
-        from paper_search_school import config, user_settings
+        from paper_search_school.settings import config, user_settings
         with TemporaryDirectory() as directory, \
                 patch.object(config, 'DATA_DIR', Path(directory)), \
                 patch.object(config, 'CONFIG_FILE', Path(directory) / 'config.json'), \
@@ -406,7 +407,7 @@ class ApiTests(unittest.TestCase):
 
     def test_the_retry_switch_is_off_by_default_and_saves_at_once(self):
         """失败后自动重试 on the 等待和提醒 page (user, 2026-11-24): off by default, saved by itself."""
-        from paper_search_school import config, user_settings
+        from paper_search_school.settings import config, user_settings
         with TemporaryDirectory() as directory, \
                 patch.object(config, 'DATA_DIR', Path(directory)), \
                 patch.object(config, 'CONFIG_FILE', Path(directory) / 'config.json'), \
@@ -425,7 +426,8 @@ class ApiTests(unittest.TestCase):
     def test_the_card_shows_retry_only_when_a_batch_may_hold_papers(self):
         """重试 on the running card (user, 2026-11-24): 失败后自动重试 on, or 没权限时换下一所学校 on with another saved
         school; each switch its own. Both off: no 重试, the state says so (``holds``)."""
-        from paper_search_school import school_switch, user_settings
+        from paper_search_school.schools import school_switch
+        from paper_search_school.settings import user_settings
         cases = [(True, True, 1, True), (False, True, 2, True), (False, True, 1, False), (False, False, 2, False)]
         for retry, switch, schools, holds in cases:
             with self.subTest(retry=retry, switch=switch, schools=schools), \
@@ -439,7 +441,7 @@ class ApiTests(unittest.TestCase):
         state = running(attention={'login': {'message': '请登录学校'}}, run_id='r1', browser_pid=101)
         with patch.object(capsule, 'read_state', return_value=state), \
                 patch('paper_search_school.browser.foreground.activate_mac', return_value=True) as activate, \
-                patch('paper_search_school.entitlements.request_action') as request:
+                patch('paper_search_school.settings.entitlements.request_action') as request:
             self.assertEqual(api().act('show_browser', state['current'], 'r1'), pv.ACTION_FEEDBACK['show_browser'])
             request.assert_called_once_with(state['current'], 'show_browser', 'r1')
             request.reset_mock()
@@ -455,7 +457,7 @@ class ApiTests(unittest.TestCase):
         with patch.object(capsule, 'read_state', return_value=state), \
                 patch.object(capsule.sys, 'platform', 'darwin'), \
                 patch('paper_search_school.browser.foreground.activate_mac', return_value=True), \
-                patch('paper_search_school.entitlements.request_action') as request:
+                patch('paper_search_school.settings.entitlements.request_action') as request:
             self.assertEqual(api().act('show_browser', '10.1000/b', 'r1'), pv.ACTION_FEEDBACK['show_browser'])
             request.assert_called_once_with('10.1000/b', 'show_browser', 'r1')
             request.reset_mock()
@@ -468,7 +470,7 @@ class ApiTests(unittest.TestCase):
         state = running(run_id='r1', browser_pid=101)
         with patch.object(capsule, 'read_state', return_value=state), \
                 patch('paper_search_school.browser.foreground.activate_mac', return_value=True), \
-                patch('paper_search_school.entitlements.request_action') as request:
+                patch('paper_search_school.settings.entitlements.request_action') as request:
             self.assertEqual(api().act('show_browser', state['current'], 'r1'), pv.ACTION_FEEDBACK['show_browser'])
             request.assert_called_once_with(state['current'], 'show_browser', 'r1')
             request.reset_mock()
@@ -483,7 +485,7 @@ class ApiTests(unittest.TestCase):
         with patch.object(capsule, 'read_state', return_value=state), \
                 patch.object(capsule.sys, 'platform', 'win32'), patch.object(capsule.os, 'name', 'nt'), \
                 patch('paper_search_school.browser.foreground.activate_windows', return_value=True) as activate, \
-                patch('paper_search_school.entitlements.request_action') as request:
+                patch('paper_search_school.settings.entitlements.request_action') as request:
             self.assertEqual(api().act('show_browser', state['current'], 'r1'), pv.ACTION_FEEDBACK['show_browser'])
             activate.assert_called_once_with([201, 202])
             # The running article still brings its own tab up.
@@ -502,7 +504,7 @@ class ApiTests(unittest.TestCase):
         with patch.object(capsule, 'read_state', return_value=state), \
                 patch.object(capsule.sys, 'platform', 'darwin'), \
                 patch('paper_search_school.browser.foreground.activate_mac', return_value=False), \
-                patch('paper_search_school.entitlements.request_action') as request:
+                patch('paper_search_school.settings.entitlements.request_action') as request:
             self.assertIn('未能切到', api().act('show_browser', state['current'], 'r1'))
             request.assert_not_called()
 
@@ -514,15 +516,15 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(all(callable(value) for value in public_values))
 
     def test_buttons_ask_the_running_download(self):
-        with patch("paper_search_school.entitlements.request_action") as request:
+        with patch("paper_search_school.settings.entitlements.request_action") as request:
             text = api().act("skip_item", "10.1/x", "r1")
         request.assert_called_once_with("10.1/x", "skip_item", "r1")
         self.assertEqual(text, pv.ACTION_FEEDBACK["skip_item"])
-        with patch("paper_search_school.entitlements.request_action", side_effect=ValueError("unknown action")):
+        with patch("paper_search_school.settings.entitlements.request_action", side_effect=ValueError("unknown action")):
             self.assertEqual(api().act("nope", "10.1/x"), "记录失败：ValueError")
 
     def test_problem_report(self):
-        with patch("paper_search_school.issues.report") as report, \
+        with patch("paper_search_school.diagnostics.issues.report") as report, \
              patch.object(capsule, "read_state", return_value={"run_id": "r1"}):
             text = api().report("wrong_school", "10.1/x")
         report.assert_called_once_with("10.1/x", "wrong_school", {"run_id": "r1"})
@@ -530,7 +532,7 @@ class ApiTests(unittest.TestCase):
         self.assertIn(["other", "其他问题"], api().issue_kinds())
 
     def test_a_settings_page_is_all_checked_before_any_of_it_is_saved(self):
-        from paper_search_school import user_settings
+        from paper_search_school.settings import user_settings
 
         with patch.object(user_settings, "save") as save, patch.object(user_settings, "set_notify") as set_notify:
             result = api().save_settings({"login": "5", "page": "60", "stalled": "30"})
@@ -549,7 +551,7 @@ class ApiTests(unittest.TestCase):
         set_notify.assert_not_called()  # the switch saves itself
 
     def test_settings_shown_with_their_defaults_pages_and_the_notification_switch(self):
-        from paper_search_school import user_settings
+        from paper_search_school.settings import user_settings
 
         with patch.object(user_settings, "current", return_value={"login": 180, "page": 60, "stalled": 30, "hourly": 100,
                                                                   "pubs": 3, "each": 2}), \
@@ -565,7 +567,7 @@ class ApiTests(unittest.TestCase):
 
     def test_the_settings_say_whether_this_edition_has_the_markdown_page(self):
         # PaperSearch Pro's features (edition.py): the command line says, the public edition before 1.0.0 has none.
-        from paper_search_school import user_settings
+        from paper_search_school.settings import user_settings
 
         with patch.object(user_settings, "current", return_value={"login": 180, "page": 60, "stalled": 30, "hourly": 100,
                                                                   "pubs": 1, "each": 1}):
@@ -576,7 +578,7 @@ class ApiTests(unittest.TestCase):
     def test_the_settings_check_whether_the_system_lets_notifications_show(self):
         # The settings' check of system notifications (user, 2026-11-10).
         with patch.object(capsule.sys, "platform", "darwin"), \
-                patch("paper_search_school.progress_macos.notifications_allowed", return_value="off"):
+                patch("paper_search_school.ui.progress_macos.notifications_allowed", return_value="off"):
             self.assertEqual(api().check_notifications(), {"state": "off"})
         for setting, state in (("Enabled", "ok"), ("DisabledForUser", "off"), ("DisabledForApplication", "off"),
                                ("DisabledByGroupPolicy", "off"), ("", "unknown")):
@@ -585,14 +587,16 @@ class ApiTests(unittest.TestCase):
                 self.assertEqual(api().check_notifications(), {"state": state})
                 self.assertTrue(ps.call_args.args[0].endswith("$n.Setting"))
         with patch.object(capsule.sys, "platform", "darwin"), \
-                patch("paper_search_school.progress_macos.notifications_allowed", side_effect=RuntimeError("host")):
+                patch("paper_search_school.ui.progress_macos.notifications_allowed", side_effect=RuntimeError("host")):
             self.assertEqual(api().check_notifications(), {"state": "unknown"})
         with patch.object(capsule.sys, "platform", "linux"), patch.object(capsule.os, "name", "posix"):
             self.assertEqual(api().check_notifications(), {"state": "unknown"})
 
+    # The windows in Simplified Chinese: the notification in its own words (none picked, they follow the system's).
+    @patch.object(capsule.user_settings, "language", lambda: "zh")
     def test_a_test_notification_is_sent_unless_the_system_keeps_it_from_showing(self):
         with patch.object(capsule.sys, "platform", "darwin"), \
-                patch("paper_search_school.progress_macos.send_test") as sent:
+                patch("paper_search_school.ui.progress_macos.send_test") as sent:
             with patch.object(capsule, "notifications_allowed", return_value="off"):
                 self.assertEqual(api().test_notification(), {"state": "off"})
             sent.assert_not_called()
@@ -614,7 +618,7 @@ class ApiTests(unittest.TestCase):
 
     def test_the_system_notification_settings_open_from_the_capsule(self):
         with patch.object(capsule.sys, "platform", "darwin"), \
-                patch("paper_search_school.progress_macos.open_settings") as mac_settings:
+                patch("paper_search_school.ui.progress_macos.open_settings") as mac_settings:
             self.assertTrue(api().open_notification_settings())
         mac_settings.assert_called_once()
         with patch.object(capsule.sys, "platform", "win32"), patch.object(capsule.os, "name", "nt"), \
@@ -626,8 +630,8 @@ class ApiTests(unittest.TestCase):
 
     def test_a_request_to_show_the_settings_reaches_the_page_once(self):
         request = {"page": "keys", "service": "easyscholar", "new_window": True}
-        with patch("paper_search_school.progress_capsule.read_state", return_value=None), \
-             patch("paper_search_school.progress_capsule.take_settings_request", side_effect=[request, None]):
+        with patch("paper_search_school.ui.progress_capsule.read_state", return_value=None), \
+             patch("paper_search_school.ui.progress_capsule.take_settings_request", side_effect=[request, None]):
             a = api()
             self.assertEqual(a.state(), {"mode": "idle", "lang": a._lang, "open_settings": request})
             self.assertEqual(a.state(), {"mode": "idle", "lang": a._lang})
@@ -635,8 +639,8 @@ class ApiTests(unittest.TestCase):
     def test_open_settings_keep_a_finished_auto_window(self):
         finished = running(status="done", done=40, success=40, failed=0)
         a = api(close_after=0)
-        with patch("paper_search_school.progress_capsule.read_state", return_value=finished), \
-             patch("paper_search_school.progress_capsule.take_settings_request", return_value=None):
+        with patch("paper_search_school.ui.progress_capsule.read_state", return_value=finished), \
+             patch("paper_search_school.ui.progress_capsule.take_settings_request", return_value=None):
             a.state(True)  # the page passes "keep open" while its settings show
         with patch.object(a, "close") as close:
             a.watch_once(finished, 100.0)
@@ -1265,7 +1269,7 @@ class _Now:
 
 class NotifierTests(unittest.TestCase):
     def test_windows_notification_failure_is_logged_without_native_error_output(self):
-        from paper_search_school import user_settings
+        from paper_search_school.settings import user_settings
         failure = capsule.subprocess.CalledProcessError(1, 'powershell', stderr='private native output')
         with patch.object(user_settings, 'notify_enabled', return_value=True), \
                 patch.object(capsule.sys, 'platform', 'win32'), \
@@ -1278,7 +1282,7 @@ class NotifierTests(unittest.TestCase):
         self.assertNotIn('private native output', logs.output[0])
 
     def observe(self, notifier, prompts, enabled=True):
-        from paper_search_school import user_settings
+        from paper_search_school.settings import user_settings
 
         state = running(attention={k: {"message": m, "since": s} for k, (m, s) in prompts.items()})
         with patch.object(capsule.threading, "Thread", _Now), \
@@ -1313,14 +1317,14 @@ class NotifierTests(unittest.TestCase):
         self.assertEqual(sent, ["请在浏览器里登录学校"])
 
     def test_new_run_is_not_deduplicated_against_an_old_prompt(self):
-        from paper_search_school import user_settings
+        from paper_search_school.settings import user_settings
 
         sent = []
         notifier = capsule.Notifier(send=lambda title, body, state: sent.append(state['run_id']))
         state = running(attention={'a': {'message': '请登录学校', 'since': 'same-second'}})
         with patch.object(capsule.threading, 'Thread', _Now), \
                 patch.object(user_settings, 'notify_enabled', return_value=True), \
-                patch('paper_search_school.progress_macos.clear_notifications') as clear:
+                patch('paper_search_school.ui.progress_macos.clear_notifications') as clear:
             notifier.observe(state)
             notifier.observe({**state, 'run_id': 'r2'})
         self.assertEqual(sent, ['r1', 'r2'])
@@ -1471,7 +1475,7 @@ class StartTests(unittest.TestCase):
         self.addCleanup(env.stop)
         # Lifecycle unit tests must not register a real app or touch macOS settings.
         for name in ('install_notification_handler', 'close'):
-            native_notifications = patch('paper_search_school.progress_macos.' + name)
+            native_notifications = patch('paper_search_school.ui.progress_macos.' + name)
             native_notifications.start()
             self.addCleanup(native_notifications.stop)
 

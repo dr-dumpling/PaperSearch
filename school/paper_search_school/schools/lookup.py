@@ -340,7 +340,7 @@ def _from_school_list(given: list[str], config: dict[str, Any], data_dir: Path, 
 
 
 def _seamlessaccess(text: str, config: dict[str, Any]) -> list[dict[str, Any]]:
-    from ..network import fetch
+    from ..utils.network import fetch
 
     url = (SEAMLESSACCESS + quote("{sha1}" + hashlib.sha1(text.encode()).hexdigest(), safe="")
            if _is_entity_id(text) else SEAMLESSACCESS + "?q=" + quote(text))
@@ -410,7 +410,7 @@ def _metadata(federation: Federation, config: dict[str, Any], data_dir: Path) ->
     cache = Path(data_dir) / f"federation-{federation.code}.xml"
     if cache.exists() and time.time() - cache.stat().st_mtime < METADATA_MAX_AGE_SEC:
         return ET.fromstring(cache.read_bytes())
-    from ..network import fetch
+    from ..utils.network import fetch
 
     response = fetch(federation.metadata_url, config)
     response.raise_for_status()

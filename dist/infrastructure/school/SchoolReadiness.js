@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
+import { Ajv } from "ajv";
 import { plainText } from "../../utils/plainText.js";
 const DOWNLOAD_TOOL = "school_download";
 const CACHE_CLEAR_TOOL = "school_cache_clear";
@@ -25,7 +25,8 @@ const COMPATIBILITY_BATCH = {
 export const ACCEPTED_SERVER_NAMES = new Set([
     "paper-search-school",
 ]);
-const SCHEMA_VALIDATOR = new AjvJsonSchemaValidator();
+// The backend's own schemas, compiled as the MCP SDK compiled them (strict off, no format checks needed).
+const SCHEMA_VALIDATOR = new Ajv({ strict: false, validateFormats: false, validateSchema: false, allErrors: true });
 const COMPATIBILITY_DOI = "10.1000/paper-search-compatibility";
 /** The probe and real invocation must validate and send the same policy. */
 export function createSchoolDownloadArguments(identifier, outputDir, strategy = "legal_only", batch, supplements, userWait, diagnosticsDir, title, fulltext, school, doi) {
@@ -101,6 +102,8 @@ export function selectSchoolBatchSupport(tools, strategy) {
             ? { progressHeldWait: true } : {}),
         ...(progress.length === 1 && ["later", "switch_to"].every((name) => Object.hasOwn(progress[0].inputSchema.properties ?? {}, name))
             ? { progressLater: true } : {}),
+        ...(progress.length === 1 && Object.hasOwn(progress[0].inputSchema.properties ?? {}, "hourly")
+            ? { progressHourly: true } : {}),
         ...(papers.length === 1 && ["batch_id", "folder", "papers"].every((name) => Object.hasOwn(papers[0].inputSchema.properties ?? {}, name)) ? { papersTool: true } : {}),
         ...(keep.length === 1 && acceptsDeclaredArguments(keep[0].inputSchema, {}) ? { keepSessionTool: true } : {}),
         ...(hourly.length === 1 && acceptsDeclaredArguments(hourly[0].inputSchema, { publisher: "Elsevier" })
@@ -227,8 +230,7 @@ function incompatible(code, message) {
 }
 function schemaAccepts(schema, value) {
     try {
-        const validate = SCHEMA_VALIDATOR.getValidator(schema);
-        return validate(value).valid;
+        return SCHEMA_VALIDATOR.validate(schema, value) === true;
     }
     catch {
         return false;

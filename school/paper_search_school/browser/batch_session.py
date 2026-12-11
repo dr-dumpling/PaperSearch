@@ -1,4 +1,4 @@
-"""One browser window and tab kept for a serial MCP batch, on its Playwright
+"""One browser window and tab kept for a serial batch from PaperSearch, on its Playwright
 worker thread. Used when the backend declares ``batch_window``
 (browser/backend.py); only plain Playwright calls, no backend of its own.
 
@@ -9,6 +9,8 @@ window launches Chrome as a serial batch does, with a remote-debugging port on
 127.0.0.1 and a downloads' folder every driver shares (``shared_downloads``);
 the others connect to it (``backend.connect_window``) and open a window of
 their own. A window's driver sees only the pages it opened."""
+import json
+import logging
 import queue
 import shutil
 import tempfile
@@ -18,6 +20,7 @@ from pathlib import Path
 from concurrent.futures import Executor, Future
 from contextvars import ContextVar
 from urllib.parse import urlsplit
+from urllib.request import ProxyHandler, Request, build_opener
 
 from .challenge import detection as challenges
 from .preview import ensure_enabled
@@ -32,6 +35,10 @@ KEEP_SESSION_SETTLE_SECONDS = 20
 # thread waits for the next job first.
 IDLE_PASS_MS = 200
 IDLE_POLL_SEC = 0.05
+
+_log = logging.getLogger(__name__)
+# The batch's Chrome on 127.0.0.1: never through a proxy the environment names.
+_LOCAL = build_opener(ProxyHandler({}))
 
 
 class BatchBrowser:
@@ -50,8 +57,12 @@ class BatchBrowser:
         self.endpoint = ""
         self.downloads = ""
         self.ready = threading.Event()
+        #: The first window: how a later window gets its Chrome started when no paper of its own has
+        #: (``starter(downloader)`` -> a Future of that start on the first window's thread; server._start_first_window).
+        self.starter = None
         self._driver = None  # another window's own driver, connected until the batch ends
         self._joined = ""  # the first window's Chrome (its remote-debugging address) this one is connected to
+        self._page_target = ""  # 并行下载: its tab's DevTools target id (``drop_stuck_page``)
 
     def open(self, downloader, *, relaunch=""):
         if self.window:
@@ -63,27 +74,31 @@ class BatchBrowser:
             if self.parallel:
                 self.downloads = self.downloads or tempfile.mkdtemp(prefix="papersearch-downloads-")
                 shared_downloads(self.downloads)
-                downloader.config[_backend().PARALLEL_DOWNLOADS_KEY] = self.downloads
+                downloader.article.settings.use_shared_downloads(self.downloads)
             started = time.time()
-            self.context = downloader._launch_context(relaunch=relaunch)
-            self.info = downloader.browser
+            self.context = downloader.browser_session.launch_context(relaunch=relaunch)
+            self.info = downloader.browser_session.browser
             if self.parallel:
                 from ..engine.batch_common import _resolve_profile_dir
 
-                self.endpoint = _backend().devtools_endpoint(_resolve_profile_dir(downloader.config, None), started)
+                self.endpoint = _backend().devtools_endpoint(_resolve_profile_dir(downloader.article.settings.config, None), started)
                 self.ready.set()
         else:
-            downloader.browser = self.info
-            ensure_enabled(self.context, downloader.config)
+            downloader.browser_session.browser = self.info
+            ensure_enabled(self.context, downloader.article.settings.config)
         if self.page is None or self.page.is_closed():
             self.page = self.context.new_page()
+            self._page_target = _page_target(self.context, self.page) if self.first.endpoint else ""
         return self.context
 
     def _open_another(self, downloader):
         """A window after the first: its driver connected to the first window's Chrome, its page a window of its own.
-        Waits for the first window's Chrome while it starts."""
+        Waits for the first window's Chrome while it starts; the first window starts it for this one when no paper of
+        its own has (``starter``): after the batch's backend started again its first papers came in other windows,
+        and each waited 180 s for a first window that had no paper (Windows, 2026-12-07)."""
         first = self.first
-        if not first.ready.wait(WINDOW_READY_SEC) or not first.endpoint or first.context is None:
+        starting = first.starter(downloader) if first.starter is not None and not first.ready.is_set() else None
+        if not _first_ready(first, starting) or not first.endpoint or first.context is None:
             raise RuntimeError("the batch's first window has no browser to join")
         # Gone, or the first window started Chrome again (another school, its last sign-in forgotten): this one's
         # Chrome closed with it. A paper going on with it failed at once as 浏览器被关闭 (user's Mac, 2026-11-29).
@@ -98,10 +113,11 @@ class BatchBrowser:
             from .challenge.local.interaction import prepare_context
 
             prepare_context(self.context)
-        downloader.browser = first.info
-        downloader._browser_start = {"window": self.window}
+        downloader.browser_session.browser = first.info
+        downloader.browser_session.browser_start = {"window": self.window}
         if self.page is None or self.page.is_closed():
             self.page = self.context.new_page()
+            self._page_target = _page_target(self.context, self.page) if self.first.endpoint else ""
         return self.context
 
     def keep_session(self):
@@ -170,6 +186,38 @@ class BatchBrowser:
             watchdog.take_period()  # not the next paper's browser calls
         time.sleep(IDLE_PASS_MS / 1000)
 
+    def drop_stuck_page(self) -> bool:
+        """A browser call of this window never returned (the watchdog ended it): its tab, whose page may still hang,
+        is closed from the browser's side (DevTools' /json/close, no driver needed), so a window connecting meanwhile
+        does not wait on it: a driver connecting waits for every page in the browser to answer (two EKB pages hung for
+        90 s and more held another paper's window up twice, Windows, 2026-12-08). The browser's last tab gets
+        a blank one beside it first: closing it alone would close the browser under every window (the first window's
+        stuck tab, the only one, stayed, and a window connecting waited its four tries out: Windows, 2026-12-08). Each
+        reason it is not closed is in the log."""
+        endpoint, target = self.first.endpoint, self._page_target
+        if not endpoint:
+            return False  # one paper after another: no window waits on it
+        if not target:
+            _log.info("batch window %s: its stuck tab not closed (its target unknown)", self.window)
+            return False
+        try:
+            with _LOCAL.open(f"{endpoint}/json/list", timeout=5) as answer:
+                pages = [str(t.get("id")) for t in json.load(answer) if t.get("type") == "page"]
+            if target not in pages:
+                _log.info("batch window %s: its stuck tab not closed (not among the browser's %d tabs)",
+                          self.window, len(pages))
+                return False
+            if len(pages) < 2:
+                _LOCAL.open(Request(f"{endpoint}/json/new?about:blank", method="PUT"), timeout=5).close()
+            _LOCAL.open(f"{endpoint}/json/close/{target}", timeout=5).close()
+        except Exception as exc:
+            _log.info("batch window %s: its stuck tab not closed (%s)", self.window, type(exc).__name__)
+            return False
+        _log.info("batch window %s: its stuck tab closed", self.window)  # what a run's log shows it by
+        self._page_target = ""
+        self.page = None
+        return True
+
     def finish_item(self):
         # Keep the original tab and its native window. Article/PDF/login
         # popups cannot leak into the next publisher's page detection.
@@ -215,10 +263,31 @@ active_batch: ContextVar[BatchBrowser | None] = ContextVar("active_browser_batch
 WINDOW_READY_SEC = 180
 
 
+def _first_ready(first, starting=None) -> bool:
+    """Whether the first window's Chrome is up within WINDOW_READY_SEC, started by a paper of the first window or by
+    ``starting`` (its start for another window, a Future): a start that failed raises its error at once, as the first
+    window's own paper would have (no Chrome or Edge, say)."""
+    deadline = time.monotonic() + WINDOW_READY_SEC
+    while not first.ready.wait(max(0.0, min(0.2, deadline - time.monotonic()))):
+        if starting is not None and starting.done():
+            starting.result()
+            starting = None  # done without starting it: a paper of the first window may yet
+        if time.monotonic() >= deadline:
+            return False
+    return True
+
+
 def _backend():
     from . import backend
 
     return backend
+
+
+def _page_target(context, page) -> str:
+    """The tab's DevTools target id ("" when it cannot be read)."""
+    from .backend import _target_of
+
+    return _target_of(context, page)
 
 
 def _connected(context) -> bool:

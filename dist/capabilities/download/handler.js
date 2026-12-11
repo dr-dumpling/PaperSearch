@@ -5,12 +5,15 @@ import { resolvePlatformId } from "../../registry/platformMetadata.js";
 import { createDefaultDownloadTiers, downloadWithFallback, } from "./content/pdf/OpenAccessFallbackService.js";
 import { RunLedger, resolveRunLogRoot } from "../../infrastructure/runlog/RunLedger.js";
 import { contentKinds, } from "./types.js";
-import { batchStopped, downloadBatch, downloadBatchItem, } from "./batch/batch.js";
+import { batchStopped, downloadBatch, downloadBatchItem } from "./batch/batch.js";
 import { asWindowBatch } from "./batch/batchSummary.js";
-import { batchFolderName, INDEX_FILE, RUN_FOLDER } from "./batch/batchFolder.js";
+import { toReview } from "./batch/itemOutcome.js";
+import { batchFolderName, INDEX_FILE } from "./batch/batchFolder.js";
+import { RUN_FOLDER } from "../../infrastructure/runlog/runFolder.js";
 import { supplementShortfall } from "./content/supplements/shortfall.js";
 import { fulltextAlone, fulltextForItem } from "./content/markdown/step.js";
 import { planResume } from "./batch/resume.js";
+import { ResumeWindow } from "./batch/resumeWindow.js";
 import { fulltextPageVisit } from "./content/markdown/pageVisit.js";
 import { loadMarkdownPro } from "./content/markdown/pro.js";
 import { proFeatures } from "../../config/edition.js";
@@ -88,6 +91,10 @@ function commonFolder(paths) {
     }
 }
 /** One download recorded as its own run in the local run ledger. */
+/** A lone download's PDF saved to check (toReview), as its reply's first line says it. */
+function reviewSaid(result) {
+    return toReview(result) ? " (PDF to check: saved, but its first page did not match the paper; open it to check)" : "";
+}
 async function recordedDownload(options, download) {
     options = { ...options, savePath: resolveDownloadPath(options.savePath) };
     const ledger = RunLedger.open({
@@ -136,7 +143,7 @@ export async function handleDownloadPaper(args, searchers, schoolBackend) {
         await fulltextForItem(outcome, windowed, searchers, fulltextPageVisit(schoolBackend, windowed));
         return outcome;
     }));
-    return jsonTextResponse(`Download paper ${result.status}.\n\n${JSON.stringify(result, null, 2)}`);
+    return jsonTextResponse(`Download paper ${result.status}${reviewSaid(result)}.\n\n${JSON.stringify(result, null, 2)}`);
 }
 export async function handleDownloadWithFallback(args, searchers, schoolBackend) {
     args = { ...args, savePath: downloadRunFolder(args.savePath, args.batch?.id) };
@@ -175,7 +182,7 @@ export async function handleDownloadWithFallback(args, searchers, schoolBackend)
     const result = await recordedDownload(args, (options) => options.batch
         ? download(options, true)
         : asWindowBatch(options, schoolBackend, (windowed) => download(windowed, false)));
-    return jsonTextResponse(`Download with fallback ${result.status}.\n\n${JSON.stringify(result, null, 2)}`);
+    return jsonTextResponse(`Download with fallback ${result.status}${reviewSaid(result)}.\n\n${JSON.stringify(result, null, 2)}`);
 }
 /**
  * A batch as the caller is told it (user, 2026-11-17): its totals, how many papers lack their
@@ -183,6 +190,17 @@ export async function handleDownloadWithFallback(args, searchers, schoolBackend)
  * not every paper. A batch of hundreds came back as a megabyte (466 papers, 1 MB) that AI tools
  * cut short; each paper's result stands in the list and the run's records.
  */
+/**
+ * A batch's counts for its reply's first line: with papers the user's stop left undone, the failed apart from them, as the
+ * window's finished card and the batch's last line say it (``failed`` counts them too: an AI reading it told the user
+ * "失败 2" of the two papers stopped, Windows 2026-12-10).
+ */
+function counted(result, done) {
+    const stopped = result.stoppedItems ?? 0;
+    // Saved, the PDF's first page not showing the paper (pdfToReview): among the succeeded, said so (the user, 2026-12-11).
+    const review = result.pdfToReview ? ` (${result.pdfToReview} PDF to check: saved, first page not matched; open to check)` : "";
+    return `${result.succeeded}/${result.total} ${done}${review}` + (stopped ? `, ${result.failed - stopped} failed, ${stopped} stopped` : "");
+}
 function batchOutcome(result, folder, content) {
     const { items, ...totals } = result;
     const index = join(folder, RUN_FOLDER, INDEX_FILE);
@@ -211,7 +229,7 @@ folder = batchSaveFolder(args)) {
     const result = await downloadBatch(searchers, { ...batch, savePath: folder }, schoolBackend);
     // The kinds as the caller named them (pdf, supplements, markdown).
     const shown = batchOutcome(result, folder, contentKinds(result.content, args.fulltext));
-    return jsonTextResponse(`Download batch ${result.status}: ${result.succeeded}/${result.total} succeeded.` +
+    return jsonTextResponse(`Download batch ${result.status}: ${counted(result, "succeeded")}.` +
         `${shown.index ? ` Each paper: ${shown.index}` : ""}\n\n${JSON.stringify(shown, null, 2)}`);
 }
 /**
@@ -244,11 +262,6 @@ async function resumeBatch(args, which, searchers, schoolBackend) {
     const mode = args.mode ?? plan.mode;
     const common = { savePath: plan.folder, resumeOf: plan.runId, useEntitledAccess: args.useEntitledAccess,
         useSciHub: args.useSciHub, ...(mode ? { mode } : {}), ...(school ? { school } : {}) };
-    const papers = plan.retry.length
-        ? await downloadBatch(searchers, { ...common, items: plan.retry, content: plan.content, fulltext: plan.fulltext }, schoolBackend)
-        : undefined;
-    // Stopped in the window: nothing more after it.
-    let stopped = !!papers && batchStopped(papers);
     const key = (item) => (item.doi || item.paperId || "").toLowerCase();
     const withMarkdown = new Set(plan.markdown.map(key));
     const withFiles = new Set(plan.files.map(key));
@@ -257,14 +270,22 @@ async function resumeBatch(args, which, searchers, schoolBackend) {
         { got: "their files", items: plan.files.filter((item) => !withMarkdown.has(key(item))), content: "supplements", fulltext: false },
         { got: "their Markdown", items: plan.markdown.filter((item) => !withFiles.has(key(item))), content: "markdown", fulltext: true },
     ];
+    // Its batches one after another in one progress window, in this order (resumeWindow.ts, backlog 32).
+    const shown = new ResumeWindow(schoolBackend, [...plan.retry, ...fills.flatMap((fill) => fill.items)]);
+    const papers = plan.retry.length
+        ? await shown.batch(plan.retry.length, (backend) => downloadBatch(searchers, { ...common, items: plan.retry, content: plan.content, fulltext: plan.fulltext }, backend))
+        : undefined;
+    // Stopped in the window: nothing more after it.
+    let stopped = !!papers && batchStopped(papers);
     const filled = [];
     for (const fill of fills) {
         if (!fill.items.length || stopped)
             continue;
-        const result = await downloadBatch(searchers, { ...common, items: [...fill.items], content: fill.content, fulltext: fill.fulltext }, schoolBackend);
+        const result = await shown.batch(fill.items.length, (backend) => downloadBatch(searchers, { ...common, items: [...fill.items], content: fill.content, fulltext: fill.fulltext }, backend));
         filled.push({ got: fill.got, fulltext: fill.fulltext, result });
         stopped = batchStopped(result);
     }
+    await shown.finish();
     const summary = { from: plan.runId, folder: plan.folder, content: contentKinds(plan.content, plan.fulltext),
         complete: plan.complete, retried: plan.retry.length, ...(plan.unreached ? { notReached: plan.unreached } : {}),
         ...(plan.notRetried ? { notRetried: plan.notRetried } : {}),
@@ -274,8 +295,8 @@ async function resumeBatch(args, which, searchers, schoolBackend) {
         ? ` Not downloaded again, another try would end the same: ${Object.entries(plan.notRetried).map(([why, n]) => `${why} ${n}`).join(", ")}.`
         : "";
     const said = !papers && !filled.length ? (plan.notRetried ? "nothing left that another try would change" : "every paper of it is complete")
-        : [papers && `${papers.succeeded}/${papers.total} papers saved`,
-            ...filled.map(({ got, result }) => `${result.succeeded}/${result.total} papers got ${got}`)].filter(Boolean).join("; ");
+        : [papers && counted(papers, "papers saved"), ...filled.map(({ got, result }) => counted(result, `papers got ${got}`))]
+            .filter(Boolean).join("; ");
     const outcome = (result, fulltext) => batchOutcome(result, plan.folder, contentKinds(result.content, fulltext));
     return jsonTextResponse(`Went on with ${plan.runId}: ${said}.${left}\n\n${JSON.stringify({ resume: summary,
         ...(papers ? { papers: outcome(papers, plan.fulltext) } : {}),

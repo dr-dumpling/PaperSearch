@@ -11,7 +11,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from paper_search_school import cli, config, data_home, progress_reporter
+from paper_search_school.entrypoints import cli
+from paper_search_school.settings import config, data_home
+from paper_search_school.ui import progress_reporter
 
 
 class SettingsPageNotLoadedTests(unittest.TestCase):

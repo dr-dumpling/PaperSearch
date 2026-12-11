@@ -1,6 +1,6 @@
 import axios, { AxiosInstance } from 'axios';
 import { Paper, PaperFactory } from '../models/Paper.js';
-import { DownloadOptions, PaperSource, PlatformCapabilities, SearchOptions } from './PaperSource.js';
+import { DownloadOptions, PaperSource, PlatformCapabilities, SearchOptions, withSearchInfo } from './PaperSource.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
 import { logDebug } from '../utils/Logger.js';
 import { ErrorHandler } from '../infrastructure/http/ErrorHandler.js';
@@ -87,8 +87,18 @@ export class DBLPSearcher extends PaperSource {
         { context: 'DBLP search' }
       );
 
+      // DBLP answers some clients with a bot check page (HTTP 202, HTML; 2026-12-07) instead of
+      // results. It is a failure, not "nothing found"; the check is not something to get around.
+      if (!response.data || typeof response.data !== 'object' || !response.data.result) {
+        const body = typeof response.data === 'string' ? response.data : '';
+        throw new Error(/not a bot|anubis|challenge/i.test(body)
+          ? 'DBLP answered with a bot check page instead of results; it cannot be searched from here now'
+          : `DBLP answered HTTP ${response.status} without results`);
+      }
       const hits = this.asArray(response.data?.result?.hits?.hit);
-      return hits.map(hit => this.parseHit(hit)).filter((paper): paper is Paper => Boolean(paper));
+      const papers = hits.map(hit => this.parseHit(hit)).filter((paper): paper is Paper => Boolean(paper));
+      // One year goes into the query as a word; a range of years cannot, and the report says so.
+      return withSearchInfo(papers, options.year && !DBLPSearcher.oneYear(options.year) ? { notApplied: ['year'] } : {});
     } catch (error) {
       this.handleHttpError(error, 'search');
     }
@@ -107,8 +117,12 @@ export class DBLPSearcher extends PaperSource {
     if (options.author) parts.push(`author:${options.author.trim()}`);
     if (options.journal) parts.push(options.journal.trim());
     if (options.venue) parts.push(options.venue.trim());
-    if (options.year && /^\d{4}$/.test(options.year.trim())) parts.push(options.year.trim());
+    if (options.year && DBLPSearcher.oneYear(options.year)) parts.push(options.year.trim());
     return parts.filter(Boolean).join(' ');
+  }
+
+  private static oneYear(year: string): boolean {
+    return /^\d{4}$/.test(year.trim());
   }
 
   private parseHit(hit: DBLPHit): Paper | null {
@@ -126,7 +140,7 @@ export class DBLPSearcher extends PaperSource {
       authors: this.parseAuthors(info.authors?.author),
       abstract: '',
       doi,
-      publishedDate: year ? new Date(year, 0, 1) : null,
+      publishedDate: year ? new Date(Date.UTC(year, 0, 1)) : null,
       pdfUrl: '',
       url,
       source: 'dblp',

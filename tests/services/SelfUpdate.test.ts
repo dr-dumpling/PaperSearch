@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkSelf, compareVersions, globalPrefixOf, installedCopies, installSelf, npmCommand, updateSourceOf } from "../../src/management/updates/selfUpdate.js";
+import { findSystemNode, installedWithWorkBuddyNode, WORKBUDDY_NODE_NOTE, workBuddyNpm } from "../../src/management/workbuddy.js";
 import { renderDoctorTextReport } from "../../src/management/reports/index.js";
 
 // The settings window's 更新 (user, 2026-11-21: one version, one button).
@@ -163,6 +164,52 @@ describe("PaperSearch's own update", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  // Moving out of WorkBuddy's Node.js (2026-12-08): WorkBuddy's npm, and another Node.js 22 or newer on the computer.
+  it("finds WorkBuddy's npm and a system Node.js that is not WorkBuddy's", () => {
+    expect(workBuddyNpm("/Users/a/.workbuddy/binaries/node/versions/22.23.4-6/lib/node_modules/papersearch", "darwin"))
+      .toBe("/Users/a/.workbuddy/binaries/node/versions/22.23.4-6/bin/npm");
+    expect(workBuddyNpm("C:\\Users\\a\\.workbuddy\\binaries\\node\\versions\\22.23.4-6\\node_modules\\papersearch", "win32"))
+      .toBe("C:\\Users\\a\\.workbuddy\\binaries\\node\\versions\\22.23.4-6\\npm.cmd");
+    expect(workBuddyNpm("/opt/homebrew/lib/node_modules/papersearch", "darwin")).toBe("");
+    const files = new Set(["/Users/a/.workbuddy/binaries/node/versions/22.23.4-6/bin/node",
+      "/Users/a/.workbuddy/binaries/node/versions/22.23.4-6/bin/npm", "/usr/local/bin/node", "/usr/local/bin/npm",
+      "/opt/homebrew/bin/node", "/opt/homebrew/bin/npm"]);
+    const versions: Record<string, string> = { "/usr/local/bin/node": "v20.11.0", "/opt/homebrew/bin/node": "v24.1.0" };
+    const env = { PATH: "/Users/a/.workbuddy/binaries/node/versions/22.23.4-6/bin:/usr/local/bin:/usr/bin" };
+    expect(findSystemNode({ env, platform: "darwin", home: "/Users/a", exists: (p) => files.has(p), version: (n) => versions[n] }))
+      .toEqual({ node: "/opt/homebrew/bin/node", npm: "/opt/homebrew/bin/npm", version: "v24.1.0" });
+    expect(findSystemNode({ env, platform: "darwin", home: "/Users/a", exists: (p) => p.includes(".workbuddy") && files.has(p),
+      version: () => "v22.23.4" })).toBeUndefined();
+    const windows = new Set(["C:\\Program Files\\nodejs\\node.exe", "C:\\Program Files\\nodejs\\npm.cmd"]);
+    expect(findSystemNode({ env: { Path: "C:\\Users\\a\\.workbuddy\\binaries\\node\\versions\\22.23.4-6;C:\\Windows" },
+      platform: "win32", exists: (p) => windows.has(p), version: () => "v22.12.0" }))
+      .toEqual({ node: "C:\\Program Files\\nodejs\\node.exe", npm: "C:\\Program Files\\nodejs\\npm.cmd", version: "v22.12.0" });
+  });
+
+  // WorkBuddy's own Node.js: its global packages are on WorkBuddy's PATH alone (2026-12-07).
+  it("tells apart an install made with WorkBuddy's Node.js, and doctor says it works there alone", () => {
+    expect(installedWithWorkBuddyNode("/Users/a/.workbuddy/binaries/node/versions/22.23.4-6/lib/node_modules/papersearch")).toBe(true);
+    expect(installedWithWorkBuddyNode("C:\\Users\\a\\.workbuddy\\binaries\\node\\versions\\22.23.4-6\\node_modules\\papersearch")).toBe(true);
+    expect(installedWithWorkBuddyNode("/opt/homebrew/lib/node_modules/papersearch")).toBe(false);
+    expect(installedWithWorkBuddyNode("/Users/a/.workbuddy/skills/papersearch")).toBe(false);
+    const base = { config: { path: "/c", configured: 0, missing: [], entries: [] }, capabilityProfile: { entries: [] } as never, platformStatus: {} };
+    expect(renderDoctorTextReport({ ...base, workBuddyNode: WORKBUDDY_NODE_NOTE })).toContain("只有 WorkBuddy 里的 AI 能用");
+    const moved = renderDoctorTextReport({ ...base, workBuddyNode: WORKBUDDY_NODE_NOTE,
+      workBuddyMove: { workBuddyNpm: "/w/bin/npm", systemNpm: "/opt/homebrew/bin/npm", systemNodeVersion: "v24.1.0" } });
+    expect(moved).toContain("系统的 npm：/opt/homebrew/bin/npm（Node.js v24.1.0）");
+    expect(moved).toContain("WorkBuddy 的 npm：/w/bin/npm");
+    expect(renderDoctorTextReport({ ...base, workBuddyNode: WORKBUDDY_NODE_NOTE, workBuddyMove: { workBuddyNpm: "/w/bin/npm" } }))
+      .toContain("没有 WorkBuddy 以外的 Node.js 22");
+    // the Skill from WorkBuddy's marketplace: WorkBuddy updates it; no "not installed" line
+    const skills = { autoUpdate: true, locations: [], version: "0.9.1", workbuddy: { path: "/h/.workbuddy/skills/papersearch", version: "0.9.1" } };
+    const text = renderDoctorTextReport({ ...base, skills });
+    expect(text).toContain("/h/.workbuddy/skills/papersearch（WorkBuddy）：0.9.1，由 WorkBuddy 更新");
+    expect(text).not.toContain("还没有给 AI 工具安装");
+    expect(text).not.toContain("Skill 跟随命令行更新");
+    expect(renderDoctorTextReport({ ...base, skills: { ...skills, workbuddy: { ...skills.workbuddy, version: "0.9.2" } } }))
+      .toContain("PaperSearch 有新版本 0.9.2，本机版本为 0.9.1");
   });
 
   it("finds node's own npm", () => {

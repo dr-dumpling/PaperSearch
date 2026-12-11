@@ -1,14 +1,18 @@
-import { SchoolMcpClient } from "./SchoolMcpClient.js";
+import { SchoolBackendClient } from "./SchoolBackendClient.js";
 import { getConfigValue } from "../../config/ConfigService.js";
 /** The configured backend, or the one at ``command`` (a fresh install's self-check). */
 /** ``command``, else the configured backend as it is when a process starts. */
 export function createSchoolBackend(command) {
-    return new SchoolMcpClient({
+    return new SchoolBackendClient({
         command: command || (() => getConfigValue("PAPER_SEARCH_SCHOOL_EXECUTABLE")),
     });
 }
-export { browserProfileInUse, DOWNLOAD_LOCK_FILE, isStaleDownloadLock, LEGACY_SCHOOL_DATA_DIR, paperSearchDataHome, markdownProEntry, resolveDefaultSchoolProfileDir, SCHOOL_BACKEND_UTF8_ENV, schoolLoginEnv, takeDownloadLock, } from "./SchoolMcpClient.js";
-export { blockedBySite, CHALLENGE_TYPE_LABELS, schoolAttemptDetails, schoolShortReason } from "./SchoolAttempt.js";
+export { browserProfileInUse, DOWNLOAD_LOCK_FILE, isStaleDownloadLock, LEGACY_SCHOOL_DATA_DIR, paperSearchDataHome, markdownProEntry, resolveDefaultSchoolProfileDir, SCHOOL_BACKEND_UTF8_ENV, schoolLoginEnv, takeDownloadLock, } from "./SchoolBackendClient.js";
+export { blockedBySite, blockedUntriedDetails, CHALLENGE_TYPE_LABELS, schoolAttemptDetails, schoolShortReason, stoppedNote, schoolReasonDetail, schoolReasonWithDetail, supplementShortReason, unrecognisedVerification } from "./SchoolAttempt.js";
+export { backendBaseEnvironment } from "./StdioRpcClient.js";
+export { autoSignInSchools } from "./savedSignIns.js";
+export { languageOf, systemLanguage, systemLocale, WINDOW_LANGUAGES, windowLanguage } from "./windowLanguage.js";
+export { errorDetail } from "./SchoolResultNormalizer.js";
 export { CNKI_CONDITION_FIELDS, CNKI_DEGREES, CNKI_FIELDS, CNKI_MAX_CONDITIONS, CNKI_MAX_PAGES, CNKI_OPERATORS, CNKI_TYPES, isCnkiId } from "./cnki.js";
 export { SCHOOL_UPDATE_NEEDED, SCHOOL_UPDATE_NEEDED_MESSAGE } from "./types.js";
 //# sourceMappingURL=index.js.map

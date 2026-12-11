@@ -9,12 +9,12 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { classifyFailureCode } from "../../../infrastructure/runlog/failureClass.js";
+import { classifyFailureCode, pdfToCheck } from "../../../infrastructure/runlog/failureClass.js";
 import { paperSearchVersion, resolveRunLogRoot } from "../../../infrastructure/runlog/RunLedger.js";
 import { SCHOOL_UPDATE_NEEDED } from "../../../infrastructure/school/index.js";
 import { markdownPro } from "../content/markdown/pro.js";
-import { RUN_FOLDER } from "./batchFolder.js";
-import { namingOf, readCnkiRecords } from "../../cnki/records.js";
+import { RUN_FOLDER } from "../../../infrastructure/runlog/runFolder.js";
+import { namingOf, readCnkiRecords } from "../../cnki/index.js";
 /**
  * Why a paper not saved is not downloaded again: another try would end the same (user, 2026-11-24, after Nature Digest's
  * natureasia.com). Its site offers no school login (网站不提供学校登录), or no PDF (网站没有 PDF, CAA Reviews); the DOI
@@ -30,7 +30,7 @@ function notAgain(paper, otherSchool) {
     if (code === "pdf_not_offered")
         return "网站没有 PDF";
     if (code === "cnki_caj_only")
-        return "只有 CAJ 格式";
+        return "网站没有 PDF";
     if (code === "doi_not_registered")
         return "DOI 从没登记";
     const kind = code ? classifyFailureCode(code) : undefined;
@@ -59,6 +59,8 @@ const MARKDOWN_AGAIN_CODES = new Set([
     "idp_login_error", "idp_no_return_to_publisher", "captcha_required", "cloudflare_blocked", "download_timeout",
     "access_blocked", "rate_limited", "login_paused", SCHOOL_UPDATE_NEEDED, "batch_stopped", "user_skipped", "figures_missing",
     "institutional_not_run", "pmc_failed", "tables_missing", "page_not_saved",
+    // The publisher's error page where its article page was read (网站出错, said page_not_saved before 2026-12-11).
+    "publisher_temporarily_unavailable",
     // PaperSearch Pro was not installed, or could not be used then: once it is, 接着下 makes them.
     "markdown_pro_required", "markdown_pro_key_required", "markdown_pro_offline", "markdown_pro_unavailable",
 ]);
@@ -107,24 +109,30 @@ function readPapers(dir) {
             const stages = (Array.isArray(item.stages) ? item.stages : []);
             const saved = stages.find((stage) => stage.status === "ok" && !["supplements", "markdown"].includes(String(stage.stage)));
             const failed = stages.filter((stage) => stage.status === "error" && stage.code && stage.stage !== "markdown").at(-1);
+            // A PDF saved to check is saved (the user, 2026-12-11), also in a record from before, which said it failed.
+            const review = pdfToCheck(item);
+            const status = review ? "ok" : String(item.status ?? "");
             papers.push({
                 index: Number(item.index) || 0,
                 doi: String(item.doi ?? ""),
                 paperId: String(item.paperId ?? item.doi ?? ""),
                 title: String(item.title ?? ""),
-                status: String(item.status ?? ""),
+                status,
                 path: String(item.path ?? ""),
+                ...(review ? { review } : {}),
                 ...(Array.isArray(item.supplements) ? { supplements: item.supplements } : {}),
                 ...(markdown ? { markdown: { status: String(markdown.status ?? ""), ...(markdown.code ? { code: String(markdown.code) } : {}),
                         ...(siteNamed(String(markdown.message ?? "")) ? { host: siteNamed(String(markdown.message ?? "")) } : {}),
                         ...(/has no converter/i.test(String(markdown.message ?? "")) ? { untried: true } : {}),
                         ...(markdown.possiblyMissing && typeof markdown.possiblyMissing === "object" ? { possiblyMissing: markdown.possiblyMissing } : {}),
                         ...(Array.isArray(markdown.missingFigures) && markdown.missingFigures.length
-                            ? { missingFigures: markdown.missingFigures.map(String) } : {}) } } : {}),
+                            ? { missingFigures: markdown.missingFigures.map(String) } : {}),
+                        ...(typeof markdown.tablesPrepared === "string" && markdown.tablesPrepared ? { tablesPrepared: markdown.tablesPrepared } : {}) } } : {}),
                 ...(Array.isArray(item.stages) && item.stages.some((stage) => stage?.stage === "entitled_access"
                     && stage?.status === "ok") ? { byVisit: true } : {}),
-                ...(item.status === "ok" && saved ? { source: String(saved.stage) } : {}),
-                ...(item.status !== "ok" && failed ? { reason: String(failed.code) } : {}),
+                ...(status === "ok" && saved ? { source: String(saved.stage) } : {}),
+                ...(status !== "ok" && failed ? { reason: String(failed.code) } : {}),
+                ...(status !== "ok" && item.stopped === true ? { stopped: true } : {}),
                 ...(typeof version === "string" && version ? { version } : {}),
                 ...(markdown?.status === "ok" && typeof markdown.path === "string" ? { markdownFile: markdown.path } : {}),
             });
@@ -150,8 +158,10 @@ export function latestPapers(dirs) {
             const before = papers.get(key);
             // A run the user stopped before it tried this paper's files leaves what was known (2026-11-16).
             const tried = paper.supplements !== undefined && !notTried(paper.supplements);
+            // A PDF saved for review, its PDF saved since: the review is over.
+            const reviewed = before?.review && paper.status === "ok" && paper.path && !paper.review;
             papers.set(key, before?.status === "ok"
-                ? { ...before, path: paper.path || before.path,
+                ? { ...before, path: paper.path || before.path, ...(reviewed ? { review: undefined } : {}),
                     // Its PDF saved again (another batch into the same folder): where this one came from
                     // (a preprint went on listed after the published PDF replaced it, 2026-11-19).
                     ...(paper.status === "ok" && paper.source ? { source: paper.source, byVisit: paper.byVisit } : {}),
@@ -246,7 +256,8 @@ export function planResume(which, env = process.env, options = {}) {
         // No record of its files after the institutional visit for its PDF: that visit checked the
         // page and it listed none; versions before 0.6.11 did not record an empty list (2026-11-16).
         const unchecked = paper.supplements === undefined && !paper.byVisit;
-        const filesMissing = content === "both" && (unchecked
+        // Its files beside its PDF, or beside its Markdown (a batch of both without the PDF: saved for its Markdown alone).
+        const filesMissing = (content === "both" || (content === "supplements" && fulltext)) && (unchecked
             || (paper.supplements ?? []).some((file) => file.status !== "saved" && !FINAL_FILE_REASONS.has(String(file.reason ?? ""))));
         const besides = { ...item(paper), ...(paper.path ? { mainPath: paper.path } : {}) };
         if (filesMissing)

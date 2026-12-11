@@ -46,7 +46,7 @@ def test_native_inline_pdf_and_attachment_use_the_same_disk_save(tmp_path, suffi
                       else route.abort())
         page = context.new_page()
         downloader = PublisherBatchDownloader({})
-        saved, name = downloader._download_in_new_tab(page, origin + suffix)
+        saved, name = downloader.supplements._download_in_new_tab(page, origin + suffix)
         try:
             assert saved.read_bytes() == body
             assert name == ("inline.pdf" if suffix == "/inline.pdf" else "supplement.pdf")

@@ -8,6 +8,7 @@ export declare class DBLPSearcher extends PaperSource {
     downloadPdf(_paperId: string, _options?: DownloadOptions): Promise<string>;
     readPaper(_paperId: string, _options?: DownloadOptions): Promise<string>;
     private buildQuery;
+    private static oneYear;
     private parseHit;
     private parseAuthors;
     private firstValue;

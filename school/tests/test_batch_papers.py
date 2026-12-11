@@ -9,10 +9,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from paper_search_school import progress_capsule as capsule
-from paper_search_school import progress_reporter as pr
-from paper_search_school import progress_view as pv
-from paper_search_school import server
+from paper_search_school.ui import progress_capsule as capsule
+from paper_search_school.ui import progress_reporter as pr
+from paper_search_school.ui import progress_view as pv
+from paper_search_school.entrypoints import server
 
 
 def paper(index, state, **fields):
@@ -59,10 +59,11 @@ class SyncPapersTests(unittest.TestCase):
     def test_a_page_from_a_site_not_yet_supported_is_kept_with_its_note(self):
         # ard.eular.org before its rules (user, 2026-11-16).
         pr.sync_papers("b1", "/papers", [
-            paper(1, "ok", markdown_cls="unsupported", markdown_reason="内容不完整", markdown_host="ard.eular.org",
+            paper(1, "ok", markdown_cls="unsupported", markdown_reason="图或表没取到", markdown_host="ard.eular.org",
                   markdown_saved=False, markdown_note="ard.eular.org · 不完整：参考文献少 1 条",
                   markdown_report="/runs/r/records/10.1000_1_markdown-report.json"),
             paper(2, "ok", markdown_host="ard.eular.org", markdown_saved=True),
+            # An older PaperSearch's wording (2026-12-11 merged): said as now.
             paper(3, "failed", cls="unsupported", reason="网站暂不支持转换", markdown_host="ard.eular.org",
                   markdown_skipped=True, markdown_report="relative_markdown-report.json"),
             paper(4, "ok", markdown_host="not a host", markdown_report="/etc/passwd"),
@@ -71,11 +72,11 @@ class SyncPapersTests(unittest.TestCase):
         ])
         papers = self.listed()["papers"]
         self.assertEqual({k: v for k, v in papers["1"].items() if k.startswith("markdown")}, {
-            "markdown_cls": "unsupported", "markdown_reason": "内容不完整", "markdown_host": "ard.eular.org",
+            "markdown_cls": "unsupported", "markdown_reason": "图或表没取到", "markdown_host": "ard.eular.org",
             "markdown_saved": False, "markdown_note": "ard.eular.org · 不完整：参考文献少 1 条",
             "markdown_report": "/runs/r/records/10.1000_1_markdown-report.json"})
         self.assertEqual((papers["2"]["markdown_saved"], "markdown_reason" in papers["2"]), (True, False))
-        self.assertEqual((papers["3"]["markdown_skipped"], "markdown_report" in papers["3"]), (True, False))
+        self.assertEqual((papers["3"]["markdown_skipped"], "markdown_report" in papers["3"], papers["3"]["reason"]), (True, False, "网站暂未适配"))
         self.assertFalse([k for k in papers["4"] if k.startswith("markdown")])
         self.assertEqual(papers["5"]["markdown_rules"], "Atypon")
         self.assertEqual((papers["6"]["markdown_doubt_reason"], papers["6"]["markdown_doubt_note"]), ("参考文献可能不全", "可能缺：参考文献少 2 条"))
@@ -242,6 +243,11 @@ class PaperListsTests(unittest.TestCase):
         self.assertEqual((shown["markdown_doubtful"], shown["doubt_groups"][0]["reason"], shown["doubt_groups"][0]["papers"][0]["where"]),
                          (1, "正文可能不全", "可能缺：正文缺约 15%"))
         self.assertEqual(pv.summary_view({})["doubt_groups"], [])
+        # A PDF its first page did not confirm: saved, a section of its own too (PDF 待核对, user 2026-12-11).
+        shown = pv.summary_view({"pdf_reviews": [{"reason": "首页没认出这篇", "note": "", "title": "C", "journal": "Spine", "doi": "10.1000/5"}]})
+        self.assertEqual((shown["pdf_to_review"], shown["review_groups"][0]["cls"], shown["review_groups"][0]["reason"],
+                          shown["review_groups"][0]["papers"][0]["where"]), (1, "doubt", "首页没认出这篇", "Spine"))
+        self.assertEqual((pv.summary_view({})["review_groups"], pv.summary_view({})["pdf_to_review"]), ([], 0))
 
     def test_a_batch_of_the_markdown_alone_flags_the_failed_group_of_a_site_not_yet_supported(self):
         note = "journals.example.org · 没有规则能读出正文"
@@ -287,6 +293,15 @@ class PaperListsTests(unittest.TestCase):
         self.assertEqual([(g["label"], g["count"]) for g in lists["ok"]["groups"]],
                          [("补上补充材料", 1), ("没有补充材料（已核对）", 2)])
         self.assertEqual([p["where"] for p in lists["ok"]["groups"][1]["papers"]], ["Nature · 没有补充材料", "没有补充材料"])
+
+    def test_a_resume_lists_the_pdf_its_first_batch_saved_beside_the_files_of_the_others(self):
+        # D4, Windows 2026-12-10: 接着下 saved one PDF, then the files and Markdown of six papers saved before; 成功 listed
+        # the six alone (补上补充材料 5, 没有补充材料（已核对） 1), the PDF of 10.1016/j.joca.2025.12.009 left out.
+        lists = self.lists(paper(1, "ok", via="机构下载"), *(paper(n, "ok", supplements_saved=1) for n in range(2, 7)),
+                           paper(7, "ok", supplements_saved=0))
+        self.assertEqual(lists["ok"]["count"], 7)
+        self.assertEqual([(g["label"], g["count"]) for g in lists["ok"]["groups"]],
+                         [("补上补充材料", 5), ("没有补充材料（已核对）", 1), ("机构下载", 1)])
 
     def test_another_batchs_papers_are_not_shown(self):
         self.assertEqual(self.lists(paper(1, "ok"), state={**self.state, "batch_id": "b2"}), {})

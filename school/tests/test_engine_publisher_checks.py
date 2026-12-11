@@ -58,7 +58,7 @@ def _reads_profile_name(node: ast.AST) -> bool:
 def engine_checks() -> dict[tuple[str, int], set[str]]:
     words = publisher_words()
     checks: dict[tuple[str, int], set[str]] = {}
-    for path in sorted(ENGINE.glob("*.py")):
+    for path in sorted(ENGINE.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         docstrings = _docstrings(tree)
         for node in ast.walk(tree):

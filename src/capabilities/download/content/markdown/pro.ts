@@ -10,9 +10,9 @@ import { dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { USER_AGENT } from "../../../../config/constants.js";
 import { proFeatures } from "../../../../config/edition.js";
-import { markdownProEntry, paperSearchDataHome } from "../../../../infrastructure/school/index.js";
+import { autoSignInSchools, markdownProEntry, paperSearchDataHome } from "../../../../infrastructure/school/index.js";
 import type { CapturedFulltextPage } from "../../types.js";
-import { pmcidForDoi } from "../pdf/open/pmcCloud.js";
+import { pmcidForDoi } from "../../../../platforms/pmcCloud.js";
 import type { FulltextOutcome, FulltextRequest } from "./types.js";
 
 /** Raised when ``ProHost`` or ``MarkdownPro`` changes; Pro says which one it was built for. */
@@ -132,11 +132,39 @@ export function markdownBlocked(pro: MarkdownPro | undefined = current): { code:
     : { code: access.code || "markdown_pro_unavailable", message: access.message || "PaperSearch Pro cannot be used now." };
 }
 
-/** Where the backend finds Pro's school sign-in (school/paper_search_school/school_login.py). */
+/** Where the backend finds Pro's school sign-in (school/paper_search_school/schools/school_login.py). */
 export const SCHOOL_LOGIN_ENV = "PAPER_SEARCH_PRO_SCHOOL_LOGIN";
-/** Maintainers testing a school Pro lists as still being tested. */
-export const SCHOOL_LOGIN_TRIAL_ENV = "PAPER_SEARCH_SCHOOL_LOGIN_TRIAL";
 export const SCHOOL_LOGIN_API = 1;
+/**
+ * For the backend and its windows: why Pro's school sign-in is not given to it this time (a code: markdown_pro_required,
+ * markdown_pro_offline, markdown_pro_key_required …, school_login_api), set only while schools have their auto sign-in
+ * on (settings audit, 2026-12-11: it stopped without a word).
+ */
+export const SCHOOL_LOGIN_OFF_ENV = "PAPER_SEARCH_PRO_SCHOOL_LOGIN_OFF";
+
+/** Saved schools whose auto sign-in this command cannot give the backend, and why (prepareProSchoolLogin). */
+let signInOff: { schools: number; why: string } | undefined;
+
+/**
+ * Pro's school sign-in left out this time while schools have their account saved with auto sign-in on (Pro not
+ * installed, its access lapsed: offline past its grace, expired; another interface): the line saying so, for the
+ * command's output and a batch's first lines; undefined otherwise, or before prepareProSchoolLogin.
+ */
+export function proSchoolLoginNotice(): string | undefined {
+  return signInOff ? `${signInOff.schools} 所学校存了账号、开着自动登录，这次不会自动填写：${signInOff.why}。`
+    + "遇到学校登录页时请在浏览器里自己登录。" : undefined;
+}
+
+/** Why Pro's school sign-in cannot be given now, as the notice says it and as the backend is told; undefined when it can. */
+function signInBlocked(pro: MarkdownPro | undefined): { code: string; why: string } | undefined {
+  if (!pro) return { code: MARKDOWN_PRO_REQUIRED, why: "PaperSearch Pro 没有安装" };
+  const blocked = markdownBlocked(pro);
+  if (blocked) return { code: blocked.code, why: `PaperSearch Pro 暂不可用（${blocked.message}）` };
+  if (pro.schoolLogin?.apiVersion !== SCHOOL_LOGIN_API) {
+    return { code: "school_login_api", why: "这个 PaperSearch Pro 和这个版本的 PaperSearch 不配套，更新 Pro 后恢复（paper-search pro install）" };
+  }
+  return undefined;
+}
 
 /**
  * Pro's school sign-in, for the backend this command starts: its package (the general rules, its
@@ -146,8 +174,20 @@ export const SCHOOL_LOGIN_API = 1;
  */
 export async function prepareProSchoolLogin(env: Record<string, string | undefined> = process.env): Promise<string | undefined> {
   delete env[SCHOOL_LOGIN_ENV];
+  delete env[SCHOOL_LOGIN_OFF_ENV];
+  signInOff = undefined;
   const pro = await loadMarkdownPro();
-  if (!pro || markdownBlocked(pro) || pro.schoolLogin?.apiVersion !== SCHOOL_LOGIN_API) return undefined;
+  const blocked = signInBlocked(pro);
+  if (blocked) {
+    // Said only where it changes something: schools whose sign-in would have been filled in.
+    const schools = proFeatures() ? autoSignInSchools(env) : 0;
+    if (schools) {
+      signInOff = { schools, why: blocked.why };
+      env[SCHOOL_LOGIN_OFF_ENV] = blocked.code;
+    }
+    return undefined;
+  }
+  if (!pro?.schoolLogin) return undefined;
   const folder = join(dirname(proEntry(env)), "school");
   const files = pro.schoolLogin.files();
   const there = existsSync(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true })

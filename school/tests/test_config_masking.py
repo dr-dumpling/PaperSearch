@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from paper_search_school import config as config_mod
-from paper_search_school.config import get_config_safe, mask_config_value
+from paper_search_school.settings import config as config_mod
+from paper_search_school.settings.config import get_config_safe, mask_config_value
 
 
 def test_mask_sensitive_key():

@@ -8,11 +8,85 @@ from __future__ import annotations
 import re
 import time
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urlparse, urlunparse
 
 from ...engine.fulltext_page import MATHJAX_SOURCES_JS
-from ...engine.router import _append_mdpi_candidates
+from ...engine.router import _append_candidate, _clean
 from ..base import PublisherAdapter, SupplementLink, register
+
+
+MDPI_ISSN_JOURNAL_CODES = {
+    "1424-8220": "s",
+    "1660-4601": "ijerph",
+    "1996-1073": "en",
+    "2071-1050": "su",
+    "2072-4292": "rs",
+    "2073-4441": "w",
+    "2077-0375": "membranes",
+    "2227-7390": "math",
+    "2304-8158": "foods",
+}
+
+
+MDPI_JOURNAL_CODE_ISSNS = {
+    journal_code: issn
+    for issn, journal_code in MDPI_ISSN_JOURNAL_CODES.items()
+}
+
+
+MDPI_NUMERIC_PATH_RE = re.compile(r"/[0-9]{4}-[0-9Xx]{3,4}/[0-9]+/[0-9]+/[0-9]+$")
+
+
+def _append_mdpi_candidates(candidates: list[str], doi: str, source_url: str) -> None:
+    source_pdf = _mdpi_pdf_url_from_landing_url(source_url)
+    if source_pdf:
+        _append_candidate(candidates, source_pdf)
+    derived_landing = _mdpi_landing_url_from_doi(doi)
+    derived_pdf = _mdpi_pdf_url_from_landing_url(derived_landing)
+    if derived_pdf:
+        _append_candidate(candidates, derived_pdf)
+
+
+def _mdpi_pdf_url_from_landing_url(url: str | None) -> str:
+    candidate = _clean(url)
+    if not candidate:
+        return ""
+    parsed = urlparse(candidate)
+    host = (parsed.hostname or "").lower()
+    if host not in {"www.mdpi.com", "mdpi.com"}:
+        return ""
+    path = parsed.path.rstrip("/")
+    if not path:
+        return ""
+    if path.endswith("/pdf") or "/pdf/" in path:
+        return urlunparse(parsed._replace(path=path, query=""))
+    if not MDPI_NUMERIC_PATH_RE.fullmatch(path):
+        return ""
+    return urlunparse(parsed._replace(path=f"{path}/pdf", query=""))
+
+
+def _mdpi_landing_url_from_doi(doi: str) -> str:
+    normalized = doi.strip().lower()
+    if not normalized.startswith("10.3390/") or "/" not in normalized:
+        return ""
+    suffix = normalized.split("/", 1)[1]
+    for journal_code in sorted(MDPI_JOURNAL_CODE_ISSNS, key=len, reverse=True):
+        if not suffix.startswith(journal_code):
+            continue
+        encoded = suffix[len(journal_code):]
+        if len(encoded) < 7 or not encoded.isdigit():
+            continue
+        volume = encoded[:-6]
+        issue = encoded[-6:-4]
+        article_number = encoded[-4:]
+        if not volume:
+            continue
+        return (
+            f"https://www.mdpi.com/{MDPI_JOURNAL_CODE_ISSNS[journal_code]}/"
+            f"{int(volume)}/{int(issue)}/{int(article_number)}"
+        )
+    return ""
+
 
 _SUPPLEMENT_ROWS_JS = """() => ({
     doi: document.querySelector('meta[name="citation_doi"]')?.content || '',

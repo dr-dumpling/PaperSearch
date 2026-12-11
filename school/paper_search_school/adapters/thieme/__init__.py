@@ -18,9 +18,21 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlencode, urljoin, urlparse
 
 from ...engine.fulltext_page import MATHJAX_SOURCES_JS, paragraph_text_js
-from ...engine.router import is_thieme_article_pdf_url
 from ...engine.batch_common import _is_browser_error, open_page
 from ..base import PublisherAdapter, SupplementLink, register
+
+
+def is_thieme_article_pdf_url(url: str, doi: str = "") -> bool:
+    """Exclude account/reset URLs that merely carry a PDF return address."""
+    parsed = urlparse(url.strip())
+    # Any DOI: Thieme's own 10.1055 and those of the journals it took over (Schattauer's 10.1160).
+    match = re.fullmatch(r"/products/ejournals/pdf/(10\.\d{4,9}/[^/]+)\.pdf",
+                         unquote(parsed.path).lower())
+    return (parsed.scheme == "https" and not parsed.username and not parsed.password
+            and parsed.netloc.lower() in {"www.thieme-connect.de", "thieme-connect.de",
+                                          "www.thieme-connect.com", "thieme-connect.com"}
+            and match is not None and (not doi or match[1] == doi.strip().lower()))
+
 
 _HOSTS = frozenset({"thieme-connect.de", "www.thieme-connect.de", "thieme-connect.com", "www.thieme-connect.com"})
 
@@ -103,7 +115,7 @@ class ThiemeAdapter(PublisherAdapter):
                 and bool(re.fullmatch(r"/products/ejournals/(?:abstract|fulltext|pdf)/10\.\d{4,9}/[^/]+", parsed.path)))
 
     def is_article_pdf_url(self, url: str, doi: str = "") -> bool | None:
-        return is_thieme_article_pdf_url(url, doi) and not self.d._is_supplementary_url(url)
+        return is_thieme_article_pdf_url(url, doi) and not self.ctx.article.pdf.is_supplementary_url(url)
 
     def is_institution_chooser(self, url: str) -> bool:
         """The Shibboleth search and federation chooser on profile.thieme.de
@@ -115,7 +127,6 @@ class ThiemeAdapter(PublisherAdapter):
 
     def own_institution_entry(self, page: Any, result: Any) -> bool | None:
         """The official federation links, followed from the article to the chooser; never account forms."""
-        d = self.d
         if result is None:
             return False
         current = urlparse(str(page.url))
@@ -135,7 +146,7 @@ class ThiemeAdapter(PublisherAdapter):
             return ""
 
         if current.hostname != "profile.thieme.de":
-            if not (d._is_success_article_url(str(page.url)) and d._url_matches_record(str(page.url), result.doi)):
+            if not (self.ctx.article.identity.is_success_article_url(str(page.url)) and self.ctx.article.identity.url_matches_record(str(page.url), result.doi)):
                 return False
             login = observed_link(login_path, visible=False)
             if not login:
@@ -169,7 +180,7 @@ class ThiemeAdapter(PublisherAdapter):
         current = urlparse(str(page.url))
         if (current.scheme == "https" and current.netloc == "profile.thieme.de"
                 and current.path == chooser_path):
-            d._event(result, "sso_entry_clicked", "thieme-official-federation-entry")
+            self.ctx.article.events.event(result, "sso_entry_clicked", "thieme-official-federation-entry")
             return True
         return False
 
@@ -178,16 +189,15 @@ class ThiemeAdapter(PublisherAdapter):
     CONTINUE_TRIES = 3
     CONTINUE_GAP_SEC = 5
 
-    def choose_institution(self, page: Any, result: Any) -> bool | None:
+    def choose_institution(self, page: Any, result: Any, login: Any) -> bool | None:
         """On the federation chooser: the school's federation as Thieme names it,
         then the form's own Continue, again while the page stays on this step
         (``CONTINUE_TRIES``)."""
-        d = self.d
         current = urlparse(str(page.url))
         if (current.scheme != "https" or current.netloc != "profile.thieme.de"
                 or current.path != "/HTML/sso/ejournals/shibboleth.htm"):
             return False
-        ours = d.federation
+        ours = self.ctx.article.places.federation
         federation = page.locator("select#federation")
         if ours is None or not federation.is_visible():
             return False
@@ -199,17 +209,17 @@ class ThiemeAdapter(PublisherAdapter):
             # Changed by the user only on the very page where the federation was chosen: Thieme
             # reloads the step with its first federation selected after a Continue
             # (2026-11-02), a new page chosen again (the engine's one rule).
-            here = d._federation_choice_page(page, result)
+            here = login.federation_choice_page(page, result)
             if here is None:
                 return False
             federation.select_option(label=label, timeout=5_000)
-            d._federation_chosen(result, here, ours.code)
+            login.federation_chosen(result, here, ours.code)
         # Only the form's own fields: a cookie panel's search box (OneTrust's vendor
         # search on this page, 2026-11-02) is not the page asking for the school.
         school_box = federation.locator("xpath=ancestor::form[1]").locator(
             "input[type='text']:visible, input[type='search']:visible, input:not([type]):visible")
         pressed = sum(event["state"] == "institution_federation_continue" for event in result.events)
-        if (d.institution_query and not school_box.count() and pressed < self.CONTINUE_TRIES
+        if (self.ctx.settings.institution_query and not school_box.count() and pressed < self.CONTINUE_TRIES
                 and time.time() - getattr(result, "_federation_continue_at", 0.0) >= self.CONTINUE_GAP_SEC):
             # Automated policy: on the federation-only step the form's own
             # Continue leads to the institution list, where the configured
@@ -219,13 +229,13 @@ class ThiemeAdapter(PublisherAdapter):
                 "button:has-text('Continue'), input[type='submit'][value='Continue']").first
             try:
                 if (button.is_visible(timeout=1_500) is True
-                        and d._click_control(page, button, result, "Thieme federation Continue")):
+                        and self.ctx.webpage.controls.click_control(page, button, result, "Thieme federation Continue")):
                     result._federation_continue_at = time.time()
-                    d._event(result, "institution_federation_continue", ours.code)
+                    self.ctx.article.events.event(result, "institution_federation_continue", ours.code)
                     return True
             except Exception as exc:
                 if not _is_browser_error(exc):
                     raise
         if not any(event["state"] == "institution_selection_required" for event in result.events):
-            d._event(result, "institution_selection_required", ours.code)
+            self.ctx.article.events.event(result, "institution_selection_required", ours.code)
         return changed

@@ -20,8 +20,8 @@ paper-search run get_paper_citations --arg doi="10.1038/nature12373" --pretty
 # 期刊影响因子和分区（需要 EasyScholar key）
 paper-search journal-metrics "Nature" "BMJ" --pretty
 
-# 在正文里找 Methods 写法（需要 Semantic Scholar key）
-paper-search run search_semantic_snippets --arg query="propensity score matching" --arg limit=3 --pretty
+# 在正文里找 Methods 写法（要 Sciverse 或 Semantic Scholar 的 key，推荐 Sciverse）
+paper-search run search_snippets --arg query="propensity score matching" --arg limit=3 --pretty
 
 # 下载一篇
 paper-search download "<DOI>" --platform crossref
@@ -52,12 +52,12 @@ paper-search run zotero_save --json-args '{"folder":"<下载文件夹>","collect
 │    └─ 确认条目、需要全文 → 转到下面的“下载”
 ├─ 查施引文献、参考文献 → paper-search run get_paper_citations / get_paper_references
 ├─ 查影响因子、分区 → paper-search journal-metrics（需要 EasyScholar key）
-├─ 找 Methods 写法、参数 → paper-search run search_semantic_snippets（需要 Semantic Scholar key）
+├─ 找 Methods 写法、参数 → paper-search run search_snippets（要 Sciverse 或 Semantic Scholar 的 key）
 ├─ 存进 Zotero、找缺 PDF 的条目 → paper-search zotero / run zotero_*（本机的 Zotero）
 │
 └─ 下载正文、补充材料 → paper-search download / run download_with_fallback / run download_batch
      同一个下载命令，按顺序尝试：
-     ├─ ① 开放下载（默认就有）：来源自带的下载、PMC、Unpaywall、出版社接口
+     ├─ ① 开放下载（默认就有）：来源自带的下载、PMC、Unpaywall、DOI 指向的记录页、出版社接口
      ├─ ② Sci-Hub 兜底（默认开启，可关闭；只查 2021 年及以前发表的论文）
      ├─ ③ 机构下载（桌面扩展）：浏览器经学校所属的学术身份联盟或 OpenAthens 登录你的学校，在出版社网站取 PDF 和补充材料
      ├─ ④ arXiv 预印本：前面都没拿到正式发表版时才用，并标明是预印本
@@ -71,7 +71,7 @@ paper-search run zotero_save --json-args '{"folder":"<下载文件夹>","collect
 |---|---|---|
 | 能不能直接用 | 装好就能用 | 要另外安装：`paper-search school install` |
 | 能拿到什么 | 开放获取的正文 | 你的学校订阅的正文；有规则的出版社还能取补充材料 |
-| 怎么拿 | 程序直接下载，通常几秒，不用登录：来源自带的下载、元数据里的 PDF 地址、PubMed Central、Unpaywall、出版社接口（你自己的 Elsevier/Springer key）；最后是默认开启的 Sci-Hub 兜底（只查 2021 年及以前发表的论文） | 打开 Chrome，经学校所属的学术身份联盟或 OpenAthens 登录你的学校，在出版社网站上取 PDF |
+| 怎么拿 | 程序直接下载，通常几秒，不用登录：来源自带的下载、元数据里的 PDF 地址、PubMed Central、Unpaywall、DOI 指向的记录页（Zenodo、各大学机构仓储等）、出版社接口（你自己的 Elsevier/Springer key）；最后是默认开启的 Sci-Hub 兜底（只查 2021 年及以前发表的论文） | 打开 Chrome，经学校所属的学术身份联盟或 OpenAthens 登录你的学校，在出版社网站上取 PDF |
 | 你要做的事 | 无 | 在浏览器里登录学校；程序自动过验证，需要人工接管时再按提示操作 |
 
 两种方式用同一个下载命令：先试开放下载，拿不到时，装了桌面扩展才继续用学校权限。
@@ -91,25 +91,51 @@ paper-search run zotero_save --json-args '{"folder":"<下载文件夹>","collect
 
 ## 检索来源
 
+按学科检索时（`--sources <学科>`，用 AI 检索时它按问题自动选），各学科查这些来源：
+
+| 学科 | `--sources` | 查哪些来源 |
+|---|---|---|
+| 医学、生命科学 | `medicine` | PubMed、Europe PMC、PubMed Central、OpenAlex、Crossref |
+| 计算机、人工智能 | `cs` | OpenAlex、arXiv、OpenReview、ACM、Crossref、Semantic Scholar* |
+| 工程 | `engineering` | OpenAlex、Crossref、OSTI、arXiv、engrXiv、TechRxiv、DOAJ、IEEE Xplore* |
+| 物理 | `physics` | arXiv、OpenAlex、Crossref、OSTI |
+| 数学 | `math` | arXiv、OpenAlex、Crossref |
+| 化学、材料 | `chemistry` | OpenAlex、Crossref、ChemRxiv、OSTI、DOAJ |
+| 经济、金融、管理 | `economics` | EconBiz、SSRN、NBER、OpenAlex、arXiv、Crossref |
+| 社科、心理、法学 | `social` | OpenAlex、Crossref、OSF 预印本、SSRN、DOAJ |
+| 教育 | `education` | ERIC、EdArXiv、OpenAlex、Crossref、DOAJ |
+| 人文（历史、哲学、艺术、文学） | `humanities` | OpenAlex、Crossref、HAL、DOAJ、CORE |
+| 跨学科或不确定 | `general` | Crossref、OpenAlex、CORE、OpenAIRE、DOAJ、Semantic Scholar* |
+
+带 * 的要配 key，没配时不查。
+
 | 类别 | 来源 | 需要的 API key |
 |---|---|---|
-| 综合学术元数据 | Crossref、OpenAlex、Semantic Scholar、Google Scholar | 不需要（Semantic Scholar 的正文片段检索需要） |
+| 综合学术元数据 | Crossref、OpenAlex、CORE、OpenAIRE、DOAJ、Semantic Scholar、Google Scholar | 不需要（OpenAlex 不配 key 每天约 100 次，免费 key 是 10 倍；Semantic Scholar 不配 key 基本查不了，正文片段检索也要 key） |
 | 生物医学 | PubMed、PubMed Central、Europe PMC | 不需要（PubMed key 可提高限额） |
-| 预印本和会议稿 | arXiv、bioRxiv、medRxiv、OpenReview、IACR ePrint | 不需要 |
-| 计算机和工程 | DBLP、ACM、USENIX | 不需要 |
-| 开放获取和仓储 | CORE、OpenAIRE、Unpaywall | Unpaywall 填邮箱；CORE、OpenAIRE 可选 |
+| 工程、物理、化学 | OSTI、arXiv、engrXiv、TechRxiv、ChemRxiv；IEEE Xplore | 不需要；IEEE 要 key |
+| 计算机 | arXiv、OpenReview、ACM、DBLP、USENIX、IACR ePrint | 不需要 |
+| 经济、金融、管理 | EconBiz、SSRN、NBER | 不需要 |
+| 社科、心理、法学、教育 | ERIC、OSF 预印本（SocArXiv、PsyArXiv、EdArXiv、LawArXiv） | 不需要 |
+| 人文与开放存档 | HAL、DOAJ、CORE | 不需要 |
+| 其他预印本 | bioRxiv、medRxiv、Preprints.org、Research Square | 不需要 |
 | 出版社和引文库 | ScienceDirect、Scopus、Springer Nature、IEEE Xplore、Web of Science | 需要各自的 key（ScienceDirect、Scopus 共用 Elsevier key） |
+| 只按 DOI 查 | Unpaywall | 填邮箱 |
 | 期刊指标 | EasyScholar | 需要 |
 
+- 按学科检索：`--sources engineering` 查工程类的来源，其他学科是 `general`、`medicine`、`cs`、`physics`、`math`、`chemistry`、`economics`、`social`、`education`、`humanities`。用 AI 检索时，它按你的问题选学科。
+- SSRN、NBER、engrXiv、TechRxiv、ChemRxiv、Preprints.org、Research Square 和 ACM 经 Crossref 按出版方查，有标题、作者、摘要，按相关度排序。
 - 不需要 key 的来源已经收录了各大出版社的论文；配了 key，多的是出版社自己的检索入口。
 - 单个来源用 `--platform`，多个用 `--sources a,b,c`；`--sources no-key` 是不需要任何 key 的组合（Crossref、PubMed、Europe PMC、arXiv、OpenReview）。
-- Google Scholar 是网页解析，容易触发验证，不在 `--sources all` 里；需要时用 `--platform googlescholar`。
+- 每次检索先说合并重复后共多少篇，再逐个来源说明命中多少、取的是哪些（默认按相关度取最靠前的，OSTI 只能取最新的）；没查成的来源列出原因（被限速、超时等）；还有更多结果时说明每个来源先取了多少篇。没配 key 的来源不在汇报里提。
+- 要最新的或被引最多的，加 `--sort-by date` 或 `--sort-by citations`（用 AI 检索时直接说“要最新的”即可）；不支持这种排序的来源照常按相关度取，汇报里会写明。
+- Google Scholar、DBLP 常出验证页（USENIX 经 DBLP 查），不在 `--sources all` 里；需要时用 `--platform googlescholar`、`--platform dblp`。
 - 多个来源返回同一篇论文时按 DOI 合并；arXiv 预印本和正式发表版有明确 DOI 关联时，保留正式发表记录。
 - Sci-Hub 不是检索来源，只在下载时按 DOI 兜底。
 
 ## Agent Skill
 
-Skill 随 npm 包发布（`skills/paper-search/`），全英文，开头有整体逻辑图，按需读这些参考文件：功能路由与开放下载的各个渠道、命令约定、配置（“请开始配置”）、管理命令、机构下载的安装和使用、[出版社支持表](../skills/paper-search/references/publisher-support.md)、[学术联盟支持表](../skills/paper-search/references/federation-support.md)、Zotero、排障。它只告诉 AI 怎么调用 `paper-search`，不保存 key、Cookie 或账号。
+Skill 随 npm 包发布（`skills/paper-search/`），全英文，开头有整体逻辑图，按需读这些参考文件：功能路由与开放下载的各个渠道、命令约定、检索来源与学科组合、配置（“请开始配置”）、管理命令、机构下载的安装和使用、[出版社支持表](../skills/paper-search/references/publisher-support.md)、[学术联盟支持表](../skills/paper-search/references/federation-support.md)、Zotero、排障。它只告诉 AI 怎么调用 `paper-search`，不保存 key、Cookie 或账号。
 
 单独安装 Skill（需要 Node.js 22 或以上），运行后选你用的 AI 工具：
 
@@ -144,8 +170,10 @@ paper-search skills update
 | `paper-search search` | 检索论文元数据 |
 | `paper-search journal-metrics` | 期刊指标（EasyScholar） |
 | `paper-search download` | 下载已核验论文的 PDF |
+| `paper-search cnki` | 在知网检索、下载中文文献（`cnki search`、`cnki download`；需装桌面扩展） |
 | `paper-search run <工具>` | 精确调用某个工具，参数用 `--arg` 或 `--json-args` |
 | `paper-search failures` | 汇总下载失败的原因 |
+| `paper-search runs` | 最近的下载运行；`paper-search runs show latest --format text` 逐篇列出每一步的结果和用时，正在进行的批量显示已完成几篇 |
 | `paper-search update check` | 检查是否有新版本 |
 | `paper-search update install` | 更新到新版本（也可以在设置窗口“关于”页点“更新到”，一次更新全部组件） |
 | `paper-search update notes` | 每个版本改了什么，一版一句（`--since 0.8.2` 列出某版之后的；`0.8.3 --full` 看那一版的完整说明）；设置窗口“关于”页检查更新后的“更新内容”也是这些 |
@@ -154,14 +182,14 @@ paper-search skills update
 | `paper-search setup` / `config` | 配置 key、Skill 和扩展 |
 | `paper-search settings` | 打开设置窗口：下载文件夹、等待和提醒、API key、Zotero（需装桌面扩展） |
 | `paper-search uninstall` | 卸载：先列出要删的内容（桌面扩展和学校登录状态、运行记录、配置和 API key、各 AI 工具里的 Skill），确认后一次删完；下载的论文不动；`--dry-run` 只列出不删 |
-| `paper-search doctor` | 健康检查：配置、可用功能、Skill 和扩展的状态 |
+| `paper-search doctor` | 健康检查：配置、可用功能、Skill 和扩展的状态、联网方式（直连还是经代理） |
 | `paper-search status` | 各检索来源能不能用；`--validate` 实际测试已填的 key |
 | `paper-search diagnostics` | 各项功能需要哪些 key 和设置、哪些已经填好 |
 | `paper-search skills` | Skill 的状态、差异和更新 |
 | `paper-search smoke` | 离线或真实的自检 |
 | `paper-search tools` | 列出所有工具名和参数 |
 
-命令默认输出 JSON，`--pretty` 排版，`--format text` 输出给人看的报告。完整命令见 `paper-search tools --pretty` 或 [命令约定](../skills/paper-search/references/cli-contract.md)。
+命令默认输出 JSON，`--pretty` 排版，`--format text` 输出给人看的报告。完整命令见 `paper-search tools --pretty` 或 [命令约定](../skills/paper-search/references/cli-contract.md)；某个命令的写法和全部参数：`paper-search <命令> --help`（或 `paper-search help <命令>`）。
 
 ## 其他设置
 
@@ -171,7 +199,7 @@ paper-search skills update
 |---|---|---|
 | `DEFAULT_DOWNLOAD_PATH` | 下载的论文默认存放的文件夹 | 系统“下载”文件夹里的 `PaperSearch`（Mac 上是 `~/Downloads/PaperSearch`，Windows 上是 `C:\Users\<用户名>\Downloads\PaperSearch`）；也可以在设置窗口的“下载”页改 |
 | `PAPER_SEARCH_UNPAYWALL_EMAIL`、`CROSSREF_MAILTO` | Unpaywall 按 DOI 找开放获取 PDF、Crossref 优先通道要用的联系邮箱 | `paper-search setup` 留空时自动生成；也可以在设置窗口填 |
-| `HTTP_PROXY`、`HTTPS_PROXY` | 检索和下载请求走的代理 | 不设置 |
+| `HTTP_PROXY`、`HTTPS_PROXY` | 检索和开放下载走的代理；环境变量 `NO_PROXY` 里列出的网站直接连接。学校订阅下载的浏览器用系统代理 | 不设置 |
 | `GOOGLE_SCHOLAR_PROXY_URL` | Google Scholar 的出口代理；直连反复被拦时，用有授权的代理 | 不设置 |
 | `PAPER_SEARCH_SKILL_AUTO_UPDATE` | 设为 `false` 时，升级后不再自动更新已安装的 Skill | 开启 |
 | `PAPER_SEARCH_SCHOOL_AUTO_UPDATE` | 设为 `false` 时，升级后不再自动更新桌面扩展，改为自己运行 `paper-search school update` | 开启 |

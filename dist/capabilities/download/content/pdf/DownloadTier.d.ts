@@ -1,4 +1,4 @@
-import type { Searchers } from "../../../../core/searchers.js";
+import type { Searchers } from "../../../../registry/searchers.js";
 import type { CapturedFulltextPage, DownloadBatchPosition, SupplementFile } from "../../types.js";
 export interface DownloadTier {
     id: string;
@@ -59,6 +59,11 @@ export interface DownloadTierResult {
     schools?: number;
     /** Details for the local run ledger only; never copied into attempts. */
     trace?: Record<string, unknown>;
+    /**
+     * doi_landing: what the record the DOI leads to says of the paper (DataCite's journal or repository, date, title),
+     * for its file's name when the indexes that named it before the download knew nothing of it.
+     */
+    naming?: import("../../outputLayout.js").OutputMetadata;
     supplements?: SupplementFile[];
     fulltextPage?: CapturedFulltextPage;
     /** The article page was read on the visit that took the PDF and showed no full text. */

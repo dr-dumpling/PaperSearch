@@ -6,27 +6,29 @@ import { createInterface as createPromiseInterface } from "readline/promises";
 import { emitKeypressEvents } from "readline";
 import { toolList } from "./core/tools.js";
 import { proFeatures, proFeaturesOf, setPackageProFeatures } from "./config/edition.js";
-import { initializeSearchers } from "./core/searchers.js";
+import { initializeSearchers } from "./registry/searchers.js";
 import { handleToolCall } from "./core/handleToolCall.js";
 import { diagnoseError, diagnoseToolResult, diagnosticContextFromCli, getRequirementStatus, } from "./management/diagnostics/index.js";
 import { buildCapabilityProfile } from "./management/capability-profile/index.js";
 import { resolveSchoolReadiness } from "./management/capability-profile/schoolReadiness.js";
 import { createSchoolBackend, } from "./infrastructure/school/index.js";
-import { CONFIG_KEYS, PROGRAM_KEPT_KEYS, foreignUserConfigKeys, getConfigPath, importEnvFile, initUserConfig, listConfigEntries, loadUserConfigIntoEnv, maskValue, readUserConfig, assertConfigKey, applyLegacyEnvironment, canonicalConfigKey, getConfigValue, migrateLegacyConfigFile, setUserConfigValue, isConfigTrue, resolveDownloadPath, unsetUserConfigValue, } from "./management/config/index.js";
+import { CONFIG_KEYS, PROGRAM_KEPT_KEYS, foreignUserConfigKeys, getConfigPath, importEnvFile, initUserConfig, listConfigEntries, loadUserConfigIntoEnv, maskValue, readUserConfig, assertConfigKey, applyLegacyEnvironment, canonicalConfigKey, getConfigValue, environmentOverrides, environmentOverridesSaid, migrateLegacyConfigFile, setUserConfigValue, isConfigTrue, resolveDownloadPath, unsetUserConfigValue, } from "./management/config/index.js";
+import { DEFAULT_SETUP_PROMPTS } from "./management/config/setupPrompts.js";
 import { apiKeySignupUrl } from "./config/apiKeySignup.js";
 import { openZotero, zoteroClient, zoteroProblem, zoteroReady, zoteroState, zoteroStateText } from "./capabilities/zotero/app.js";
 import { ZoteroError } from "./capabilities/zotero/ZoteroClient.js";
-import { setupGlobalProxy } from "./infrastructure/http/HttpClient.js";
-import { autoSyncSkill, defaultSkillTargetIds, describeSkillTargets, diffSkillTargets, installSkillTargets, parseSkillTargets, skillLocations, statusSkillTargets, } from "./management/skills/index.js";
+import { proxyAddress, proxyVariable, setupGlobalProxy } from "./infrastructure/http/globalProxy.js";
+import { autoSyncSkill, defaultSkillTargetIds, describeSkillTargets, diffSkillTargets, installSkillTargets, parseSkillTargets, skillLocations, statusSkillTargets, workBuddySkillCopy, } from "./management/skills/index.js";
 import { firstInstallNextSteps, nextStepsNotice } from "./management/skills/nextSteps.js";
 import { renderDoctorTextReport, renderSkillDiffTextReport, } from "./management/reports/index.js";
 import { beginUpdateNotification, checkForUpdate, renderUpdateNotice } from "./management/updates/index.js";
 import { checkSelf, globalPrefixOf, installedCopies, installSelf, latestRelease, updateSourceOf } from "./management/updates/selfUpdate.js";
+import { installedWithWorkBuddyNode, WORKBUDDY_NODE_NOTE, workBuddyMove } from "./management/workbuddy.js";
 import { fetchReleaseNotes, mergeSummaries, releaseOf, releaseUrl, RELEASES, summariesAfter, summariesOf, summaryLine } from "./management/updates/releaseNotes.js";
 import { speedProbe } from "./management/mirrors.js";
 import { exportFailureReport } from "./management/failures/exportReport.js";
 import { exportMarkdownReport, markdownPages, markdownSites, renderMarkdownSitesText } from "./management/failures/markdownReport.js";
-import { prepareProSchoolLogin } from "./capabilities/download/content/markdown/pro.js";
+import { prepareProSchoolLogin, proSchoolLoginNotice } from "./capabilities/download/content/markdown/pro.js";
 import { renderFailuresText, summarizeFailures } from "./management/failures/index.js";
 import { createNodeHost } from "./management/school/host.js";
 import { InstallError, installSchool, schoolStatus, renderStatusText, uninstallSchool, updateSchool, } from "./management/school/installer.js";
@@ -44,8 +46,11 @@ import { hasScreen } from "./management/school/runtime.js";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveRunLogRoot, setPaperSearchVersion } from "./infrastructure/runlog/RunLedger.js";
+import { applySourceCheckoutDefaults, isSourceCheckout, SOURCE_CHECKOUT_OFF } from "./config/sourceCheckout.js";
+import { listRuns, renderRunListText, renderRunText, showRun } from "./management/runs/index.js";
 import { NPM_UNINSTALL, renderUninstallPlan, runUninstall, uninstallPlan } from "./management/uninstall/index.js";
 import { runLiveSmoke } from "./management/smoke/index.js";
+import { dropDeadLocalProxies, droppedProxyNotice } from "./infrastructure/http/localProxy.js";
 dotenv.config();
 // Keys from before 0.6.1 (PAPER_SEARCH_CARSI_*) count as the new ones.
 applyLegacyEnvironment();
@@ -58,7 +63,6 @@ try {
 catch (error) {
     configLoadError = error;
 }
-setupGlobalProxy();
 class CliError extends Error {
     code;
     exitCode;
@@ -136,6 +140,10 @@ async function updateNotes(version, flags, source) {
         releaseNotesUrl: RELEASES };
 }
 /** This package's own Skill, whatever the working directory. */
+/** Where this PaperSearch is installed (the package's root). */
+const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
+/** `skills status/update` with WorkBuddy's copy alone: WorkBuddy updates it, nothing is added elsewhere. */
+const WORKBUDDY_SKILL_NOTE = "paper-search 的 Skill 是从 WorkBuddy 的技能市场装的，由 WorkBuddy 更新（可在 WorkBuddy 里打开“技能自动更新”），这里没有改动。要给其他 AI 工具也装上，运行 paper-search skills update --targets claude（换成你用的工具：codex、cursor 等）。";
 const PACKAGE_SKILL_ROOT = fileURLToPath(new URL("../skills/paper-search", import.meta.url));
 /** The usage; without PaperSearch Pro's features (config/edition.ts), no Markdown and no \`pro\`. */
 function usage(pro = proFeatures()) {
@@ -157,6 +165,8 @@ Usage:
   paper-search update notes [<version> [--full]] [--since <version>] [--lang zh|zh-Hant|en] [--format text]
   paper-search status [--validate]
   paper-search doctor [--validate]
+  paper-search runs [--limit 10] [--format text]
+  paper-search runs show <run id|latest> [--format text]
   paper-search failures [--run <id>|latest] [--since 2026-11-01] [--runs 5] [--doi <DOI>] [--export <file.zip>] [--all]
 ${pro ? `  paper-search failures --markdown [--run <id>|latest] [--export [<file.zip>]]
 ` : ""}  paper-search school <install|status> [--browser chrome|ego] [--yes] [--force] [--skip-school]
@@ -191,6 +201,7 @@ Examples:
   paper-search doctor --pretty
   paper-search doctor --format text
   paper-search failures --format text
+  paper-search runs show latest --format text
   paper-search skills status --pretty
   paper-search skills diff --format text
 `;
@@ -459,10 +470,107 @@ function assertToolName(tool) {
         throw new CliError(`Unknown tool: ${tool}. Run "paper-search tools" to list tools.`, "UNKNOWN_TOOL");
     }
 }
+/**
+ * The flag a command gives a tool's parameter under another name, and how it is written (`cnki`): its parser and
+ * its `--help` both go by this (user 2026-12-09: the help listed --year-from, --year-to and --conditions, which
+ * `cnki search` ignored without a word).
+ */
+const COMMAND_FLAGS = {
+    search_cnki: {
+        conditions: { flag: "where", kind: 'repeated, each "[AND|OR|NOT ]FIELD=value[|value…]"' },
+        yearFrom: { flag: "from" },
+        yearTo: { flag: "to" },
+    },
+    download_cnki: { items: { flag: "items", kind: "a file of search_cnki's results" } },
+};
+/** Flags of a command that are no parameter of its tool: one CNKI article's own fields. */
+const COMMAND_EXTRA_FLAGS = { download_cnki: ["title", "doi", "journal", "published"] };
+const kebab = (key) => key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+/** The flags (as parsed: camelCase) a command calling ``tool`` takes, besides the global ones. */
+function commandFlags(tool) {
+    const schema = (toolList().find((item) => item.name === tool)?.inputSchema || {});
+    return [...Object.keys(schema.properties || {}).map((key) => COMMAND_FLAGS[tool]?.[key]?.flag ?? key), ...(COMMAND_EXTRA_FLAGS[tool] ?? [])];
+}
+/** A flag the command does not take is an error that names it, not silently ignored. */
+function rejectUnknownFlags(flags, allowed, command) {
+    const unknown = Object.keys(flags).filter((key) => !GLOBAL_FLAGS.has(key) && !allowed.includes(key));
+    if (unknown.length === 0)
+        return;
+    throw new CliError(`Unknown flag${unknown.length > 1 ? "s" : ""} for ${command}: ${unknown.map((key) => `--${kebab(key)}`).join(", ")}. ` +
+        `It takes ${allowed.map((key) => `--${kebab(key)}`).join(", ")} (paper-search ${command} --help).`, "UNKNOWN_FLAG");
+}
+/** The tool each command calls, for its parameters in its `--help`. */
+function commandTool(command, positionals) {
+    if (command === "run")
+        return positionals[0];
+    if (command === "search")
+        return "search_papers";
+    if (command === "download")
+        return "download_paper";
+    if (command === "journal-metrics" || command === "metrics")
+        return "query_journal_metrics";
+    if (command === "cnki")
+        return positionals[0] === "download" ? "download_cnki" : positionals[0] === "search" ? "search_cnki" : undefined;
+    return undefined;
+}
+/**
+ * `paper-search <command> --help` and `paper-search help <command>`: that command's usage lines and examples, and the
+ * parameters of the tool it calls (user 2026-12-07: an AI asking how to call one command got the whole usage and had
+ * to read `tools` for the parameters). Undefined for a command it does not know: the whole usage then.
+ */
+function commandHelp(command, positionals) {
+    const name = command === "metrics" ? "journal-metrics" : command;
+    const lines = usage().split("\n");
+    const pick = (from, to) => {
+        const picked = [];
+        for (let i = from; i < to; i += 1) {
+            if (!lines[i].startsWith(`  paper-search ${name} `) && lines[i] !== `  paper-search ${name}`)
+                continue;
+            picked.push(lines[i]);
+            for (let j = i + 1; j < to && /^ {3,}\S/.test(lines[j]) && !lines[j].trimStart().startsWith("paper-search "); j += 1) {
+                picked.push(lines[j]);
+            }
+        }
+        return picked;
+    };
+    const usageStart = lines.indexOf("Usage:");
+    const flagsStart = lines.indexOf("Global flags:");
+    const examplesStart = lines.indexOf("Examples:");
+    const forms = pick(usageStart + 1, flagsStart);
+    const examples = examplesStart >= 0 ? pick(examplesStart + 1, lines.length) : [];
+    const toolName = commandTool(command, positionals);
+    const tool = toolName ? toolList().find((item) => item.name === toolName) : undefined;
+    if (forms.length === 0 && !tool)
+        return undefined;
+    const out = [`paper-search ${name}`, ""];
+    if (forms.length)
+        out.push("Usage:", ...forms, "");
+    if (tool) {
+        const schema = (tool.inputSchema || {});
+        const required = new Set(schema.required || []);
+        out.push(command === "run"
+            ? `Parameters of ${tool.name} (--arg name=value, or --json-args '{...}'):`
+            : `Parameters (tool ${tool.name}; give them as flags):`);
+        for (const [key, spec] of Object.entries(schema.properties || {})) {
+            const own = command === "run" ? undefined : COMMAND_FLAGS[tool.name]?.[key];
+            const flag = command === "run" ? key : `--${kebab(own?.flag ?? key)}`;
+            const kind = own?.kind ?? (Array.isArray(spec.enum) ? spec.enum.join("|") : spec.type || "");
+            const facts = [kind, required.has(key) ? "required" : "", spec.default !== undefined ? `default ${JSON.stringify(spec.default)}` : ""]
+                .filter(Boolean).join(", ");
+            const description = String(spec.description || "").split(/(?<=\.)\s/)[0].slice(0, 200);
+            out.push(`  ${flag}${facts ? ` (${facts})` : ""}${description ? `: ${description}` : ""}`);
+        }
+        out.push("");
+    }
+    if (examples.length)
+        out.push("Examples:", ...examples, "");
+    return out.join("\n").trimEnd();
+}
 async function run(parsed) {
     const { command, positionals, flags } = parsed;
     if (flags.help || command === "help") {
-        return usage();
+        const topic = command === "help" ? positionals[0] : command;
+        return (topic ? commandHelp(topic, command === "help" ? positionals.slice(1) : positionals) : undefined) ?? usage();
     }
     if (flags.version || command === "version") {
         return packageVersion();
@@ -528,6 +636,23 @@ async function run(parsed) {
     if (command === "doctor") {
         return handleDoctorCommand(flags);
     }
+    if (command === "runs") {
+        const root = resolveRunLogRoot();
+        if (!root)
+            throw new CliError("Run records are turned off (PAPER_SEARCH_RUNLOG=0).", "RUNLOG_OFF");
+        const sub = positionals[0] || "list";
+        if (sub === "list") {
+            const runs = listRuns(root, typeof flags.limit === "string" ? Number(flags.limit) || 10 : 10);
+            return flags.format === "text" ? renderRunListText(runs) : { ok: true, runs };
+        }
+        if (sub === "show") {
+            const record = showRun(root, positionals[1] || "latest");
+            if (!record)
+                throw new CliError(`No run record ${positionals[1] || "yet"}; "paper-search runs" lists them.`, "RUN_NOT_FOUND");
+            return flags.format === "text" ? renderRunText(record) : { ok: true, run: record };
+        }
+        throw new CliError("Usage: paper-search runs [--limit 10] | paper-search runs show <run id|latest> [--format text]", "UNKNOWN_RUNS_COMMAND");
+    }
     if (command === "failures") {
         return handleFailuresCommand(flags);
     }
@@ -537,6 +662,10 @@ async function run(parsed) {
         || (command === "cnki" && positionals[0] === "download")
         || (command === "run" && /^download/.test(String(positionals[0] ?? "")))) {
         await prepareProSchoolLogin().catch((error) => process.stderr.write(`[学校订阅] PaperSearch Pro 的自动登录没有准备好：${error instanceof Error ? error.message : String(error)}\n`));
+        // Saved schools whose sign-in is not filled in this time, said once: a batch says it in its own first lines.
+        const signInOff = proSchoolLoginNotice();
+        if (signInOff && !(command === "run" && positionals[0] === "download_batch"))
+            process.stderr.write(`[学校订阅] ${signInOff}\n`);
     }
     if (command === "cnki") {
         return handleCnkiCommand(positionals, flags);
@@ -562,7 +691,12 @@ async function run(parsed) {
             env: settingsWindowEnv(),
             update: () => updateSchoolFirst("打开设置窗口"),
         });
-        return flags.format === "text" && opened.ok ? "设置窗口已打开。" : opened;
+        // The settings the shell's environment decides: a change made in the window does not take effect (settings audit).
+        const overridden = environmentOverrides().map((entry) => entry.key);
+        const said = environmentOverridesSaid(overridden);
+        if (flags.format === "text" && opened.ok)
+            return said ? `设置窗口已打开。\n${said}` : "设置窗口已打开。";
+        return said && typeof opened === "object" && opened ? { ...opened, environmentOverrides: overridden, message: said } : opened;
     }
     if (command === "status") {
         return callTool("get_platform_status", { validate: flags.validate === true }, flags);
@@ -637,6 +771,9 @@ function cnkiCondition(text) {
 async function handleCnkiCommand(positionals, flags) {
     const subcommand = positionals[0];
     const text = (value) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
+    const tool = subcommand === "search" ? "search_cnki" : subcommand === "download" ? "download_cnki" : undefined;
+    if (tool)
+        rejectUnknownFlags(flags, commandFlags(tool), `cnki ${subcommand}`);
     if (subcommand === "search") {
         const query = text(flags.query) ?? positionals.slice(1).join(" ").trim();
         const where = (Array.isArray(flags.where) ? flags.where : typeof flags.where === "string" ? [flags.where] : [])
@@ -758,12 +895,16 @@ async function handleConfigCommand(positionals, flags) {
         assertConfigKey(key);
         const entry = listConfigEntries(true).find((item) => item.key === key);
         const value = process.env[key] || readUserConfig()[key] || "";
+        const overridden = entry?.savedButOverridden !== undefined;
         return {
             ok: true,
             key,
             configured: Boolean(value),
             value: flags.raw === true ? value : maskValue(key, value),
             source: entry?.source || "missing",
+            // The saved value the environment's wins over, and that a change in the settings window does not take effect.
+            ...(overridden ? { savedButOverridden: flags.raw === true ? readUserConfig()[key] : entry.savedButOverridden,
+                message: environmentOverridesSaid([key]) } : {}),
         };
     }
     if (subcommand === "set") {
@@ -803,38 +944,6 @@ const AUTO_EMAIL_CONFIG_KEYS = new Set([
     "UNPAYWALL_EMAIL",
     "CROSSREF_MAILTO",
 ]);
-const DEFAULT_SETUP_PROMPTS = [
-    {
-        key: "SEMANTIC_SCHOLAR_API_KEY",
-        label: "Semantic Scholar API key, required for search_semantic_snippets",
-        secret: true,
-    },
-    {
-        key: "PAPER_SEARCH_UNPAYWALL_EMAIL",
-        label: "Unpaywall email, recommended for open-access DOI lookup",
-        secret: false,
-    },
-    {
-        key: "CROSSREF_MAILTO",
-        label: "Crossref contact email, recommended for polite API access",
-        secret: false,
-    },
-    {
-        key: "CORE_API_KEY",
-        label: "CORE API key, optional but recommended for stable CORE access",
-        secret: true,
-    },
-    {
-        key: "EASYSCHOLAR_KEY",
-        label: "EasyScholar SecretKey, required for journal metrics (IF/JCR/CAS)",
-        secret: true,
-    },
-    {
-        key: "PAPER_SEARCH_SCHOOL_ENABLED",
-        label: "School subscription downloads switch, set by paper-search school install; enter true only once it is installed",
-        secret: false,
-    },
-];
 function setupPromptsFor(flags, positionals) {
     const keysFlag = typeof flags.keys === "string" ? flags.keys : positionals[0];
     if (keysFlag) {
@@ -929,7 +1038,11 @@ async function handleSetupCommand(positionals, flags) {
         const school = await offerSchoolInstall(session, flags);
         const schoolReadiness = await resolveSchoolReadiness(isConfigTrue("PAPER_SEARCH_SCHOOL_ENABLED"));
         const capabilityProfile = buildCapabilityProfile({ schoolReadiness });
+        const move = installedWithWorkBuddyNode(PACKAGE_ROOT) ? workBuddyMove(PACKAGE_ROOT) : undefined;
+        if (move)
+            process.stderr.write(`\n${WORKBUDDY_NODE_NOTE}\n`);
         const nextSteps = [
+            ...(move ? [WORKBUDDY_NODE_NOTE] : []),
             'Run "paper-search doctor --pretty" to review capability and platform health.',
             'Run "paper-search smoke --mock --pretty" for an offline self-check.',
             'Run "paper-search search \\"machine learning\\" --platform crossref --max-results 1 --pretty" for a no-key search check.',
@@ -973,6 +1086,10 @@ async function offerSchoolInstall(session, flags) {
     const install = flags.installSchool === true || flags.installCarsi === true;
     if (flags.skipSchool === true || flags.skipCarsi === true)
         return { installed: false, asked: false };
+    // The user said no before (PAPER_SEARCH_SCHOOL_DECLINED, the Skill sets it): not asked again (settings audit,
+    // 2026-12-11); --install-school still installs.
+    if (!install && isConfigTrue("PAPER_SEARCH_SCHOOL_DECLINED"))
+        return { installed: false, asked: false, skipped: "declined" };
     if (!install && !hasScreen(host.platform, host.env))
         return { installed: false, asked: false, skipped: "no_screen" };
     const answer = install
@@ -984,7 +1101,7 @@ async function offerSchoolInstall(session, flags) {
         const outcome = await installSchool(
         // Confirmed by setup's question or by --install-school: not asked again (an agent's
         // setup without a terminal cancelled itself here, review 2026-11-02).
-        host, { browser: "chrome", yes: false, confirmed: true, force: false, skipSchool: false }, context);
+        host, { yes: false, confirmed: true, force: false, skipSchool: false }, context);
         return { installed: outcome.status === "installed", asked: true, outcome: outcome.status };
     }
     catch (error) {
@@ -1150,7 +1267,8 @@ async function handleSchoolCommand(positionals, flags) {
             if (flags.browser !== undefined && !["chrome", "ego", "camoufox"].includes(String(flags.browser))) {
                 return { ok: false, error: "--browser 只能是 chrome 或 ego" };
             }
-            const browser = flags.browser === "ego" ? "ego" : "chrome";
+            // Not given: the browser the extension was installed with (installSchool), not chrome every time.
+            const browser = flags.browser === undefined ? undefined : flags.browser === "ego" ? "ego" : "chrome";
             const outcome = await installSchool(host, {
                 browser,
                 yes: flags.yes === true,
@@ -1312,6 +1430,13 @@ async function handleDoctorCommand(flags) {
         ok: true,
         skills: skillReport(),
         copies: installedCopies(),
+        ...(installedWithWorkBuddyNode(PACKAGE_ROOT)
+            ? { workBuddyNode: WORKBUDDY_NODE_NOTE, workBuddyMove: workBuddyMove(PACKAGE_ROOT) }
+            : {}),
+        network: networkReport(),
+        ...(isSourceCheckout(PACKAGE_ROOT)
+            ? { sourceCheckout: { path: PACKAGE_ROOT.replace(/[\\/]+$/, ""), on: SOURCE_CHECKOUT_OFF.filter((key) => getConfigValue(key) !== "false") } }
+            : {}),
         school: {
             installed: extension.installed,
             complete: extension.complete,
@@ -1327,6 +1452,10 @@ async function handleDoctorCommand(flags) {
                 .filter((entry) => !entry.configured)
                 .map((entry) => entry.key),
             entries: configEntries,
+            // Saved values the shell's environment wins over: a change in the settings window does not take effect.
+            ...(configEntries.some((entry) => entry.savedButOverridden !== undefined)
+                ? { environmentOverrides: configEntries.filter((entry) => entry.savedButOverridden !== undefined).map((entry) => entry.key) }
+                : {}),
         },
         capabilityProfile,
         platformStatus,
@@ -1336,13 +1465,36 @@ async function handleDoctorCommand(flags) {
     }
     return report;
 }
+/** The proxies on this computer left out of this run because they did not answer (localProxy.ts). */
+let unreachableProxies = [];
+/**
+ * How search, citations, metrics and open downloads connect, for doctor's 联网方式 line: directly, or through
+ * the proxy setupGlobalProxy uses and where it is set (user 2026-12-07: say which way it goes at a glance).
+ */
+function networkReport() {
+    const unreachable = unreachableProxies.map((proxy) => proxy.address);
+    const found = proxyVariable();
+    if (!found)
+        return { route: "direct", ...(unreachable.length ? { unreachable } : {}) };
+    // The config file's value is loaded into the environment unless the environment had its own (ConfigService).
+    const fromConfig = readUserConfig()[found.name] === found.value;
+    return {
+        route: "proxy",
+        proxy: proxyAddress(found.value),
+        from: fromConfig ? `config ${found.name}` : `environment ${found.name}`,
+        ...(process.env.NO_PROXY || process.env.no_proxy ? { noProxy: true } : {}),
+        ...(unreachable.length ? { unreachable } : {}),
+    };
+}
 /** The installed copies of the Skill and whether they follow upgrades, for doctor. */
 function skillReport() {
     const autoUpdate = getConfigValue("PAPER_SEARCH_SKILL_AUTO_UPDATE") !== "false";
     try {
+        const workbuddy = workBuddySkillCopy();
         return {
             autoUpdate,
             locations: skillLocations({ sourceRoot: PACKAGE_SKILL_ROOT }),
+            ...(workbuddy ? { workbuddy } : {}),
             version: packageVersion(),
         };
     }
@@ -1427,10 +1579,17 @@ function handleSkillsCommand(positionals, flags) {
     const targetIds = flags.all === true
         ? parseSkillTargets("all", skillsRoot)
         : parseSkillTargets(typeof flags.targets === "string" ? flags.targets : "", skillsRoot);
+    // No copy but WorkBuddy's, and no tool named: nothing to install here (defaultSkillTargetIds).
+    const workbuddy = targetIds.length === 0 && flags.all !== true && typeof flags.targets !== "string"
+        ? workBuddySkillCopy(skillsRoot)
+        : undefined;
+    const workBuddyNote = workbuddy && { workbuddy, note: WORKBUDDY_SKILL_NOTE };
     if (subcommand === "status") {
-        return statusSkillTargets(targetIds, { skillsRoot, sourceRoot });
+        return { ...statusSkillTargets(targetIds, { skillsRoot, sourceRoot }), ...workBuddyNote };
     }
     if (subcommand === "update") {
+        if (workBuddyNote)
+            return { ...installSkillTargets([], { skillsRoot, sourceRoot }), ...workBuddyNote };
         const before = statusSkillTargets(targetIds, { skillsRoot, sourceRoot });
         const result = installSkillTargets(targetIds, { skillsRoot, sourceRoot });
         // A first install usually happens inside an AI chat that cannot read the new Skill yet: the
@@ -1456,6 +1615,10 @@ async function promptSkillTargets(session, skillsRoot) {
     const destinations = describeSkillTargets(defaults, skillsRoot);
     process.stderr.write("\n[Optional] Install paper-search Skill\n");
     process.stderr.write("Purpose: teach local AI agents to use paper-search CLI for literature tasks.\n");
+    const workbuddy = defaults.length === 0 ? workBuddySkillCopy(skillsRoot) : undefined;
+    if (workbuddy) {
+        process.stderr.write(`WorkBuddy already has it (${workbuddy.path}); press Enter to add none elsewhere.\n`);
+    }
     process.stderr.write("Detected destinations:\n");
     for (const item of destinations) {
         process.stderr.write(`  ${item.target.padEnd(12)} ${item.path}\n`);
@@ -1581,6 +1744,12 @@ async function main() {
         // Uninstalling works with a broken config file too: the file goes with the rest.
         if (configLoadError && parsed.command !== "uninstall")
             throw configLoadError;
+        // From a source checkout, nothing installed on this computer changes by default (config/sourceCheckout.ts).
+        applySourceCheckoutDefaults(PACKAGE_ROOT);
+        // A proxy on this computer that has closed is left out before anything connects (localProxy.ts).
+        unreachableProxies = await dropDeadLocalProxies();
+        process.stderr.write(droppedProxyNotice(unreachableProxies));
+        setupGlobalProxy();
         if (!parsed.flags.help && !parsed.flags.version && !["help", "version", "uninstall"].includes(parsed.command)) {
             moveLegacySchoolData();
         }
@@ -1643,7 +1812,7 @@ function maybePrintSetupHint(parsed) {
         return;
     process.stderr.write([
         "No PaperSearch API credentials are configured yet.",
-        "Free metadata search still works, but body-snippet search and higher provider limits need optional keys.",
+        "Free metadata search and biomedical body snippets still work; snippets in other fields and higher provider limits need optional keys.",
         'Run "paper-search setup" to add keys, or "paper-search doctor --pretty" to inspect config and capabilities.',
         "",
     ].join("\n"));

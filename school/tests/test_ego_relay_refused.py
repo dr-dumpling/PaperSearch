@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from paper_search_school.browser import backend
+from tests.thread_clock import SleepOnThisThread
 
 
 class EgoRelayRefusedTests(unittest.TestCase):
@@ -20,7 +21,7 @@ class EgoRelayRefusedTests(unittest.TestCase):
 
         with patch.object(backend, "_relay_state_file", return_value=state), \
                 patch("subprocess.Popen", side_effect=start_relay), \
-                patch.object(backend.time, "sleep"):
+                patch.object(backend.time, "sleep", new=SleepOnThisThread()):
             with self.assertRaises(backend.EgoUnavailable) as raised:
                 backend._relay_endpoint("ws://127.0.0.1:1/devtools/browser/x")
         self.assertIn("server rejected WebSocket connection: HTTP 403", str(raised.exception))

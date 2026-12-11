@@ -6,7 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from paper_search_school import config, progress_reporter, user_settings
+from paper_search_school.settings import config, user_settings
+from paper_search_school.ui import progress_reporter
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
 from paper_search_school.engine.page_activity import PageActivity
 
@@ -254,16 +255,16 @@ def test_polling_logs_and_countdowns_do_not_count_as_workflow_progress(case, cap
     result = DownloadResult(doi="10.1234/fixture", status="failed")
     result._page_activity = case.activity
     d = PublisherBatchDownloader({})
-    d._phase(result, "open")
+    d.article.events.phase(result, "open")
     for second in range(31):
         case.now[0] = second
-        d._phase(result, "open")
-        d._event(result, "challenge_wait", f"automatic {second}")
+        d.article.events.phase(result, "open")
+        d.article.events.event(result, "challenge_wait", f"automatic {second}")
         progress_reporter.update(phase="自动检查", deadline=1000 - second)
         case.activity.check()
     assert "page_idle:" in caplog.text
     assert not attention()
-    d._event(result, "article_access_ready")
+    d.article.events.event(result, "article_access_ready")
     assert not attention()
 
 
@@ -276,7 +277,7 @@ def test_automatic_school_choice_steps_count_as_progress(case, caplog):
     d = PublisherBatchDownloader({})
     for second in range(0, 61, 5):
         case.now[0] = second
-        d._event(result, "auto_remembered_entry", "Example University @ https://wayfinder.example/")
+        d.article.events.event(result, "auto_remembered_entry", "Example University @ https://wayfinder.example/")
         case.activity.check()
         assert not attention()
     case.now[0] = 60 + 31
@@ -302,7 +303,7 @@ def test_request_watcher_reminds_without_a_browser_rpc_and_cleans_up(case, caplo
     case.activity.close()
     d = PublisherBatchDownloader({"browser_stall_notify_after": 1})
     result = DownloadResult(doi="10.1234/fixture", status="failed")
-    stop = d._start_user_watch(case.page, result)
+    stop = d.waits.user_requests.start_user_watch(case.page, result)
     try:
         end = time.monotonic() + 3
         while "page_idle:" not in caplog.text and time.monotonic() < end:

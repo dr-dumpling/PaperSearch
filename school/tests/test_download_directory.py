@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
-from paper_search_school import download_directory as directory
-from paper_search_school.progress_capsule import Api
+from paper_search_school.settings import download_directory as directory
+from paper_search_school.ui.progress_capsule import Api
 from unittest.mock import MagicMock
 
 
@@ -37,7 +37,7 @@ class DownloadDirectoryTests(unittest.TestCase):
             file = Path(tmp) / "file.pdf"
             file.write_text("fixture")
             a = Api(MagicMock(), MagicMock(), MagicMock())
-            with patch("paper_search_school.user_settings.save") as save:
+            with patch("paper_search_school.settings.user_settings.save") as save:
                 for value in ("", "relative/path", str(file), "bad\0path"):
                     result = a.save_settings({"hourly": "100"}, value)
                     self.assertFalse(result["ok"])

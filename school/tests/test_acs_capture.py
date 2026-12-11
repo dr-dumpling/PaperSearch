@@ -15,6 +15,7 @@ from unittest.mock import Mock
 
 import test_wiley_capture as fixtures
 from fixture_network import network_is_the_fixture
+from tests.support.components import set_settings
 
 
 DOI = "10.1021/acs.est.3c01495"
@@ -50,10 +51,8 @@ class ACSCaptureTests(unittest.TestCase):
         fixtures.WileyCaptureTests.setUp(self)
         # The page's visible institution labels and badges (access_rules.PROBE_JS).
         self.labels, self.badges = [], []
-        self.d._access_probe = lambda page: {"labels": list(self.labels), "badges": list(self.badges)}
-        self.d.profile = self.profiles.ACS_PROFILE
-        self.d.login_timeout_sec = 1
-        self.d.pdf_timeout_ms = 3_000
+        self.d.webpage.access._access_probe = lambda page: {"labels": list(self.labels), "badges": list(self.badges)}
+        set_settings(self.d, profile=self.profiles.ACS_PROFILE, login_timeout_sec=1, pdf_timeout_ms=3_000)
         self.page.url = ARTICLE
         self.body = "Subscribed\nSynthetic article text"
         self.page.evaluate.return_value = {"dois": [DOI], "pdfs": [PDF]}
@@ -67,7 +66,7 @@ class ACSCaptureTests(unittest.TestCase):
                     "https://pubs.acs.org/jacsat/article-abstract/doi/10.1021/jacs.6c12304/5461066/Investigation-of-Cu-II?redirectedFrom=fulltext",
                     "https://pubs.acs.org/jacsat/article/doi/10.1021/jacs.6c12304/5461066/Investigation-of-Cu-II"):
             with self.subTest(url=url):
-                self.assertTrue(self.d._is_success_article_url(url))
+                self.assertTrue(self.d.article.identity.is_success_article_url(url))
 
     def test_lookalike_hosts_and_non_article_routes_are_rejected(self):
         for url in (ARTICLE.replace("pubs.acs.org", "pubs.acs.org.example.invalid"),
@@ -76,40 +75,40 @@ class ACSCaptureTests(unittest.TestCase):
                     "https://pubs.acs.org.example.invalid/esthag/article/57/43/16166/484355",
                     "https://pubs.acs.org/esthag/issue/57/43", PDF):
             with self.subTest(url=url):
-                self.assertFalse(self.d._is_success_article_url(url))
+                self.assertFalse(self.d.article.identity.is_success_article_url(url))
 
     def test_abstract_page_requires_login_even_with_subscribed_label(self):
         self.page.url = ABSTRACT
         self.result.article_url = ABSTRACT
-        self.d._complete_login_from_current_page = Mock(return_value=False)
+        self.d.login.complete_login_from_current_page = Mock(return_value=False)
         for text in ("Abstract\nGet access", "Subscribed\nAbstract"):
             with self.subTest(text=text):
                 self.body = text
-                self.d._complete_login_from_current_page.reset_mock()
-                self.assertTrue(self.d._looks_logged_out(self.page))
+                self.d.login.complete_login_from_current_page.reset_mock()
+                self.assertTrue(self.d.webpage.access.looks_logged_out(self.page))
                 self.assertFalse(self.d._ensure_login(self.page, self.result))
-                self.d._complete_login_from_current_page.assert_called_once_with(self.page, self.result)
+                self.d.login.complete_login_from_current_page.assert_called_once_with(self.page, self.result)
 
     def test_full_subscribed_page_does_not_restart_sso_for_footer_link(self):
         self.body = "Subscribed\nSynthetic article text\nFooter: Access through your institution"
         self.badges = ["Subscribed"]  # the badge by the title
-        self.d._complete_login_from_current_page = Mock()
-        self.assertEqual(self.d._access_verdict(self.page), "in")
+        self.d.login.complete_login_from_current_page = Mock()
+        self.assertEqual(self.d.webpage.access.access_verdict(self.page), "in")
         self.assertTrue(self.d._ensure_login(self.page, self.result))
-        self.d._complete_login_from_current_page.assert_not_called()
+        self.d.login.complete_login_from_current_page.assert_not_called()
 
     def test_visible_specific_university_dropdown_is_institution_session(self):
         for label in ("Fixture University", "示例大学", "Fixture University"):
             with self.subTest(label=label):
                 self.labels = [label]
-                self.assertTrue(self.d._has_publisher_institution_session(self.page))
+                self.assertTrue(self.d.webpage.access.has_publisher_institution_session(self.page))
 
     def test_empty_or_hidden_dropdown_is_not_institution_session(self):
         # PROBE_JS lists visible labels only; an empty one names nobody.
         for labels in ([], [""], ["  "]):
             with self.subTest(labels=labels):
                 self.labels = labels
-                self.assertFalse(self.d._has_publisher_institution_session(self.page))
+                self.assertFalse(self.d.webpage.access.has_publisher_institution_session(self.page))
 
     def test_generic_dropdown_labels_are_not_institution_session(self):
         for label in ("Institution", "Institutional login", "Institutional access",
@@ -117,16 +116,16 @@ class ACSCaptureTests(unittest.TestCase):
                       "Select an institution", "Select your institution"):
             with self.subTest(label=label):
                 self.labels = [label]
-                self.assertFalse(self.d._has_publisher_institution_session(self.page))
+                self.assertFalse(self.d.webpage.access.has_publisher_institution_session(self.page))
 
     def test_university_author_affiliation_is_not_institution_banner(self):
         self.body = "Author affiliations\nDepartment of Chemistry, Fixture University\nAbstract"
-        self.assertFalse(self.d._has_publisher_institution_session(self.page))
+        self.assertFalse(self.d.webpage.access.has_publisher_institution_session(self.page))
 
     def test_personal_sign_in_is_not_institution_banner(self):
         self.body = "Sign In\nPersonal account\nFixture University\nArticle abstract"
         self.page.title.return_value = "ACS personal account Sign In"
-        self.assertFalse(self.d._has_publisher_institution_session(self.page))
+        self.assertFalse(self.d.webpage.access.has_publisher_institution_session(self.page))
 
     def test_university_dropdown_on_malicious_host_is_not_institution_session(self):
         self.labels = ["Fixture University"]
@@ -136,19 +135,19 @@ class ACSCaptureTests(unittest.TestCase):
                     "https://example.invalid/?next=" + ARTICLE):
             with self.subTest(url=url):
                 self.page.url = url
-                self.assertFalse(self.d._has_publisher_institution_session(self.page))
+                self.assertFalse(self.d.webpage.access.has_publisher_institution_session(self.page))
 
     def test_metadata_binds_non_doi_filename_and_normalizes_query(self):
         self.assertNotIn(DOI, PDF)
         # The engine's one citation rule (batch_pdf_urls), within ACS's own PDF addresses.
         self.page.evaluate.return_value = {"dois": [DOI.upper()], "pdfs": [PDF + "?download=1"]}
-        self.assertEqual(self.d._metadata_pdf_urls(self.page, DOI), [PDF])
+        self.assertEqual(self.d.article.pdf.metadata_pdf_urls(self.page, DOI), [PDF])
 
     def test_wrong_or_missing_metadata_doi_does_not_bind_pdf(self):
         for doi in (DOI + "0", "10.1021/acs.est.3c01496", ""):
             with self.subTest(doi=doi):
                 self.page.evaluate.return_value = {"dois": [doi], "pdfs": [PDF]}
-                self.assertEqual(self.d._metadata_pdf_urls(self.page, DOI), [])
+                self.assertEqual(self.d.article.pdf.metadata_pdf_urls(self.page, DOI), [])
 
     def test_metadata_rejects_external_host_wrong_scheme_and_wrong_endpoint(self):
         for url in (PDF.replace("pubs.acs.org", "files.example.invalid"),
@@ -158,21 +157,21 @@ class ACSCaptureTests(unittest.TestCase):
                     ARTICLE, PDF.replace(".pdf", ".html")):
             with self.subTest(url=url):
                 self.page.evaluate.return_value = {"dois": [DOI], "pdfs": [url]}
-                self.assertEqual(self.d._metadata_pdf_urls(self.page, DOI), [])
+                self.assertEqual(self.d.article.pdf.metadata_pdf_urls(self.page, DOI), [])
 
     def test_metadata_rejects_supplement_even_on_article_pdf_path(self):
         for url in (SUPPLEMENT, PDF.replace("es3c01495.pdf", "supporting-information.pdf"),
                     PDF.replace("/12570484/", "/suppl_file/")):
             with self.subTest(url=url):
                 self.page.evaluate.return_value = {"dois": [DOI], "pdfs": [url]}
-                self.assertEqual(self.d._metadata_pdf_urls(self.page, DOI), [])
+                self.assertEqual(self.d.article.pdf.metadata_pdf_urls(self.page, DOI), [])
 
     def test_click_selects_metadata_bound_main_after_supplement_and_unrelated_pdf(self):
         supplement = self.control(SUPPLEMENT, "Supporting information PDF")
         other = self.control(OTHER_PDF, "Download PDF")
         main = self.control(PDF, "Download PDF")
         self.controls = [supplement, other, main]
-        self.assertTrue(self.d._click_pdf_entry(self.page, self.result, doi=DOI))
+        self.assertTrue(self.d.pdf_step.click_pdf_entry(self.page, self.result, doi=DOI))
         supplement.click.assert_not_called()
         other.click.assert_not_called()
         main.click.assert_called_once()
@@ -180,14 +179,14 @@ class ACSCaptureTests(unittest.TestCase):
     def test_unrelated_link_does_not_replace_missing_metadata_bound_link(self):
         other = self.control(OTHER_PDF, "Download PDF")
         self.controls = [other]
-        self.assertFalse(self.d._click_pdf_entry(self.page, self.result, doi=DOI))
+        self.assertFalse(self.d.pdf_step.click_pdf_entry(self.page, self.result, doi=DOI))
         other.click.assert_not_called()
 
     def test_incidental_unbound_response_cannot_win_main_pdf_capture(self):
         main_body = synthetic_pdf()
         other = self.response(OTHER_PDF, main_body)
-        self.d._pdf_candidates = Mock(return_value=[])
-        self.d._fetch_page_state_pdf = Mock(return_value=(None, "", None))
+        self.d.article.pdf.pdf_candidates = Mock(return_value=[])
+        self.d.pdf_fetcher.fetch_page_state_pdf = Mock(return_value=(None, "", None))
 
         def navigate(url, **kwargs):
             self.handlers["response"](other)
@@ -196,13 +195,13 @@ class ACSCaptureTests(unittest.TestCase):
             return response
 
         self.page.goto.side_effect = navigate
-        body, url, block = self.d._capture_pdf(self.page, DOI, self.result)
+        body, url, block = self.d.pdf_step.capture_pdf(self.page, DOI, self.result)
         self.assertEqual(body, main_body)
         self.assertEqual(url, PDF)
         self.assertIsNone(block)
         other.body.assert_not_called()
         self.assertEqual(self.page.goto.call_count, 1)
-        self.d._fetch_page_state_pdf.assert_not_called()
+        self.d.pdf_fetcher.fetch_page_state_pdf.assert_not_called()
         self.assertEqual(self.handlers, {})
 
 
@@ -227,9 +226,9 @@ class ACSNativeCaptureTests(unittest.TestCase):
         self.addCleanup(harness.doCleanups)
         harness.setUp()
         self.d = harness.d
-        del self.d._access_probe  # the real page's labels
+        del self.d.webpage.access._access_probe  # the real page's labels
         self.batch = harness.batch
-        self.d._fetch_page_state_pdf = Mock(return_value=(None, "", None))
+        self.d.pdf_fetcher.fetch_page_state_pdf = Mock(return_value=(None, "", None))
         network_is_the_fixture(self)
         self.context = self.browser.new_context(service_workers="block")
         self.addCleanup(self.context.close)
@@ -277,9 +276,9 @@ class ACSNativeCaptureTests(unittest.TestCase):
         downloads = []
         page.on("download", lambda download: downloads.append(download))
         page.goto(ARTICLE, wait_until="domcontentloaded")
-        self.assertTrue(self.d._has_publisher_institution_session(page))
+        self.assertTrue(self.d.webpage.access.has_publisher_institution_session(page))
         result = self.batch.DownloadResult(doi=DOI, status="failed", article_url=ARTICLE)
-        body, url, block = self.d._capture_pdf(page, DOI, result)
+        body, url, block = self.d.pdf_step.capture_pdf(page, DOI, result)
         page.wait_for_timeout(250)
         self.assertEqual(body, data)
         self.assertEqual(url, PDF)
@@ -293,9 +292,9 @@ class ACSNativeCaptureTests(unittest.TestCase):
         self.assertEqual(len(self.context.pages), 1)
         self.assertEqual(page.locator("#main-pdf").get_attribute("target"), "_self")
         self.assertIsNone(page.locator("#main-pdf").get_attribute("download"))
-        self.d._fetch_page_state_pdf.assert_not_called()
-        self.d._fetch_pdf_url_with_browser_state.assert_not_called()
-        self.d._save_publisher_session.assert_not_called()
+        self.d.pdf_fetcher.fetch_page_state_pdf.assert_not_called()
+        self.d.pdf_fetcher.fetch_pdf_url_with_browser_state.assert_not_called()
+        self.d.browser_session.save_publisher_session.assert_not_called()
         states = [event["state"] for event in result.events]
         self.assertEqual(states.count("browser_pdf_response_captured"), 1, states)
         self.assertFalse(any(state in states for state in (

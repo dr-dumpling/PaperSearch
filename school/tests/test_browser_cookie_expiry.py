@@ -21,10 +21,10 @@ class BrowserCookieValidityTests(unittest.TestCase):
         package = types.ModuleType("_cookie_validity_test")
         package.__path__ = []
         sys.modules[package.__name__] = package
-        log = types.ModuleType(f"{package.__name__}.log")
+        log = types.ModuleType(f"{package.__name__}.utils.log")
         log.get_logger = Mock(return_value=Mock())
         sys.modules[log.__name__] = log
-        config = types.ModuleType(f"{package.__name__}.config")
+        config = types.ModuleType(f"{package.__name__}.settings.config")
         config.DATA_DIR = Path("/synthetic-unused-data")
         sys.modules[config.__name__] = config
         _browser = types.ModuleType(package.__name__ + ".browser")

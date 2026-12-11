@@ -1,4 +1,4 @@
-"""The diagnostic's access state is the engine's own judgement (``_access_decision``
+"""The diagnostic's access state is the engine's own judgement (``PageAccess.access_decision``
 and the denial to the school) of the open tabs, not a second set of words (review
 2026-11-02); a page whose text could not be read says so."""
 import unittest
@@ -29,10 +29,10 @@ def tab(text, url=SPRINGER, **probe):
 class AccessStateTests(unittest.TestCase):
     def state(self, *tabs, publisher="springer", school_chosen=False):
         d = PublisherBatchDownloader(dict(SCHOOL), profile=get_publisher_profile(publisher))
-        d._item_result = SimpleNamespace(_visited_idp=school_chosen, events=[{"state": "institution_selected", "detail": "Fixture University"}]
-                                         if school_chosen else [])
+        d.article.paper.item_result = SimpleNamespace(_visited_idp=school_chosen, events=[{"state": "institution_selected", "detail": "Fixture University"}]
+                                                      if school_chosen else [])
         tabs[0].context.pages = list(tabs)
-        return d._access_state(tabs[0])
+        return d.webpage.access._access_state(tabs[0])
 
     def test_not_logged_in(self):
         state, evidence = self.state(tab("Log in via an institution\nBuy article PDF 39,95 €"))
@@ -82,14 +82,14 @@ class AccessStateTests(unittest.TestCase):
         self.assertEqual(state, "unknown")
         self.assertIn("page text unreadable (Error: Locator.inner_text: Execution context was destroyed", evidence[0])
         d = PublisherBatchDownloader(dict(SCHOOL), profile=get_publisher_profile("springer"))
-        verdict, basis, unread = d._access_decision(page)
+        verdict, basis, unread = d.webpage.access.access_decision(page)
         self.assertEqual((verdict, basis), ("unknown", ""))
-        found = d._checks_found_nothing(page, unread)
+        found = d.webpage.access._checks_found_nothing(page, unread)
         self.assertTrue(found.startswith("page text unreadable"))
         self.assertNotIn("login page no", found)  # it does not claim the page was read
         page.locator.return_value.inner_text.side_effect = KeyError("program error")
         with self.assertRaises(KeyError):
-            d._access_decision(page)
+            d.webpage.access.access_decision(page)
 
 
 if __name__ == "__main__":

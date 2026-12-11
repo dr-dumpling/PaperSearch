@@ -56,7 +56,7 @@ class JAMAAdapter(PublisherAdapter):
     def open_pdf_entry(self, page: Any, result: Any) -> bool | None:
         """The toolbar's access handler uses data-article-url, not its href.
         Click it only when its address is the current DOI's citation PDF."""
-        bound = self.d._bound_pdf_urls(page, result.doi) or []
+        bound = self.ctx.article.pdf.bound_pdf_urls(page, result.doi) or []
         if not bound:
             return None
         for control in page.locator('.js-pdfaccess[data-article-url]').all()[:8]:
@@ -64,13 +64,13 @@ class JAMAAdapter(PublisherAdapter):
                 target = urljoin(str(page.url), control.get_attribute('data-article-url') or '')
                 if target.split('?', 1)[0].split('#', 1)[0] not in bound or not control.is_visible():
                     continue
-                if self.d._click_control(page, control, result, 'jama-article-pdf'):
-                    self.d._event(result, 'pdf_button_clicked', 'jama-data-article-url')
+                if self.ctx.webpage.controls.click_control(page, control, result, 'jama-article-pdf'):
+                    self.ctx.article.events.event(result, 'pdf_button_clicked', 'jama-data-article-url')
                     return True
             except Exception as exc:
                 if not _is_browser_error(exc):
                     raise
-                self.d._event(result, 'pdf_button_error', type(exc).__name__)
+                self.ctx.article.events.event(result, 'pdf_button_error', type(exc).__name__)
         return None
 
     def supplement_links(self, page: Any, doi: str) -> list[SupplementLink] | None:

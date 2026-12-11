@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { PaperFactory } from '../models/Paper.js';
-import { PaperSource } from './PaperSource.js';
+import { PaperSource, yearRange } from './PaperSource.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
 import { ErrorHandler } from '../infrastructure/http/ErrorHandler.js';
 export class IEEESearcher extends PaperSource {
@@ -44,9 +44,18 @@ export class IEEESearcher extends PaperSource {
                 params.author = options.author;
             if (options.journal)
                 params.publication_title = options.journal;
-            if (options.year && /^\d{4}$/.test(options.year.trim()))
-                params.publication_year = options.year.trim();
-            if (options.sortBy) {
+            // One year is publication_year; a range (ignored before 2026-12-07) is start_year and end_year.
+            const years = yearRange(options.year);
+            if (years && years[0] === years[1])
+                params.publication_year = String(years[0]);
+            else if (years) {
+                params.start_year = years[0];
+                if (years[1])
+                    params.end_year = years[1];
+            }
+            // Only the newest or the most cited change IEEE's own relevance order: `relevance` was sent
+            // as `article_number` before 2026-12-07, which listed papers by their number.
+            if (options.sortBy === 'date' || options.sortBy === 'citations') {
                 params.sort_field = this.mapSortField(options.sortBy);
                 params.sort_order = options.sortOrder === 'asc' ? 'asc' : 'desc';
             }
@@ -90,7 +99,7 @@ export class IEEESearcher extends PaperSource {
                 .filter(Boolean),
             abstract: this.cleanText(article.abstract || ''),
             doi,
-            publishedDate: year ? new Date(year, 0, 1) : null,
+            publishedDate: year ? new Date(Date.UTC(year, 0, 1)) : null,
             pdfUrl: article.pdf_url || '',
             url: article.html_url || (doi ? `https://doi.org/${doi}` : ''),
             source: 'ieee',

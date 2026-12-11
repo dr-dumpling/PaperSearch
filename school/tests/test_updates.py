@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from paper_search_school import progress_reporter, updates
+from paper_search_school.ui import progress_reporter, updates
 
 
 def until(get, state):

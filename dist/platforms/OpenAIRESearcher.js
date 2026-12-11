@@ -1,20 +1,20 @@
 import axios from 'axios';
 import * as xml2js from 'xml2js';
 import { PaperFactory } from '../models/Paper.js';
-import { PaperSource } from './PaperSource.js';
+import { PaperSource, yearRange } from './PaperSource.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
 export class OpenAIRESearcher extends PaperSource {
     client;
-    constructor(apiKey) {
-        const configuredKey = apiKey || process.env.OPENAIRE_API_KEY || '';
-        super('openaire', 'https://api.openaire.eu', configuredKey);
+    // Anonymous: OpenAIRE's key only raised its rate limit, and its token lasted an hour (the user, 2026-12-11: "key
+    // 去掉就行，不然太麻烦"); an OPENAIRE_API_KEY left in the environment is not read.
+    constructor() {
+        super('openaire', 'https://api.openaire.eu');
         this.client = axios.create({
             baseURL: this.baseUrl,
             timeout: TIMEOUTS.DEFAULT,
             headers: {
                 Accept: 'application/xml,text/xml;q=0.9,*/*;q=0.8',
-                'User-Agent': USER_AGENT,
-                ...(configuredKey ? { Authorization: `Bearer ${configuredKey}` } : {})
+                'User-Agent': USER_AGENT
             },
             responseType: 'text',
             validateStatus: status => status < 500 || [500, 502, 503, 504].includes(status)
@@ -32,7 +32,8 @@ export class OpenAIRESearcher extends PaperSource {
     }
     async search(query, options = {}) {
         try {
-            const xml = await this.searchXml(query, Math.min(options.maxResults || 10, 100));
+            const years = yearRange(options.year);
+            const xml = await this.searchXml(query, Math.min(options.maxResults || 10, 100), years);
             const trimmed = (xml || '').trim();
             if (!trimmed) {
                 throw new Error('Empty XML response received from OpenAIRE');
@@ -54,7 +55,8 @@ export class OpenAIRESearcher extends PaperSource {
                 const paper = this.parseResult(node);
                 if (!paper)
                     continue;
-                if (options.year && paper.year !== Number(options.year))
+                // The service filters by date already; a record without a year, or outside, is left out here too.
+                if (years && (!paper.year || paper.year < years[0] || (years[1] !== undefined && paper.year > years[1])))
                     continue;
                 papers.push(paper);
                 if (papers.length >= (options.maxResults || 10))
@@ -72,7 +74,11 @@ export class OpenAIRESearcher extends PaperSource {
     async readPaper(_paperId, _options = {}) {
         throw new Error('OpenAIRE is a discovery source; direct full-text reading is not supported.');
     }
-    async searchXml(query, maxResults) {
+    async searchXml(query, maxResults, years) {
+        // The years go to the service (fromDateAccepted, toDateAccepted), not only to the records fetched.
+        const dates = years
+            ? { fromDateAccepted: `${years[0]}-01-01`, ...(years[1] ? { toDateAccepted: `${years[1]}-12-31` } : {}) }
+            : {};
         const profiles = [
             { page: 1, userAgent: USER_AGENT },
             { page: 0, userAgent: USER_AGENT },
@@ -87,7 +93,7 @@ export class OpenAIRESearcher extends PaperSource {
                     const response = await this.client.get('/search/researchProducts', {
                         params: doi
                             ? { doi, page: profile.page, size: maxResults }
-                            : { keywords: query.replace(/\//g, ' '), page: profile.page, size: maxResults },
+                            : { keywords: query.replace(/\//g, ' '), page: profile.page, size: maxResults, ...dates },
                         headers: { 'User-Agent': profile.userAgent }
                     });
                     if ([403, 429, 500, 502, 503, 504].includes(response.status)) {
@@ -129,7 +135,7 @@ export class OpenAIRESearcher extends PaperSource {
             pdfUrl,
             url: urls[0] || (doi ? `https://doi.org/${doi}` : ''),
             source: 'openaire',
-            year: publishedDate?.getFullYear(),
+            year: publishedDate?.getUTCFullYear(),
             extra: {
                 openAccess: flat.some(value => /open access|openaire/i.test(value)),
                 sourceHint: 'openaire'

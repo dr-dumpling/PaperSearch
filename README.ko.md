@@ -5,7 +5,7 @@
 <h1 align="center">PaperSearch</h1>
 
 <p align="center"><b>가볍고 완전 자동인 AI 문헌 올인원 도구</b><br>
-한 문장이면 AI가 문헌 검색, 확인, 전문과 보충 자료 다운로드를 백그라운드에서 자동으로 끝냅니다.</p>
+문헌 검색과 저널 확인부터 전문 다운로드, Zotero 저장까지. AI에게 한 문장이면 백그라운드에서 자동으로 끝납니다.</p>
 
 <p align="center"><a href="README.md">简体中文</a> | <a href="README.en.md">English</a> | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | 한국어 | <a href="README.fr.md">Français</a></p>
 
@@ -24,15 +24,17 @@
 
 PaperSearch는 `paper-search` 명령과 Skill 하나를 함께 제공합니다. 설치하면 Claude Code, Codex, DeepSeek, GLM, Kimi Code, Qwen Code, CodeBuddy 등 로컬 명령을 실행할 수 있는 AI 도구가 다음 일을 대신합니다:
 
-- **논문 검색**: PubMed, Crossref, OpenAlex, Semantic Scholar, arXiv 등 20여 개 데이터 소스를 한 번에 검색하고, 중복은 DOI로 합치며 DOI를 확인합니다.
-- **본문 구절 검색**: Semantic Scholar에 수록된 논문 본문에서 원문 문장을 검색해 방법과 결과의 원문과 출처를 찾습니다.
+- **논문 검색**: PubMed, OpenAlex, Crossref, arXiv, SSRN, ERIC 등 키 없이 쓰는 데이터 소스 30개 가까이를 검색합니다. 분야(의학, 공학, 경제, 사회과학, 교육, 인문 등, [분야별 검색 소스](docs/guide.ko.md#검색-소스) 참고)에 맞춰 소스를 고르고, 관련도 순·최신 순·피인용 많은 순으로 가져올 수 있습니다. 중복은 DOI로 합치며 DOI를 확인합니다. 중국어 문헌을 찾을 때는 CNKI도 검색합니다(여러 조건 조합, 출판 연도 지정, 박사 또는 석사 학위논문만 검색).
+  <br><img src="assets/images/06-search-flow.en.png" width="800" alt="분야별 검색: 질문 → AI가 분야 그룹 선택 → 그 그룹의 소스를 동시에 검색(모든 그룹에 OpenAlex와 Crossref 포함) → DOI로 중복 합치기 → 총 건수와 소스별 검색 수. 빠짐없이 찾을 때는 분야 통합 그룹을 더합니다">
+  <details><summary>11개 분야 그룹의 소스 펼쳐 보기</summary><img src="assets/images/06-search-groups.en.png" width="460" alt="11개 분야 그룹과 그 소스: 의학, 컴퓨터 과학, 공학, 물리학, 수학, 화학, 경제학, 사회과학, 교육, 인문학, 분야 통합. 모든 그룹에 OpenAlex와 Crossref가 있고, *는 키가 필요한 소스"></details>
+- **본문 구절 검색**: 질문에 답하는 논문 본문의 원문 단락(방법, 매개변수, 결과)을 출처와 함께 찾습니다. Sciverse 또는 Semantic Scholar에서 전 분야를 검색하며, 둘 중 한 키만 있으면 됩니다(Sciverse 추천).
 - **저널 IF와 분위 조회**: EasyScholar로 JCR 임팩트 팩터와 JCR 분위를 조회합니다.
 - **인용 문헌과 참고문헌 조회**: 논문 한 편에서 출발해 그 논문을 인용한 연구와 그 논문이 인용한 문헌을 찾습니다.
-- **전문과 보충 자료 다운로드**:
+- **전문 PDF와 보충 자료 다운로드**:
   - OA 논문: 바로 다운로드합니다.
   - 비 OA 논문: ‘[학교 구독 다운로드](#1-데스크톱-확장)’(추천)나 [API key](#2-api-key)를 설정해 받습니다.
+  - CNKI 문헌: 학교 구독으로 PDF를 다운로드합니다([데스크톱 확장](#1-데스크톱-확장) 필요). 사용하기 전에 [이용 고지](#이용-고지)를 읽어 주세요.
 - **Zotero에 저장**: 다운로드한 논문을 보충 자료와 함께 내 컴퓨터의 Zotero에 저장합니다. 저장하기 전에 라이브러리를 먼저 확인하므로 중복 저장하지 않습니다. PDF가 없는 항목을 찾아 채우고, 태그와 컬렉션을 정리하고, 참고문헌을 내보낼 수도 있습니다. 플러그인도 계정도 필요 없이 모두 내 컴퓨터에서 처리됩니다.
-- **CNKI(중국지망) 검색과 다운로드**: CNKI를 지정하거나 중국어 문헌을 찾을 때 CNKI를 검색합니다. 여러 조건 조합, 출판 연도 지정, 박사 또는 석사 학위논문만 검색할 수 있고, 학교 구독으로 PDF를 다운로드합니다([데스크톱 확장](#1-데스크톱-확장) 필요). 사용하기 전에 [CNKI 이용 고지](#cnki-이용-고지)를 읽어 주세요.
 
 <p align="center"><img src="assets/images/01-overview.en.png" width="840" alt="PaperSearch로 할 수 있는 일: 논문 검색, 본문 구절 검색, 저널 IF와 분위 조회, 인용 문헌과 참고문헌 조회, 전문과 보충 자료 다운로드, Zotero에 저장"></p>
 
@@ -56,10 +58,9 @@ AI 도구(Claude Code, Codex, DeepSeek, GLM, Kimi Code, Qwen Code, CodeBuddy 등
 
 ```text
 PaperSearch Skill을 설치해 주세요: npx skills add dr-dumpling/PaperSearch -g -y
+Node.js 22 이상(Windows에서는 Git도)이 없으면 먼저 설치해 주세요.
 설치가 끝나면 "/paper-search 설정을 시작해 주세요"를 보내 설정을 시작하라고 알려 주세요.
 ```
-
-Windows에서는 이 명령에 Git이 필요합니다. 없으면 먼저 [Git for Windows](https://git-scm.com/download/win)를 설치하세요.
 
 설치가 끝나면 Skill을 불러 이렇게 보내세요:
 
@@ -82,13 +83,13 @@ AI는 설치할지 한 번만 묻고, 동의하면 명령줄 프로그램과 데
 설치 후에는 두 경우로 나뉩니다:
 
 - **데스크톱 확장을 설치한 경우**: 열린 설정 창의 첫 페이지에 네 페이지가 있으며, API key 외에는 바꾸지 않아도 쓸 수 있습니다:
-  - **API key**: AI가 ‘추천 설정’의 5개 항목을 모두 입력하도록 권합니다. YesCaptcha(사이트 인증 시 사용), EasyScholar(임팩트 팩터·분위 조회), Semantic Scholar(본문 구절 검색), Unpaywall 이메일(무료 전문 찾기), Crossref 이메일(DOI 확인). 키마다 ‘테스트’를 눌러 확인할 수 있습니다.
+  - **API key**: AI가 추천하는 6개 항목(‘추천 설정’의 5개와 ‘본문 구절 검색’의 Sciverse)을 모두 입력하도록 권합니다. YesCaptcha(사이트 인증 시 사용), EasyScholar(임팩트 팩터·분위 조회), OpenAlex(논문 검색, 인용 논문과 참고문헌), Sciverse(본문 구절 검색), Unpaywall 이메일(무료 전문 찾기), Crossref 이메일(DOI 확인). 키마다 ‘테스트’를 눌러 확인할 수 있습니다.
   - **다운로드**: 다운로드 폴더 위치, 병렬 또는 순차 다운로드.
   - **대기 및 알림**: 학교 로그인을 기다리는 시간, 시스템 알림.
   - **Zotero**: 논문을 Zotero에 저장하려면 여기서 설정합니다.
 
   나중에 바꾸려면 AI에게 설정을 열어 달라고 하거나 캡슐의 톱니바퀴를 누르세요.
-- **설치하지 않은 경우**(그래픽 화면이 없는 컴퓨터이거나 확장을 원하지 않은 경우): AI가 EasyScholar, Semantic Scholar와 연락용 이메일 두 개를 권합니다([API key](#2-api-key) 참고). 터미널에서 `paper-search setup`을 실행해 입력하며, 입력 내용은 화면에 표시되지 않습니다. 입력이 끝나면 AI가 키마다 쓸 수 있는지 테스트하고 기본 다운로드 폴더를 묻습니다.
+- **설치하지 않은 경우**(그래픽 화면이 없는 컴퓨터이거나 확장을 원하지 않은 경우): AI가 EasyScholar, Sciverse와 연락용 이메일 두 개를 권합니다([API key](#2-api-key) 참고). 터미널에서 `paper-search setup`을 실행해 입력하며, 입력 내용은 화면에 표시되지 않습니다. 입력이 끝나면 AI가 키마다 쓸 수 있는지 테스트하고 기본 다운로드 폴더를 묻습니다.
 
 ### 4. 사용 시작
 
@@ -217,7 +218,7 @@ paper-search school status --format text   # 설치됐는지 확인
 
 ### 2. API key
 
-용도에 따라 네 가지로 나뉩니다. 필요한 종류의 키를 발급받고(이메일은 발급 없이 바로 입력), [빠른 시작 3단계](#3-필요한-api-key-입력)의 방법 중 하나로 입력하세요.
+용도에 따라 다섯 가지로 나뉩니다. 필요한 종류의 키를 발급받고(이메일은 발급 없이 바로 입력), [빠른 시작 3단계](#3-필요한-api-key-입력)의 방법 중 하나로 입력하세요.
 
 #### 추천 설정
 
@@ -225,10 +226,24 @@ paper-search school status --format text   # 설치됐는지 확인
 |---|---|---|
 | 학교 구독 다운로드 시 사이트 인증 | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/)([안내](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)) |
 | 임팩트 팩터·분위 조회 | `EASYSCHOLAR_KEY` | [EasyScholar](https://www.easyscholar.cc/)([안내](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN)) |
-| 본문 구절 검색 | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api)([안내](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)) |
+| 논문 검색, 인용 논문과 참고문헌 | `OPENALEX_API_KEY` | [OpenAlex](https://openalex.org/settings/api-key)([안내](https://docs.qq.com/aio/DTWF3bnV6S1BVSU1m)) |
 | 무료 전문 찾기 | `PAPER_SEARCH_UNPAYWALL_EMAIL` | 발급 불필요([Unpaywall 설명](https://unpaywall.org/products/api)) |
 | 논문 검색, DOI 실재 확인 | `CROSSREF_MAILTO` | 발급 불필요([Crossref 설명](https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/)) |
 
+
+#### 본문 구절 검색 (추천)
+
+| 기능 | 입력할 키 | 발급처 |
+|---|---|---|
+| 더 정확한 본문 구절 검색, 전 분야 | `SCIVERSE_API_TOKEN` | [Sciverse](https://sciverse.space/tokens)([안내](https://docs.qq.com/aio/DTVZXbkFKbmVIR0JS)) |
+| 본문 구절 추가 (신청 번거로움, 선택 사항) | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api)([안내](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)) |
+
+#### 더 빠르고 안정적인 검색 (선택)
+
+| 소스 | 입력할 키 | 발급처 |
+|---|---|---|
+| PubMed | `PUBMED_API_KEY` | [NCBI](https://ncbiinsights.ncbi.nlm.nih.gov/2017/11/02/new-api-keys-for-the-e-utilities/) |
+| CORE | `CORE_API_KEY` | [CORE](https://core.ac.uk/services/api) |
 
 #### 구독 전문 다운로드 (선택)
 
@@ -245,15 +260,6 @@ paper-search school status --format text   # 설치됐는지 확인
 | IEEE Xplore | `IEEE_API_KEY` | [IEEE](https://developer.ieee.org/docs/read/Searching_the_IEEE_Xplore_Metadata_API) |
 | ScienceDirect, Scopus | `ELSEVIER_API_KEY`(위와 같은 키) | [Elsevier](https://dev.elsevier.com/apikey/manage) |
 | Springer | `SPRINGER_API_KEY`(위와 같은 키) | [Springer Nature](https://dev.springernature.com/) |
-
-#### 더 빠르고 안정적인 검색 (선택)
-
-| 소스 | 입력할 키 | 발급처 |
-|---|---|---|
-| PubMed | `PUBMED_API_KEY` | [NCBI](https://ncbiinsights.ncbi.nlm.nih.gov/2017/11/02/new-api-keys-for-the-e-utilities/) |
-| OpenAlex(피인용이 1만 건을 넘어도 전부 표시) | `OPENALEX_API_KEY` | [OpenAlex](https://openalex.org/settings/api) |
-| CORE | `CORE_API_KEY` | [CORE](https://core.ac.uk/services/api) |
-| OpenAIRE | `OPENAIRE_API_KEY` | [OpenAIRE](https://develop.openaire.eu/) |
 
 설정은 `~/.config/paper-search-cli/config.json`에 저장되며 본인만 읽을 수 있습니다. 다운로드 폴더, 프록시, 자동 업데이트 등 다른 설정은 [사용 안내 · 기타 설정](docs/guide.ko.md#기타-설정)을 참고하세요.
 
@@ -285,7 +291,7 @@ Zotero에서 한 번씩, 두 가지만 하면 됩니다:
 
 ## 더 많은 문서
 
-[사용 안내](docs/guide.ko.md): [명령 예시](docs/guide.ko.md#명령-예시), [작동 방식](docs/guide.ko.md#작동-방식), [검색 소스](docs/guide.ko.md#검색-소스), [Agent Skill](docs/guide.ko.md#agent-skill), [전체 명령](docs/guide.ko.md#전체-명령), [문제 해결](docs/guide.ko.md#문제-해결). 터미널에서 `paper-search tools --pretty`를 실행해 모든 도구와 매개변수를 볼 수도 있습니다.
+[사용 안내](docs/guide.ko.md): [명령 예시](docs/guide.ko.md#명령-예시), [작동 방식](docs/guide.ko.md#작동-방식), [검색 소스](docs/guide.ko.md#검색-소스), [Agent Skill](docs/guide.ko.md#agent-skill), [전체 명령](docs/guide.ko.md#전체-명령), [문제 해결](docs/guide.ko.md#문제-해결). 터미널에서 `paper-search tools --pretty`를 실행해 모든 도구와 매개변수를 볼 수도 있습니다. 명령 하나의 작성법과 매개변수는 `paper-search <명령> --help`로 볼 수 있습니다.
 
 [변경 기록](CHANGELOG.md)(중국어): 버전마다 설치와 설정, 검색과 확인, 오픈 다운로드, 학교 구독 다운로드, 진행 창, 다운로드 결과, 문서의 일곱 가지 항목으로 정리합니다.
 
@@ -294,19 +300,18 @@ Zotero에서 한 번씩, 두 가지만 하면 됩니다:
 다음 작업을 계획하고 있습니다:
 
 1. **진행 캡슐 개선**: 알림 시점을 더 정확하게 해, 학교 로그인 페이지가 자동으로 통과될 때는 미리 방해하지 않습니다. Windows에서 브라우저가 시작하거나 페이지를 바꿀 때 잠깐 앞으로 튀어나오는 일을 줄이고, 표시를 개선합니다.
-2. **논문 검색과 본문 구절 검색 개선**: 비슷한 도구의 방식을 참고해 논문 검색과 본문 구절 검색의 효과를 더 높입니다.
 
 전체 계획은 [로드맵](docs/ROADMAP.md)(영어), 원리와 코드 구조는 [아키텍처 설명](docs/ARCHITECTURE.md)(영어)을 참고하세요. 원하는 기능이 있으면 [이슈](https://github.com/dr-dumpling/PaperSearch/issues/new/choose)와 PR을 환영합니다. 다운로드 실패나 특정 출판사 지원 요청은 해당 이슈 템플릿을 쓰고, 출판사 규칙을 직접 추가하려면 [school/CONTRIBUTING.md](school/CONTRIBUTING.md)를 참고하세요.
 
-## CNKI 이용 고지
+## 이용 고지
 
-PaperSearch는 사용자가 CNKI 웹페이지에서 하는 검색과 다운로드를 자동화할 뿐이며, 사용자 본인의 컴퓨터 브라우저에서 사용자 본인 또는 소속 기관의 정식 구독을 통해 CNKI에 접속합니다. 이 프로젝트는 CNKI에서의 일괄 다운로드를 권장하지 않으며 지원하지도 않습니다. CNKI가 요구하는 보안 인증은 사용자 본인이 완료합니다. CNKI 이용 약관과 소속 기관의 규정을 지키고, 다운로드한 문헌은 개인 학습과 연구에만 사용하십시오. 규정을 위반한 사용의 결과는 사용자 본인이 책임집니다.
+PaperSearch는 출판사 웹사이트와 CNKI 같은 데이터베이스에서 사용자가 하는 검색과 다운로드를 자동화할 뿐입니다. 사용자 본인의 컴퓨터 브라우저에서, 사용자 본인 또는 소속 기관의 정식 구독으로 이 사이트들에 접속합니다. 페이월을 우회하지 않으며, 어떤 구독 권한도 제공하지 않습니다.
+
+학교 로그인에는 사용자 본인의 계정을 씁니다. 프로그램은 기본적으로 출판사마다 시간당 다운로드 편수를 제한하며(CNKI에는 더 엄격한 제한이 따로 있습니다), 이 프로젝트는 일괄 수집을 권장하지 않습니다. 각 출판사와 데이터베이스(CNKI 포함)의 이용 약관과 소속 기관의 규정을 지키고, 다운로드한 문헌은 개인 학습과 연구에만 사용하십시오. 규정을 위반한 사용의 결과는 사용자 본인이 책임집니다.
 
 ## 감사의 말
 
 - [LINUX DO 커뮤니티](https://linux.do/)에 감사드립니다. 명령 + Skill 방식과 워크플로 개선은 커뮤니티의 교류와 오픈소스 공유에서 나왔습니다.
-- [openags/paper-search-mcp](https://github.com/openags/paper-search-mcp): 이 프로젝트는 그 아이디어를 참고해 독립된 명령줄 도구로 바꿨습니다.
-- [Rimagination/scansci-pdf](https://github.com/Rimagination/scansci-pdf)(MIT): 기관 다운로드 백엔드(`school/`)는 이 프로젝트의 구조(CARSI 등 연합 로그인, 출판사 사이트 수집, 세션 재사용, PDF 캡처)를 참고했습니다.
 
 ## 라이선스
 

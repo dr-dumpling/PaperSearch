@@ -1,5 +1,7 @@
 import { SEARCH_PLATFORM_VALUES } from "../../registry/platformMetadata.js";
 import { proFeatures } from "../../config/edition.js";
+import { handleDownloadBatch, handleDownloadPaper, handleDownloadWithFallback } from "./handler.js";
+import { DownloadBatchSchema, DownloadPaperSchema, DownloadWithFallbackSchema } from "./schemas.js";
 export const DOWNLOAD_PAPER_TOOL = {
     name: "download_paper",
     description: "Download PDF file through one funnel: native and open-access sources first, then PaperSearch Sci-Hub, and finally the configured entitled-access integration.",
@@ -194,4 +196,25 @@ export function downloadTools(pro = proFeatures()) {
         }),
     ];
 }
+/**
+ * The download tools, each with its arguments and handler (core/tools.ts collects them; the edition's own descriptions,
+ * downloadTools, replace these in its list).
+ */
+export const DOWNLOAD_TOOL_DEFINITIONS = {
+    download_paper: {
+        tool: DOWNLOAD_PAPER_TOOL,
+        schema: DownloadPaperSchema,
+        handle: async (args, searchers, dependencies) => handleDownloadPaper(args, searchers, dependencies.schoolBackend),
+    },
+    download_with_fallback: {
+        tool: DOWNLOAD_WITH_FALLBACK_TOOL,
+        schema: DownloadWithFallbackSchema,
+        handle: async (args, searchers, dependencies) => handleDownloadWithFallback(args, searchers, dependencies.schoolBackend),
+    },
+    download_batch: {
+        tool: DOWNLOAD_BATCH_TOOL,
+        schema: DownloadBatchSchema,
+        handle: async (args, searchers, dependencies) => handleDownloadBatch(args, searchers, dependencies.schoolBackend),
+    },
+};
 //# sourceMappingURL=tools.js.map

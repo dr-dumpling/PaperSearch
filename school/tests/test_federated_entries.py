@@ -6,6 +6,8 @@ from unittest.mock import Mock
 
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
 from paper_search_school.publishers.profiles import get_publisher_profile
+from tests.support.components import set_settings
+from paper_search_school.engine.login.school_search import SchoolSearch
 
 
 def school_list(options, name="#InstitutionDropdown", i=1, **state):
@@ -17,27 +19,27 @@ class SchoolNameTests(unittest.TestCase):
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("acs"), institution_query="Example University")
         options = [["", "Select"], ["https://idp.a.example/idp/shibboleth", "EXAMPLE (CITY) UNIV"],
                    ["https://idp.b.example/idp/shibboleth", "EXAMPLE NORMAL UNIV"]]
-        self.assertEqual(d._school_option([school_list(options)])[1:], ("https://idp.a.example/idp/shibboleth",
+        self.assertEqual(d.login.choose_school._school_option([school_list(options)])[1:], ("https://idp.a.example/idp/shibboleth",
                                                                       "EXAMPLE (CITY) UNIV", "name"))
-        self.assertIsNone(d._school_option([school_list(options[:1] + options[2:])]))
-        self.assertIsNone(d._school_option([school_list(options + [["https://idp.c.example/x", "Example University"]])]))
+        self.assertIsNone(d.login.choose_school._school_option([school_list(options[:1] + options[2:])]))
+        self.assertIsNone(d.login.choose_school._school_option([school_list(options + [["https://idp.c.example/x", "Example University"]])]))
 
     def test_configured_entity_id_wins(self):
         d = PublisherBatchDownloader({"idp_entity_id": "https://idp.b.example/idp/shibboleth"},
                                      profile=get_publisher_profile("acs"), institution_query="Example University")
         options = [["https://idp.a.example/idp/shibboleth", "EXAMPLE UNIV"],
                    ["https://idp.b.example/idp/shibboleth", "EXAMPLE NORMAL UNIV"]]
-        self.assertEqual(d._school_option([school_list(options)])[2:], ("EXAMPLE NORMAL UNIV", "entityID"))
+        self.assertEqual(d.login.choose_school._school_option([school_list(options)])[2:], ("EXAMPLE NORMAL UNIV", "entityID"))
 
     def test_labels_carrying_their_address_and_chinese_names_match(self):
         d = PublisherBatchDownloader({"school_name": "示例大学", "school_name_en": "Example University"},
                                      profile=get_publisher_profile("acs"), institution_query="示例大学")
-        self.assertEqual(d._canonical_school_name("EXAMPLE (CITY) UNIV | https://idp.example.edu.cn/idp/shibboleth"),
-                         d._canonical_school_name("Example University"))
-        self.assertEqual(d._canonical_school_name("Example University, Library"), d._canonical_school_name("Example University"))
-        self.assertEqual(d._school_option([school_list([["", "Select"], ["x", "示例大学"]])])[1], "x")
-        self.assertEqual(d._school_option([school_list([["", "Select"], ["y", "Example University (CARSI)"]])])[1], "y")
-        self.assertIsNone(d._school_option([school_list([["", "Select"], ["z", "示例大学附属医院"]])]))
+        self.assertEqual(d.article.places.canonical_school_name("EXAMPLE (CITY) UNIV | https://idp.example.edu.cn/idp/shibboleth"),
+                         d.article.places.canonical_school_name("Example University"))
+        self.assertEqual(d.article.places.canonical_school_name("Example University, Library"), d.article.places.canonical_school_name("Example University"))
+        self.assertEqual(d.login.choose_school._school_option([school_list([["", "Select"], ["x", "示例大学"]])])[1], "x")
+        self.assertEqual(d.login.choose_school._school_option([school_list([["", "Select"], ["y", "Example University (CARSI)"]])])[1], "y")
+        self.assertIsNone(d.login.choose_school._school_option([school_list([["", "Select"], ["z", "示例大学附属医院"]])]))
 
     def test_the_entity_id_comes_from_the_school_list_without_a_configured_one(self):
         import tempfile
@@ -46,13 +48,13 @@ class SchoolNameTests(unittest.TestCase):
         fixture = Path(__file__).resolve().parent / "fixtures" / "carsi_school_list.js"
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "carsi_school_list.js").write_text(fixture.read_text(encoding="utf-8"), encoding="utf-8")
-            with patch("paper_search_school.config.DATA_DIR", Path(tmp)):
+            with patch("paper_search_school.settings.config.DATA_DIR", Path(tmp)):
                 d = PublisherBatchDownloader({"school_name": "示例大学"}, profile=get_publisher_profile("acs"),
                                              institution_query="示例大学")
-                self.assertEqual(d._entity_id(), "https://idp.example.edu.cn/idp/shibboleth")
-                self.assertEqual(PublisherBatchDownloader({"school_name": "不存在大学"})._entity_id(), "")
+                self.assertEqual(d.article.places.entity_id(), "https://idp.example.edu.cn/idp/shibboleth")
+                self.assertEqual(PublisherBatchDownloader({"school_name": "不存在大学"}).article.places.entity_id(), "")
             self.assertEqual(PublisherBatchDownloader({"idp_entity_id": "https://idp.x.example/idp/shibboleth",
-                                                       "school_name": "示例大学"})._entity_id(),
+                                                       "school_name": "示例大学"}).article.places.entity_id(),
                              "https://idp.x.example/idp/shibboleth")
 
 
@@ -65,10 +67,10 @@ class InstitutionListRuleTests(unittest.TestCase):
     def setUp(self):
         self.d = PublisherBatchDownloader({"publisher_institution_federation": "carsi", "idp_entity_id": self.ENTITY},
                                           profile=get_publisher_profile("acs"), institution_query="Example University")
-        self.d.LIST_WAIT_SEC = 1
-        self.d._set_select = Mock()
-        self.d._click_control = Mock()
-        self.d._close_blank_overlay = Mock()
+        self.d.login.choose_school.LIST_WAIT_SEC = 1
+        self.d.login.choose_school._set_select = Mock()
+        self.d.webpage.controls.click_control = Mock()
+        self.d.login.choose_school._close_blank_overlay = Mock()
         self.page = Mock(url="https://pubs.acs.org/institutional-login?returnUrl=x")
         self.page.evaluate.return_value = "Access through Institution"  # the list's submit control
         self.result = DownloadResult(doi="10.1021/x", status="failed")
@@ -76,52 +78,52 @@ class InstitutionListRuleTests(unittest.TestCase):
     def test_school_then_the_school_by_entity_id_then_submit(self):
         federation = school_list(self.FEDERATION, "#FederationDropdown", 0)
         empty, filled = school_list([["", "Select"]]), school_list(self.SCHOOLS, disabled=True)  # left disabled (ACS)
-        self.d._page_selects = Mock(side_effect=[[federation, empty], [federation, empty], [federation, filled]])
-        self.assertTrue(self.d._select_from_institution_lists(self.page, self.result))
-        self.assertEqual([c.args[1:] for c in self.d._set_select.call_args_list],
+        self.d.login.choose_school.page_selects = Mock(side_effect=[[federation, empty], [federation, empty], [federation, filled]])
+        self.assertTrue(self.d.login.choose_school._select_from_institution_lists(self.page, self.result))
+        self.assertEqual([c.args[1:] for c in self.d.login.choose_school._set_select.call_args_list],
                          [(federation, "11"), (filled, self.ENTITY)])
-        self.d._click_control.assert_called_once()
+        self.d.webpage.controls.click_control.assert_called_once()
         self.assertEqual([e["state"] for e in self.result.events],
                          ["institution_federation_selected", "institution_selected", "institution_list_submitted"])
         self.assertEqual(self.result.events[1]["detail"], "EXAMPLE (CITY) UNIV (entityID, #InstitutionDropdown)")
         # Once per page.
-        self.assertFalse(self.d._select_from_institution_lists(self.page, self.result))
+        self.assertFalse(self.d.login.choose_school._select_from_institution_lists(self.page, self.result))
 
     def test_a_filled_list_without_the_school_ends_the_login(self):
-        self.d.config["idp_entity_id"] = "https://idp.c.example/idp/shibboleth"
-        self.d.institution_query = "Third University"
+        self.d.article.settings.config["idp_entity_id"] = "https://idp.c.example/idp/shibboleth"
+        set_settings(self.d, institution_query="Third University")
         federation = school_list(self.FEDERATION, "#FederationDropdown", 0, value="11")
-        self.d._page_selects = Mock(return_value=[federation, school_list(self.SCHOOLS)])
-        self.assertFalse(self.d._select_from_institution_lists(self.page, self.result))
+        self.d.login.choose_school.page_selects = Mock(return_value=[federation, school_list(self.SCHOOLS)])
+        self.assertFalse(self.d.login.choose_school._select_from_institution_lists(self.page, self.result))
         self.assertTrue(self.result._institution_not_listed)
         self.assertEqual(self.result.events[-1]["state"], "auto_institution_not_found")
-        self.d._set_select.assert_not_called()
+        self.d.login.choose_school._set_select.assert_not_called()
 
     def test_a_school_list_on_its_own_page_without_the_school_ends_the_login(self):
         # Thieme: the federation on one page, its schools by entityID on the next (2026-11-14).
-        self.d.config["idp_entity_id"] = "https://idp.c.example/idp/shibboleth"
-        self.d.institution_query = "Third University"
+        self.d.article.settings.config["idp_entity_id"] = "https://idp.c.example/idp/shibboleth"
+        set_settings(self.d, institution_query="Third University")
         self.page.url = "https://profile.thieme.de/HTML/sso/ejournals/shibboleth.htm"
-        self.d._on_publisher_host = Mock(return_value=True)
+        self.d.article.places.on_publisher_host = Mock(return_value=True)
         schools = [[f"https://idp.s{n}.example/idp/shibboleth", f"School {n}"] for n in range(6)]
-        self.d._page_selects = Mock(return_value=[school_list(schools, "#idp", 0)])
-        self.assertFalse(self.d._select_from_institution_lists(self.page, self.result))
+        self.d.login.choose_school.page_selects = Mock(return_value=[school_list(schools, "#idp", 0)])
+        self.assertFalse(self.d.login.choose_school._select_from_institution_lists(self.page, self.result))
         self.assertTrue(self.result._institution_not_listed)
         self.assertEqual(self.result.events[-1]["state"], "auto_institution_not_found")
         # Its school there: chosen as before; a short list says nothing.
         result = DownloadResult(doi="10.1055/x", status="failed")
-        self.d.config["idp_entity_id"] = schools[2][0]
-        self.assertTrue(self.d._select_from_institution_lists(self.page, result))
-        self.d.config["idp_entity_id"] = "https://idp.c.example/idp/shibboleth"
+        self.d.article.settings.config["idp_entity_id"] = schools[2][0]
+        self.assertTrue(self.d.login.choose_school._select_from_institution_lists(self.page, result))
+        self.d.article.settings.config["idp_entity_id"] = "https://idp.c.example/idp/shibboleth"
         short = DownloadResult(doi="10.1055/y", status="failed")
-        self.d._page_selects = Mock(return_value=[school_list(schools[:3], "#idp", 0)])
-        self.assertFalse(self.d._select_from_institution_lists(self.page, short))
+        self.d.login.choose_school.page_selects = Mock(return_value=[school_list(schools[:3], "#idp", 0)])
+        self.assertFalse(self.d.login.choose_school._select_from_institution_lists(self.page, short))
         self.assertFalse(getattr(short, "_institution_not_listed", False))
 
     def test_a_list_still_loading_waits_for_the_next_pass(self):
         federation = school_list(self.FEDERATION, "#FederationDropdown", 0, value="11")
-        self.d._page_selects = Mock(return_value=[federation, school_list([["", "Select"]], disabled=True)])
-        self.assertFalse(self.d._select_from_institution_lists(self.page, self.result))
+        self.d.login.choose_school.page_selects = Mock(return_value=[federation, school_list([["", "Select"]], disabled=True)])
+        self.assertFalse(self.d.login.choose_school._select_from_institution_lists(self.page, self.result))
         self.assertFalse(getattr(self.result, "_institution_not_listed", False))
         self.assertEqual(self.result.events[-1], {**self.result.events[-1], "state": "institution_list_not_ready",
                                                   "detail": f"1 options @ {self.page.url}"})
@@ -130,16 +132,16 @@ class InstitutionListRuleTests(unittest.TestCase):
         federation = school_list(self.FEDERATION, "#FederationDropdown", 0, value="11")
         header = school_list([["all", "Search All"], ["j1", "Journal One"], ["j2", "Journal Two"]],
                              "#HeaderSearch", 2)
-        self.d._page_selects = Mock(return_value=[header, federation, school_list([["", "Select"]])])
-        self.assertFalse(self.d._select_from_institution_lists(self.page, self.result))
+        self.d.login.choose_school.page_selects = Mock(return_value=[header, federation, school_list([["", "Select"]])])
+        self.assertFalse(self.d.login.choose_school._select_from_institution_lists(self.page, self.result))
         self.assertFalse(getattr(self.result, "_institution_not_listed", False))
         self.assertEqual(self.result.events[-1]["state"], "institution_list_not_ready")
 
     def test_a_generic_list_of_other_universities_still_confirms_the_school_is_missing(self):
         federation = school_list(self.FEDERATION, "#FederationDropdown", 0, value="11")
-        self.d._page_selects = Mock(return_value=[federation, school_list(
+        self.d.login.choose_school.page_selects = Mock(return_value=[federation, school_list(
             [["", "Select"], ["other", "Other University"]], "#results")])
-        self.assertFalse(self.d._select_from_institution_lists(self.page, self.result))
+        self.assertFalse(self.d.login.choose_school._select_from_institution_lists(self.page, self.result))
         self.assertTrue(self.result._institution_not_listed)
 
     def test_a_reload_at_the_same_address_with_its_first_federation_is_chosen_again(self):
@@ -148,58 +150,58 @@ class InstitutionListRuleTests(unittest.TestCase):
         # new page (review 2026-11-02; it waited out the user's 3 minutes before).
         load = {"origin": 1000.5}
         self.page.evaluate.side_effect = lambda script, *args: (
-            load["origin"] if script == self.d._PAGE_LOAD_JS else "Access through Institution")
+            load["origin"] if script == self.d.login.choose_school._PAGE_LOAD_JS else "Access through Institution")
         federation = school_list(self.FEDERATION, "#FederationDropdown", 0)  # its first entry selected
-        self.d._page_selects = Mock(return_value=[federation, school_list([["", "Select"]], disabled=True)])
-        self.assertFalse(self.d._select_from_institution_lists(self.page, self.result))  # CARSI chosen, list loading
+        self.d.login.choose_school.page_selects = Mock(return_value=[federation, school_list([["", "Select"]], disabled=True)])
+        self.assertFalse(self.d.login.choose_school._select_from_institution_lists(self.page, self.result))  # CARSI chosen, list loading
         # The same page shows another federation since: the user's choice, left alone.
-        self.assertFalse(self.d._select_from_institution_lists(self.page, self.result))
-        self.assertEqual(self.d._set_select.call_count, 1)
+        self.assertFalse(self.d.login.choose_school._select_from_institution_lists(self.page, self.result))
+        self.assertEqual(self.d.login.choose_school._set_select.call_count, 1)
         self.assertIn("institution_federation_user_choice", [e["state"] for e in self.result.events])
         load["origin"] = 2000.25  # reloaded at the same address
-        self.assertFalse(self.d._select_from_institution_lists(self.page, self.result))
-        self.assertEqual(self.d._set_select.call_count, 2)
+        self.assertFalse(self.d.login.choose_school._select_from_institution_lists(self.page, self.result))
+        self.assertEqual(self.d.login.choose_school._set_select.call_count, 2)
         self.assertEqual([e["state"] for e in self.result.events].count("institution_federation_selected"), 2)
 
     def test_a_list_of_societies_is_not_a_list_of_schools(self):
         # BMJ, Windows 2026-11-22: its "Log in via your Society" list (addresses for values, a "College" among its names)
         # was read as the school list while its Location and Institution lists still loaded: "no route for the school".
         self.page.url = "https://bjsm.bmj.com/login/shibboleth?subcode=bmjjournals"
-        self.d._on_publisher_host = Mock(return_value=True)
+        self.d.article.places.on_publisher_host = Mock(return_value=True)
         societies = [["", "Select your society"]] + [[f"https://society{n}.example/login", f"Westmarsh College {n}"] for n in range(22)]
         loading = [school_list(societies, "#society-login-select--2", 0), school_list([], "#shib-fed-select", 1),
                    school_list([], "#shib-idp-select", 2)]
-        self.d._page_selects = Mock(return_value=loading)
-        self.assertFalse(self.d._select_from_institution_lists(self.page, self.result))
+        self.d.login.choose_school.page_selects = Mock(return_value=loading)
+        self.assertFalse(self.d.login.choose_school._select_from_institution_lists(self.page, self.result))
         self.assertFalse(getattr(self.result, "_institution_not_listed", False))
         self.assertNotIn("auto_institution_not_found", [e["state"] for e in self.result.events])
         # Its federation and schools once loaded: chosen as on any page.
         federation = school_list(self.FEDERATION, "#shib-fed-select", 1)
         filled = [loading[0], federation, school_list(self.SCHOOLS, "#shib-idp-select", 2)]
-        self.d._page_selects = Mock(side_effect=[[loading[0], federation, school_list([], "#shib-idp-select", 2)]] + [filled] * 5)
-        self.assertTrue(self.d._select_from_institution_lists(self.page, self.result))
-        self.assertEqual(self.d._set_select.call_args_list[-1].args[2], self.ENTITY)
+        self.d.login.choose_school.page_selects = Mock(side_effect=[[loading[0], federation, school_list([], "#shib-idp-select", 2)]] + [filled] * 5)
+        self.assertTrue(self.d.login.choose_school._select_from_institution_lists(self.page, self.result))
+        self.assertEqual(self.d.login.choose_school._set_select.call_args_list[-1].args[2], self.ENTITY)
 
     def test_pages_without_a_school_or_school_list_are_left_alone(self):
-        self.d._page_selects = Mock(return_value=[school_list([["", "Country"], ["cn", "China"]], "#country", 0)])
-        self.assertFalse(self.d._select_from_institution_lists(self.page, self.result))
+        self.d.login.choose_school.page_selects = Mock(return_value=[school_list([["", "Country"], ["cn", "China"]], "#country", 0)])
+        self.assertFalse(self.d.login.choose_school._select_from_institution_lists(self.page, self.result))
         self.assertEqual(self.result.events, [])
 
     def test_thieme_denial_after_login_is_read_from_its_own_url(self):
         # The shared denial address (access_rules.DENIAL_URL_MARKERS), once this
         # item has been through the school's login.
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("thieme"))
-        d._item_result = SimpleNamespace(events=[])
+        d.article.paper.item_result = SimpleNamespace(events=[])
         page = Mock()
         page.url = ("https://profile.thieme.de/HTML/sso/THIEME/login.htm?hook_url="
                     "https://www.thieme-connect.de/products/ejournals/pdf/10.1055/x.pdf&type=auth_denied")
-        self.assertFalse(d._denied_after_login(page))  # no login yet: an ordinary login page
-        d._item_result.events.append({"state": "institution_selected", "detail": "Example University"})
-        self.assertFalse(d._denied_after_login(page))
-        d._item_result._visited_idp = True
-        self.assertTrue(d._denied_after_login(page))
+        self.assertFalse(d.webpage.access.denied_after_login(page))  # no login yet: an ordinary login page
+        d.article.paper.item_result.events.append({"state": "institution_selected", "detail": "Example University"})
+        self.assertFalse(d.webpage.access.denied_after_login(page))
+        d.article.paper.item_result._visited_idp = True
+        self.assertTrue(d.webpage.access.denied_after_login(page))
         page.url = page.url.replace("type=auth_denied", "type=")
-        self.assertFalse(d._denied_after_login(page))
+        self.assertFalse(d.webpage.access.denied_after_login(page))
 
 
 @unittest.skipUnless(os.environ.get("SCHOOL_LOCAL_BROWSER_TEST") == "1", "local browser fixture opt-in")
@@ -237,7 +239,7 @@ class FederatedEntryTests(unittest.TestCase):
         article = "https://karger.com/anm/article-abstract/81/5/276/1/Offline"
         self.page.goto(article)
         result = DownloadResult(doi="10.1159/1", status="failed")
-        self.assertTrue(self.downloader("karger")._click_sso_entry(self.page, result))
+        self.assertTrue(self.downloader("karger").login.entry_finder.click_sso_entry(self.page, result))
         self.assertEqual(self.requests, [article, gateway])
 
     def silverchair_form(self, schools):
@@ -266,7 +268,7 @@ class FederatedEntryTests(unittest.TestCase):
         self.silverchair_form([("https://idp.a.example/idp/shibboleth", "EXAMPLE (CITY) UNIV"),
                                ("https://idp.b.example/idp/shibboleth", "EXAMPLE NORMAL UNIV")])
         result = DownloadResult(doi="10.1021/x", status="failed")
-        self.assertTrue(self.downloader("acs")._select_institution(self.page, result))
+        self.assertTrue(self.downloader("acs").login.choose_school.select_institution(self.page, result))
         self.page.wait_for_url("**/shib?entity=*")
         self.assertIn("idp.a.example", self.page.url)
         states = [e["state"] for e in result.events]
@@ -282,7 +284,7 @@ class FederatedEntryTests(unittest.TestCase):
         self.page.evaluate("() => { document.querySelector('#InstitutionDropdown').disabled = true; }")
         d = self.downloader("acs", idp_entity_id="https://idp.a.example/idp/shibboleth")
         result = DownloadResult(doi="10.1021/x", status="failed")
-        self.assertTrue(d._select_institution(self.page, result))
+        self.assertTrue(d.login.choose_school.select_institution(self.page, result))
         self.page.wait_for_url("**/shib?entity=*")
         self.assertIn("idp.a.example", self.page.url)
 
@@ -303,7 +305,7 @@ class FederatedEntryTests(unittest.TestCase):
           <p>Find your institution by entering it in the field above.</p></form>"""
         self.page.goto("https://jamanetwork.com/signinshibboleth?returnUrl=%2Fjournals%2Fjama%2Ffullarticle%2F1")
         result = DownloadResult(doi="10.1001/jama.1", status="failed")
-        self.assertTrue(self.downloader("jama")._select_institution(self.page, result))
+        self.assertTrue(self.downloader("jama").login.choose_school.select_institution(self.page, result))
         self.page.wait_for_url("**/go?idp=*")
         self.assertIn("idp.a.example", self.page.url)
         self.assertFalse(self.page.evaluate("() => document.querySelector('[name=remember]') === null"))
@@ -331,9 +333,9 @@ class FederatedEntryTests(unittest.TestCase):
         self.html = self.JAMA_SEARCH_PAGE
         self.page.goto("https://jamanetwork.com/signinshibboleth?returnUrl=%2Fjournals%2Fjama%2Ffullarticle%2F1")
         d = self.downloader("jama", school_name="示例大学", school_name_en="Example University")
-        d.LIST_WAIT_SEC = 1
+        d.login.choose_school.LIST_WAIT_SEC = 1
         result = DownloadResult(doi="10.1001/jama.1", status="failed")
-        self.assertTrue(d._select_institution(self.page, result))
+        self.assertTrue(d.login.choose_school.select_institution(self.page, result))
         self.page.wait_for_url("**/go?idp=sa")
         self.assertFalse(getattr(result, "_institution_not_listed", False))
         states = [e["state"] for e in result.events]
@@ -347,9 +349,9 @@ class FederatedEntryTests(unittest.TestCase):
                                                   '<input type="hidden" class="js-sa-institution-search"')
         self.page.goto("https://jamanetwork.com/signinshibboleth?returnUrl=%2Fjournals%2Fjama%2Ffullarticle%2F1")
         d = self.downloader("jama")
-        d.LIST_WAIT_SEC = 1
+        d.login.choose_school.LIST_WAIT_SEC = 1
         result = DownloadResult(doi="10.1001/jama.1", status="failed")
-        self.assertFalse(d._select_institution(self.page, result))
+        self.assertFalse(d.login.choose_school.select_institution(self.page, result))
         self.assertTrue(result._institution_not_listed)
         self.assertIn("auto_institution_not_found", [e["state"] for e in result.events])
 
@@ -362,9 +364,9 @@ class FederatedEntryTests(unittest.TestCase):
           </div><a class="btn" href="https://store.example/">Go</a></form>"""
         self.page.goto("https://publisher.example/institution")
         d = self.downloader("jama")
-        self.assertEqual(self.page.evaluate(d._LIST_SUBMIT_JS, [0, None]), "Select")
+        self.assertEqual(self.page.evaluate(d.login.school_search.LIST_SUBMIT_JS, [0, None]), "Select")
         self.assertEqual(self.page.locator('[data-paper-search-submit]').get_attribute('id'), 'choose')
-        self.assertTrue(d._click_control(self.page, self.page.locator('[data-paper-search-submit]'),
+        self.assertTrue(d.webpage.controls.click_control(self.page, self.page.locator('[data-paper-search-submit]'),
                                         DownloadResult(doi="10.1001/jama.1", status="failed"),
                                         'institution list submit', timeout_ms=100))
         self.page.wait_for_url('**/institution-login')
@@ -375,14 +377,14 @@ class FederatedEntryTests(unittest.TestCase):
           <input type="submit" value="Subscribe now"></div></form>
           <form><button>Continue</button></form>"""
         self.page.goto("https://publisher.example/institution")
-        self.assertIsNone(self.page.evaluate(PublisherBatchDownloader._LIST_SUBMIT_JS, [0, None]))
+        self.assertIsNone(self.page.evaluate(SchoolSearch.LIST_SUBMIT_JS, [0, None]))
 
     def test_acs_form_without_a_unique_school_is_left_to_the_user(self):
         self.silverchair_form([("https://idp.b.example/idp/shibboleth", "EXAMPLE NORMAL UNIV")])
         result = DownloadResult(doi="10.1021/x", status="failed")
         d = self.downloader("acs")
-        d.LIST_WAIT_SEC = 3
-        d._select_institution(self.page, result)
+        d.login.choose_school.LIST_WAIT_SEC = 3
+        d.login.choose_school.select_institution(self.page, result)
         self.assertNotIn("institution_list_submitted", [e["state"] for e in result.events])
         self.assertIn("auto_institution_not_found", [e["state"] for e in result.events])
         self.assertTrue(self.page.url.startswith("https://pubs.acs.org/institutional-login"))
@@ -395,7 +397,7 @@ class FederatedEntryTests(unittest.TestCase):
             <div hidden><a href="{federated}">Sign in via your Institution</a></div>"""
         self.page.goto(article)
         d = self.downloader("aps")
-        self.assertTrue(d._looks_logged_out(self.page))
+        self.assertTrue(d.webpage.access.looks_logged_out(self.page))
         result = DownloadResult(doi="10.1103/PhysRevE.1", status="failed")
         self.assertTrue(d.adapter.institution_sign_in(self.page, result))
         self.assertEqual(self.requests, [article, federated])
@@ -413,9 +415,9 @@ class FederatedEntryTests(unittest.TestCase):
             <a href="{auth}">Institutional Login</a></div><a href="viewmedia.cfm?uri=ol-49-14-3926&seq=0">PDF Article</a>"""
         self.page.goto(article)
         d = self.downloader("optica")
-        self.assertTrue(d._looks_logged_out(self.page))
+        self.assertTrue(d.webpage.access.looks_logged_out(self.page))
         result = DownloadResult(doi="10.1364/ol.527743", status="failed")
-        self.assertTrue(d._click_sso_entry(self.page, result))
+        self.assertTrue(d.login.entry_finder.click_sso_entry(self.page, result))
         self.assertEqual(self.requests, [article, auth])
         self.assertIn("optica-institutional-login", [e.get("detail") for e in result.events])
 
@@ -427,13 +429,13 @@ class FederatedEntryTests(unittest.TestCase):
         self.page.goto(login)
         d = self.downloader("lww")
         result = DownloadResult(doi="10.1249/x", status="failed")
-        self.assertTrue(d._follow_federated_login_option(self.page, result))
+        self.assertTrue(d.login.entry_finder.follow_federated_login_option(self.page, result))
         self.assertEqual(self.requests, [login, athens])
         self.page.goto(login)
-        self.assertFalse(d._follow_federated_login_option(self.page, result))
+        self.assertFalse(d.login.entry_finder.follow_federated_login_option(self.page, result))
         self.html = '<input type="password"><a id="athensLoginUrl" href="https://evil.example/">OpenAthens</a>'
         self.page.goto(login)
-        self.assertFalse(d._follow_federated_login_option(self.page, DownloadResult(doi="10.1249/y", status="failed")))
+        self.assertFalse(d.login.entry_finder.follow_federated_login_option(self.page, DownloadResult(doi="10.1249/y", status="failed")))
 
     def test_bmj_institution_login_without_school_ends_at_once(self):
         article = "https://heart.bmj.com/content/112/22/1264"
@@ -442,17 +444,17 @@ class FederatedEntryTests(unittest.TestCase):
             <a href="{shib}">Log in via Institution</a><a href="#">Buy this article ($64)</a>"""
         self.page.goto(article)
         d = self.downloader("bmj")
-        self.assertTrue(d._looks_logged_out(self.page))
+        self.assertTrue(d.webpage.access.looks_logged_out(self.page))
         result = DownloadResult(doi="10.1136/x", status="failed")
-        self.assertTrue(d._click_sso_entry(self.page, result))
+        self.assertTrue(d.login.entry_finder.click_sso_entry(self.page, result))
         self.assertEqual(self.requests, [article, shib])
         self.html = """<select id="shib-fed-select"><option>Select your institution location...</option>
             <option>China (CAS)</option><option>UK Access Management Federation</option></select>"""
         self.page.goto(shib)
-        self.assertEqual(d._login_block_reason(self.page), "institution_federation_unavailable")
+        self.assertEqual(d.login.endings.login_block_reason(self.page), "institution_federation_unavailable")
         self.html = """<select id="shib-fed-select"><option>Select...</option><option>China CERNET Federation (CARSI)</option></select>"""
         self.page.goto(shib)
-        self.assertNotEqual(d._login_block_reason(self.page), "institution_federation_unavailable")
+        self.assertNotEqual(d.login.endings.login_block_reason(self.page), "institution_federation_unavailable")
 
     def test_sage_covered_access_link_still_opens_the_panel(self):
         article = "https://journals.sagepub.com/doi/10.1177/0000000000"
@@ -462,7 +464,7 @@ class FederatedEntryTests(unittest.TestCase):
             <div style="position:fixed;inset:0;background:transparent;z-index:9"></div><div id="panel"></div>"""
         self.page.goto(article)
         result = DownloadResult(doi="10.1177/0000000000", status="failed")
-        self.downloader("sage")._click_sso_entry(self.page, result)
+        self.downloader("sage").login.entry_finder.click_sso_entry(self.page, result)
         self.assertEqual([e["state"] for e in result.events], ["sage_access_click_dispatched", "sso_entry_clicked"])
         self.assertEqual(self.requests, [article, sso])
 
@@ -478,7 +480,7 @@ class FederatedEntryTests(unittest.TestCase):
             <div style="position:fixed;inset:0;background:transparent;z-index:9"></div><div id="panel"></div>"""
         self.page.goto(article)
         result = DownloadResult(doi="10.1177/0000000001", status="failed")
-        self.downloader("sage")._click_sso_entry(self.page, result)
+        self.downloader("sage").login.entry_finder.click_sso_entry(self.page, result)
         self.assertEqual([e["state"] for e in result.events], ["sage_access_click_dispatched", "sso_entry_clicked"])
         self.assertEqual(self.requests, [article, sso])
 
@@ -494,12 +496,12 @@ class ChooserPageTests(unittest.TestCase):
     def test_federation_choosers_on_other_hosts_are_automated_but_password_pages_are_not(self):
         d = PublisherBatchDownloader({"publisher_institution_federation": "carsi"},
                                      profile=get_publisher_profile("thieme"), institution_query="Example University")
-        self.assertFalse(d._is_human_login_page(self.page("https://profile.thieme.de/HTML/sso/ejournals/shibboleth.htm")))
-        self.assertFalse(d._is_human_login_page(self.page("https://wayfinder.openathens.net/?return=x")))
-        self.assertFalse(d._is_human_login_page(self.page("https://profile.thieme.de/HTML/sso/THIEME/login.htm")))
-        self.assertTrue(d._is_human_login_page(self.page("https://wayfinder.openathens.net/?return=x", password=True)))
-        self.assertFalse(d._is_human_login_page(self.page("https://idp.school.example/login")))
-        self.assertFalse(d._is_human_login_page(self.page("https://wayfinder.openathens.net.evil.example/")))
+        self.assertFalse(d.webpage.kinds.is_human_login_page(self.page("https://profile.thieme.de/HTML/sso/ejournals/shibboleth.htm")))
+        self.assertFalse(d.webpage.kinds.is_human_login_page(self.page("https://wayfinder.openathens.net/?return=x")))
+        self.assertFalse(d.webpage.kinds.is_human_login_page(self.page("https://profile.thieme.de/HTML/sso/THIEME/login.htm")))
+        self.assertTrue(d.webpage.kinds.is_human_login_page(self.page("https://wayfinder.openathens.net/?return=x", password=True)))
+        self.assertFalse(d.webpage.kinds.is_human_login_page(self.page("https://idp.school.example/login")))
+        self.assertFalse(d.webpage.kinds.is_human_login_page(self.page("https://wayfinder.openathens.net.evil.example/")))
 
 
 if __name__ == "__main__":

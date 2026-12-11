@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 _REGISTRY: dict[str, list[type["PublisherAdapter"]]] = {}
 
@@ -21,7 +21,30 @@ class SupplementLink:
     set_aside: str = ""
 
 
-class PublisherAdapter:
+@dataclass(frozen=True)
+class AdapterContext:
+    """What an adapter may use of the download (plan §5.4.4), given when it is built: ``article``, the article being
+    downloaded; ``webpage``, reading the page and acting on it; ``settings``, the run's settings (read only, the
+    article's). The five hooks that do a step of the institution login are also given ``login``, the few operations
+    of the login each may use (engine/login/login_for_adapters.py)."""
+
+    article: Any
+    webpage: Any
+
+    @property
+    def settings(self) -> Any:
+        """The run's settings (read only): the article's, read when used."""
+        return self.article.settings
+
+
+class AdapterBase:
+    """An adapter, or a site an adapter hands its work to (Elsevier's ScienceDirect and journal sites,
+    LWW's journals.lww.com and Ovid), built with its context ``ctx``."""
+
+    ctx: AdapterContext
+
+
+class PublisherAdapter(AdapterBase):
     """Publisher-specific answers for the shared engine; ``None`` = no opinion.
 
     A journal with its own quirks subclasses its publisher's adapter, sets one
@@ -44,7 +67,7 @@ class PublisherAdapter:
     #: URL patterns whose PDF responses are captured natively by the browser.
     native_pdf_patterns: tuple[str, ...] = ()
     #: The site's own PDF addresses: once the page's citation PDF is one of them
-    #: (batch_pdf_urls ``_metadata_pdf_urls``), it comes first, is captured
+    #: (batch_pdf_urls ``ArticlePdf.metadata_pdf_urls``), it comes first, is captured
     #: natively, and every other PDF response is refused.
     metadata_pdf_patterns: tuple[str, ...] = ()
     #: The site's PDF paths name no article: the article page's own citation PDF
@@ -65,7 +88,7 @@ class PublisherAdapter:
     pdf_cdn_redirects = False
     # Without access the PDF address answers with the article's own page at that address, not a redirect to it
     # (Atypon's /doi/pdf/<DOI>: Taylor & Francis, NEJM): after the school's login, or with its session shown, it counts
-    # as sent back to the article (``_pdf_sent_to_article_after_login``), whose denial or offer still has to show.
+    # as sent back to the article (``PdfFetcher.pdf_sent_to_article_after_login``), whose denial or offer still has to show.
     pdf_address_shows_article_page = False
     # Only the article's own PDF URLs are tried as candidates.
     article_pdf_candidates_only = False
@@ -89,6 +112,9 @@ class PublisherAdapter:
     # Redirect responses are passed over while capturing: the final response
     # keeps the chain and decides whether it is the article's PDF.
     passes_over_redirects = False
+    #: A script that is true while the site's own verification box shows over the page, one the engine's recogniser
+    #: does not know (CNKI's Tencent box, preloaded hidden); "" for none (``PageKinds.is_challenge_page``).
+    own_verification_shown_js = ""
     # Words (lower case) of the site's own IP-block page, besides the shared
     # "IP address ... blocked" rule (ACS's contact mailbox).
     block_page_markers: tuple[str, ...] = ()
@@ -101,8 +127,8 @@ class PublisherAdapter:
     #: (rate_limit.gap_wait); None = none. For articles it names its own way (``names_identifier``).
     article_gap_sec: tuple[float, float] | None = None
 
-    def __init__(self, downloader: Any):
-        self.d = downloader
+    def __init__(self, ctx: AdapterContext):
+        self.ctx = ctx
 
     # --- Profile-level rules, asked by the PDF router (engine/router.py),
     # which works on a profile: no downloader, page or journal is known there.
@@ -185,12 +211,14 @@ class PublisherAdapter:
         (e.g. the publisher's main platform for a journal's own site)."""
         return None
 
-    def ensure_login(self, page: Any, result: Any) -> bool | None:
+    def ensure_login(self, page: Any, result: Any, login: Any) -> bool | None:
         """Open the article and sign in with the publisher's own flow; True when
-        the article is accessible. None = the engine's flow."""
+        the article is accessible. None = the engine's flow. ``login``: the login's
+        operations this hook may use (engine/login/login_for_adapters.py), as for
+        the other four hooks of a step of the login."""
         return None
 
-    def complete_login(self, page: Any, result: Any) -> bool | None:
+    def complete_login(self, page: Any, result: Any, login: Any) -> bool | None:
         """Finish the sign-in from the current page with the publisher's own flow.
         None = the engine's flow."""
         return None
@@ -207,7 +235,7 @@ class PublisherAdapter:
         True when the chooser is reached. None = the engine's lookup."""
         return None
 
-    def open_institution_entry(self, page: Any, result: Any) -> bool | None:
+    def open_institution_entry(self, page: Any, result: Any, login: Any) -> bool | None:
         """Open the publisher's own institution login; True when navigated."""
         return None
 
@@ -222,7 +250,7 @@ class PublisherAdapter:
         publisher's own; True when clicked."""
         return False
 
-    def fill_institution_search(self, page: Any, result: Any) -> bool:
+    def fill_institution_search(self, page: Any, result: Any, login: Any) -> bool:
         """Outside CARSI: type the configured school into the publisher's own
         institution search and choose its entry; True when chosen."""
         return False
@@ -296,7 +324,7 @@ class PublisherAdapter:
         publisher's own step on this page. False ends this pass (None = go on)."""
         return None
 
-    def choose_institution(self, page: Any, result: Any) -> bool | None:
+    def choose_institution(self, page: Any, result: Any, login: Any) -> bool | None:
         """Choose the federation and school on the publisher's own chooser; True
         when something was chosen. None = the engine's generic school assistance."""
         return None
@@ -314,6 +342,11 @@ class PublisherAdapter:
         """Name of the platform the article page landed on when the engine cannot
         sign in or capture a PDF there; None = supported."""
         return None
+
+    def page_offers_no_pdf(self, page: Any) -> bool:
+        """This publisher's page type with no PDF for anyone (no control names one): once the PDF was tried first,
+        the article ends as ``pdf_not_offered`` ("网站没有 PDF") instead of trying the school's login."""
+        return False
 
     def open_pdf_entry(self, page: Any, result: Any) -> bool | None:
         """Click the article's own PDF control; True when clicked."""
@@ -402,12 +435,46 @@ def publisher_naming(identifier: str) -> str:
     return ""
 
 
+# Addresses a publisher's own rules recognise whatever publisher a download is for: each adapter module registers its
+# rules here (``article_pdf_endpoint``, ``article_keys_in_url``), as it registers its adapter; the engine asks
+# ``known_article_pdf_url`` and ``url_article_keys``, naming no publisher.
+_ARTICLE_PDF_ENDPOINTS: list[Callable[[str, str], bool]] = []
+_ARTICLE_KEY_READERS: list[Callable[[str], list[str]]] = []
+
+
+def article_pdf_endpoint(rule: Callable[[str, str], bool]) -> Callable[[str, str], bool]:
+    """Register ``rule(url, doi)``: whether ``url`` is one publisher's article PDF endpoint by its address alone."""
+    _ARTICLE_PDF_ENDPOINTS.append(rule)
+    return rule
+
+
+def article_keys_in_url(rule: Callable[[str], list[str]]) -> Callable[[str], list[str]]:
+    """Register ``rule(url)``: what names an article in an address of one publisher's (its own identifier)."""
+    _ARTICLE_KEY_READERS.append(rule)
+    return rule
+
+
+def known_article_pdf_url(url: str, doi: str = "") -> bool:
+    """Whether ``url`` is a publisher's article PDF endpoint (for ``doi``) by its address alone: the engine's answer
+    when the download's own adapter has none."""
+    return any(rule(url, doi) for rule in _ARTICLE_PDF_ENDPOINTS)
+
+
+def url_article_keys(url: str) -> list[str]:
+    """What names an article in ``url`` by the publishers' own identifiers (Elsevier's PII)."""
+    keys: list[str] = []
+    for rule in _ARTICLE_KEY_READERS:
+        keys += [key for key in rule(url) if key and key not in keys]
+    return keys
+
+
 def adapter_class_for(profile: Any) -> type[PublisherAdapter]:
     """The publisher-level adapter class of a profile (no article, host or journal known)."""
     return adapter_class(str(getattr(profile, "name", "") or ""))
 
 
-def adapter_for(downloader: Any, *, doi: str = "", host: str = "",
+def adapter_for(ctx: AdapterContext, *, doi: str = "", host: str = "",
                 issns: Iterable[str] = ()) -> PublisherAdapter:
-    name = str(getattr(getattr(downloader, "profile", None), "name", "") or "")
-    return adapter_class(name, doi=doi, host=host, issns=issns)(downloader)
+    """The adapter for the context's profile (and the DOI, host or ISSNs given), built with that context."""
+    name = str(getattr(ctx.settings.profile, "name", "") or "")
+    return adapter_class(name, doi=doi, host=host, issns=issns)(ctx)

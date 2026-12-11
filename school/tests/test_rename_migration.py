@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from paper_search_school import config, data_home
+from paper_search_school.settings import config, data_home
 
 
 class DataDirectoryTests(unittest.TestCase):
@@ -15,7 +15,9 @@ class DataDirectoryTests(unittest.TestCase):
         self.base = self.home / ".local" / "share" / "paper-search-cli"
         self.env = patch.dict(os.environ, {}, clear=False)
         self.env.start()
-        for name in ("SCHOOL_DATA_DIR", "CARSI_DATA_DIR"):
+        # XDG_DATA_HOME too: the directory under the home this test makes is the one wanted (Windows' test runs had it
+        # set to their test data, 2026-12-09).
+        for name in ("SCHOOL_DATA_DIR", "CARSI_DATA_DIR", "XDG_DATA_HOME"):
             os.environ.pop(name, None)
         self.addCleanup(self.env.stop)
 

@@ -1,6 +1,6 @@
 # PaperSearch roadmap
 
-Updated 2026-12-01. The main line ahead is **making batch downloads and setup easier**. What PaperSearch does today is in the [README](../README.en.md), how it works in the [architecture notes](./ARCHITECTURE.md), and what each release changed in the [changelog](../CHANGELOG.md) (in Chinese).
+Updated 2026-12-11. The main line ahead is **making batch downloads and setup easier**. What PaperSearch does today is in the [README](../README.en.md), how it works in the [architecture notes](./ARCHITECTURE.md), and what each release changed in the [changelog](../CHANGELOG.md) (in Chinese).
 
 Features you want and problems you meet are welcome in [Issues](https://github.com/dr-dumpling/PaperSearch/issues/new/choose).
 
@@ -12,10 +12,6 @@ Features you want and problems you meet are welcome in [Issues](https://github.c
 | Smoother sign-in and verification | More school sign-in and verification pages covered; an expired sign-in asks you to sign in again promptly instead of waiting |
 | A new computer ready in one go | Hints at every step from the browser and your school to the first paper; smoother upgrades and settings migration on Windows |
 | A better progress capsule | Better-timed reminders, with no early prompt when the school sign-in page lets you through by itself; less of the browser briefly jumping to the front on Windows when it starts or changes pages; a cleaner look |
-
-## Planned: better paper search and snippet search
-
-First a look at how similar tools search papers and full-text snippets, then the direction: finding more, more precisely, with results that are easier to check.
 
 ## Candidates (votes welcome)
 

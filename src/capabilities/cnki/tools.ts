@@ -1,6 +1,10 @@
 import {
   CNKI_CONDITION_FIELDS, CNKI_DEGREES, CNKI_FIELDS, CNKI_MAX_CONDITIONS, CNKI_MAX_PAGES, CNKI_OPERATORS, CNKI_TYPES,
 } from "../../infrastructure/school/index.js";
+import { handleDownloadCnki, handleSearchCnki } from "./handler.js";
+import { DownloadCnkiSchema, SearchCnkiSchema } from "./schemas.js";
+import type { ToolDefinition } from "../../registry/tools.js";
+
 
 /** CNKI (中国知网): its search and its articles' download, both in the desktop extension's download browser. */
 export const SEARCH_CNKI_TOOL = {
@@ -97,3 +101,13 @@ export const DOWNLOAD_CNKI_TOOL = {
     required: ["items"],
   },
 };
+
+/** The CNKI tools, each with its arguments and handler (core/tools.ts collects them). */
+export const CNKI_TOOL_DEFINITIONS = {
+  search_cnki: { tool: SEARCH_CNKI_TOOL, schema: SearchCnkiSchema, handle: async (args, _searchers, dependencies) => handleSearchCnki(args, dependencies.schoolBackend) },
+  download_cnki: {
+    tool: DOWNLOAD_CNKI_TOOL,
+    schema: DownloadCnkiSchema,
+    handle: async (args, searchers, dependencies) => handleDownloadCnki(args, searchers, dependencies.schoolBackend),
+  },
+} satisfies Record<string, ToolDefinition>;

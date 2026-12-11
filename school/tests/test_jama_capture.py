@@ -1,10 +1,13 @@
 """JAMA正文/附件回归；合成PDF，本机Chrome请求全部拦截。"""
 import os
+import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from fixture_network import network_is_the_fixture
+import requests
+from tests.thread_clock import SleepOnThisThread
 
 DOI = '10.1001/jama.2025.99999'
 TITLE = 'Synthetic JAMA randomized clinical trial'
@@ -43,16 +46,16 @@ class JAMAGuardTests(unittest.TestCase):
         self.page = Mock(url=ARTICLE)
         self.page.evaluate.side_effect = lambda *args: self.meta
         self.bound = frozenset({PDF})
-        self.d._capture_doi = DOI
+        self.d.article.paper.capture.doi = DOI
 
     def test_metadata_binds_exact_doi_article_id_and_host(self):
-        self.assertEqual(self.d._pdf_candidates(self.page, DOI), [PDF])
+        self.assertEqual(self.d.article.pdf.pdf_candidates(self.page, DOI), [PDF])
         for meta in ({'dois': [], 'pdfs': [PDF]},
                      {'dois': [DOI, '10.1001/jama.2025.88888'], 'pdfs': [PDF]},
                      {'dois': ['10.1001/jama.2025.88888'], 'pdfs': [PDF]}):
             with self.subTest(meta=meta):
                 self.meta = meta
-                self.assertEqual(self.d._pdf_candidates(self.page, DOI), [])
+                self.assertEqual(self.d.article.pdf.pdf_candidates(self.page, DOI), [])
         # The engine's one citation rule (batch_pdf_urls): this DOI's page names
         # the PDF; an address of another site, or an attachment, is never taken.
         # (Another article's id in the page's own metadata is the PDF's first
@@ -62,23 +65,23 @@ class JAMAGuardTests(unittest.TestCase):
                     ARTICLE):
             with self.subTest(url=url):
                 self.meta = {'dois': [DOI], 'pdfs': [url]}
-                self.assertEqual(self.d._pdf_candidates(self.page, DOI), [])
+                self.assertEqual(self.d.article.pdf.pdf_candidates(self.page, DOI), [])
         self.page.url = 'https://jamanetwork.com/'  # not an article page
         self.meta = {'dois': [DOI], 'pdfs': [PDF]}
-        self.assertEqual(self.d._pdf_candidates(self.page, DOI), [])
+        self.assertEqual(self.d.article.pdf.pdf_candidates(self.page, DOI), [])
 
     def test_response_requires_this_capture_binding_and_rejects_attachment_redirect(self):
         response = SimpleNamespace(url=PDF, status=200, headers={}, history=[])
-        self.assertFalse(self.d._response_matches_article(response, DOI))
-        self.assertTrue(self.d._response_matches_article(response, DOI, article_pdf_urls=self.bound))
+        self.assertFalse(self.d.article.pdf.response_matches_article(response, DOI))
+        self.assertTrue(self.d.article.pdf.response_matches_article(response, DOI, article_pdf_urls=self.bound))
         for url in (SUPPLEMENT, OTHER, 'https://unrelated.example/file.pdf'):
             with self.subTest(url=url):
                 response.url = url
                 response.history = [SimpleNamespace(url=PDF, headers={})]
-                self.assertFalse(self.d._response_matches_article(response, DOI, article_pdf_urls=self.bound))
+                self.assertFalse(self.d.article.pdf.response_matches_article(response, DOI, article_pdf_urls=self.bound))
         response.url = PDF
         response.headers = {'Content-Disposition': 'attachment; filename="JOI999999%73upp1_srcpdf.pdf"'}
-        self.assertFalse(self.d._response_matches_article(response, DOI, article_pdf_urls=self.bound))
+        self.assertFalse(self.d.article.pdf.response_matches_article(response, DOI, article_pdf_urls=self.bound))
 
     def test_the_bound_pdfs_own_file_on_its_delivery_host_is_accepted(self):
         # JAMA Network Open (2026-11-02): articlepdf redirected to Silverchair's watermarked
@@ -86,36 +89,36 @@ class JAMAGuardTests(unittest.TestCase):
         name = PDF.rsplit("/", 1)[-1]
         response = SimpleNamespace(url="https://watermark02.silverchair.com/" + name + "?token=fixture",
                                    status=200, headers={}, history=[SimpleNamespace(url=PDF, headers={})])
-        self.assertTrue(self.d._response_matches_article(response, DOI, article_pdf_urls=self.bound))
+        self.assertTrue(self.d.article.pdf.response_matches_article(response, DOI, article_pdf_urls=self.bound))
         response.url = "https://watermark02.silverchair.com/another_article_2026.pdf?token=fixture"
-        self.assertFalse(self.d._response_matches_article(response, DOI, article_pdf_urls=self.bound))
+        self.assertFalse(self.d.article.pdf.response_matches_article(response, DOI, article_pdf_urls=self.bound))
         response.url = "https://watermark02.silverchair.com/" + name
         response.history = []  # not reached from this article's PDF
-        self.assertFalse(self.d._response_matches_article(response, DOI, article_pdf_urls=self.bound))
+        self.assertFalse(self.d.article.pdf.response_matches_article(response, DOI, article_pdf_urls=self.bound))
 
     def test_attachments_are_told_apart_by_their_heading_or_url_not_by_metadata(self):
-        self.assertTrue(self.d._accept_pdf_body(synthetic_pdf(), PDF))
+        self.assertTrue(self.d.article.pdf.accept_pdf_body(synthetic_pdf(), PDF))
         # A supplement's file name in the PDF metadata does not decide.
-        self.assertTrue(self.d._accept_pdf_body(synthetic_pdf('Unreadable glyph map', 'JOI999999supp1_srcpdf.pdf'), PDF))
+        self.assertTrue(self.d.article.pdf.accept_pdf_body(synthetic_pdf('Unreadable glyph map', 'JOI999999supp1_srcpdf.pdf'), PDF))
         # JAMA's supplement heading at the top: not the main text, whatever the URL.
-        self.assertFalse(self.d._accept_pdf_body(synthetic_pdf('Supplementary Online Content'), PDF))
+        self.assertFalse(self.d.article.pdf.accept_pdf_body(synthetic_pdf('Supplementary Online Content'), PDF))
         for heading in ('Unreadable glyph map', 'Supplementary Online Content'):
             with self.subTest(heading=heading):
-                self.assertFalse(self.d._accept_pdf_body(synthetic_pdf(heading), SUPPLEMENT))
+                self.assertFalse(self.d.article.pdf.accept_pdf_body(synthetic_pdf(heading), SUPPLEMENT))
 
     def test_missing_binding_stops_capture_without_navigation(self):
         self.meta = {'dois': ['10.1001/jama.2025.88888'], 'pdfs': [PDF]}
         result = self.batch.DownloadResult(doi=DOI, status='failed')
-        self.assertEqual(self.d._capture_pdf(self.page, DOI, result), (None, '', None))
+        self.assertEqual(self.d.pdf_step.capture_pdf(self.page, DOI, result), (None, '', None))
         self.page.goto.assert_not_called()
 
     def test_http_fallback_rejects_supplement_redirect(self):
         body = synthetic_pdf()
         response = SimpleNamespace(url=SUPPLEMENT, status_code=200, text='', content=body,
             headers={}, history=[SimpleNamespace(url=PDF, headers={})])
-        self.d._pdf_request_headers = Mock(return_value={})
-        with patch.object(self.batch.requests, 'get', return_value=response):
-            self.assertEqual(self.d._fetch_pdf_url(PDF, doi=DOI, article_pdf_urls=self.bound),
+        self.d.pdf_fetcher._pdf_request_headers = Mock(return_value={})
+        with patch.object(requests, 'get', return_value=response):
+            self.assertEqual(self.d.pdf_fetcher._fetch_pdf_url(PDF, doi=DOI, article_pdf_urls=self.bound),
                              (None, SUPPLEMENT, None))
 
     def test_redirect_origin_is_not_blacklisted_before_its_final_response(self):
@@ -123,7 +126,7 @@ class JAMAGuardTests(unittest.TestCase):
         handlers = {}
         self.page.context = SimpleNamespace(browser=None)
         self.page.on.side_effect = lambda name, fn: handlers.__setitem__(name, fn)
-        self.d._institution_pdf_entitlement_missing = Mock(return_value=False)
+        self.d.webpage.access.institution_pdf_entitlement_missing = Mock(return_value=False)
         first = SimpleNamespace(url=PDF, status=302, headers={'location': PDF+'?download=1'},
                                 body=Mock(return_value=b''))
         final = SimpleNamespace(url=PDF+'?download=1', status=200,
@@ -133,9 +136,9 @@ class JAMAGuardTests(unittest.TestCase):
             handlers['response'](first)
             handlers['response'](final)
             return True
-        self.d._click_pdf_entry = Mock(side_effect=click)
+        self.d.pdf_step.click_pdf_entry = Mock(side_effect=click)
         result = self.batch.DownloadResult(doi=DOI, status='failed')
-        self.assertEqual(self.d._capture_pdf(self.page, DOI, result), (data, final.url, None))
+        self.assertEqual(self.d.pdf_step.capture_pdf(self.page, DOI, result), (data, final.url, None))
 
 
 @unittest.skipUnless(os.environ.get('SCHOOL_LOCAL_BROWSER_TEST') == '1', 'local Chrome fixture opt-in')
@@ -189,11 +192,11 @@ class JAMANativeTests(unittest.TestCase):
         self.page.on('download', lambda event: self.downloads.append(event))
         self.page.goto(ARTICLE)
         self.result = publisher_batch.DownloadResult(doi=DOI, status='failed')
-        self.enterContext(patch.object(publisher_batch.time, 'sleep'))
+        self.enterContext(patch.object(time, 'sleep', new=SleepOnThisThread()))
 
     def test_native_capture_uses_main_metadata_not_pdf_menu_or_supplements(self):
-        self.d._fetch_page_state_pdf = Mock(side_effect=AssertionError('HTTP fallback cannot hide native capture failure'))
-        body, url, block = self.d._capture_pdf(self.page, DOI, self.result)
+        self.d.pdf_fetcher.fetch_page_state_pdf = Mock(side_effect=AssertionError('HTTP fallback cannot hide native capture failure'))
+        body, url, block = self.d.pdf_step.capture_pdf(self.page, DOI, self.result)
         self.assertEqual((body, url, block), (self.main_body, self.pdf_response_url, None))
         self.assertEqual(self.requests, [ARTICLE, self.pdf_response_url])
         self.assertEqual(len(self.context.pages), 1)
@@ -212,15 +215,15 @@ class JAMANativeTests(unittest.TestCase):
             f'<a id="bottomPdfDownload" href="{PDF}">Download PDF</a>')
         self.page.goto(ARTICLE)
         self.requests.clear()
-        self.d._fetch_page_state_pdf = Mock(return_value=(None, '', None))
-        body, url, block = self.d._capture_pdf(self.page, DOI, self.result)
+        self.d.pdf_fetcher.fetch_page_state_pdf = Mock(return_value=(None, '', None))
+        body, url, block = self.d.pdf_step.capture_pdf(self.page, DOI, self.result)
         self.assertEqual((body, url, block), (self.main_body, self.pdf_response_url, None))
         self.assertEqual(self.requests, [self.pdf_response_url])
 
     def test_main_endpoint_body_naming_this_doi_is_captured_and_supplement_untouched(self):
         self.main_body = synthetic_pdf('Unreadable glyph map', 'JOI999999supp1_srcpdf.pdf')
-        self.d._fetch_pdf_url_with_browser_state = Mock(return_value=(None, '', None))
-        body, _, _ = self.d._capture_pdf(self.page, DOI, self.result)
+        self.d.pdf_fetcher.fetch_pdf_url_with_browser_state = Mock(return_value=(None, '', None))
+        body, _, _ = self.d.pdf_step.capture_pdf(self.page, DOI, self.result)
         self.assertEqual(body, self.main_body)
         self.assertNotIn(SUPPLEMENT, self.requests)
 
@@ -228,7 +231,7 @@ class JAMANativeTests(unittest.TestCase):
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from paper_search_school.browser import preview as browser_preview
-        from paper_search_school import progress_reporter
+        from paper_search_school.ui import progress_reporter
         with TemporaryDirectory() as temporary, patch.dict(os.environ,
                 SCHOOL_DATA_DIR=temporary, SCHOOL_PROGRESS_BAR='0'):
             progress_reporter.start_task('preview native fixture', 1, current=DOI)

@@ -16,8 +16,20 @@ from typing import Any
 from urllib.parse import urljoin, urlparse
 
 from ...engine.batch_common import pump_until, settle
-from ...engine.router import extract_ieee_article_number
 from ..base import PublisherAdapter, SupplementLink, register
+
+
+def extract_ieee_article_number(url: str) -> str:
+    """Extract an IEEE Xplore article number from document or query URLs."""
+    for pattern in (
+        r"/document/(\d+)",
+        r"[?&]arnumber=(\d+)",
+    ):
+        match = re.search(pattern, url, flags=re.IGNORECASE)
+        if match:
+            return match.group(1)
+    return ""
+
 
 _SUPPLEMENTS_JS = r"""() => {
   let metadata = window.xplGlobal?.document?.metadata;
@@ -117,7 +129,7 @@ FULLTEXT_IMAGES_JS = """() => {
 # from the article page (same origin, the session's cookies), 30 at a time (a later page
 # starts at its start= entry, the previous page's last one again: entries are kept once),
 # up to the page's referenceCount, 5 s a request and 18 s in all (the page read has 50 s,
-# batch_capture.FULLTEXT_READ_SEC, its body's wait at most 31 s), and written into the page as
+# FulltextReader.FULLTEXT_READ_SEC, its body's wait at most 31 s), and written into the page as
 # script#papersearch-ieee-references (JSON), which the converter reads. Without them it
 # reports the references as incomplete. 10 s in all gave 7 pages, 204 of an article's 261
 # entries (IEEE Open Journal of the Communications Society, Windows 2026-11-25: 30 a page, then
@@ -280,7 +292,7 @@ class IEEEAdapter(PublisherAdapter):
             return "publisher_temporarily_unavailable"
         return None
 
-    def open_institution_entry(self, page: Any, result: Any) -> bool | None:
+    def open_institution_entry(self, page: Any, result: Any, login: Any) -> bool | None:
         if (urlparse(str(getattr(page, "url", "") or "")).hostname or "") != "ieeexplore.ieee.org":
             return None
         search = page.locator(_SEARCH).first
@@ -296,7 +308,7 @@ class IEEEAdapter(PublisherAdapter):
         if not entry.is_visible():
             return None
         entry.click(timeout=5_000)
-        self.d._event(result, "sso_entry_clicked", "ieee-institutional-sign-in")
+        self.ctx.article.events.event(result, "sso_entry_clicked", "ieee-institutional-sign-in")
         seamless = page.get_by_role("button", name="Access Through Your Institution").first
         pump_until(page, lambda: search.is_visible() or seamless.is_visible(), 5_000)
         if not search.is_visible() and seamless.is_visible():
@@ -307,13 +319,12 @@ class IEEEAdapter(PublisherAdapter):
     def click_institution_control(self, page: Any, result: Any) -> bool:
         """A visible control naming the institution login, on an article page
         that offers it (the IEEE login page itself, /servlet/wayf, is not one)."""
-        d = self.d
         current_url = str(getattr(page, "url", "") or "")
         if "ieeexplore.ieee.org/servlet/wayf" in current_url.lower():
             return False
         if "ieeexplore.ieee.org" not in current_url.lower():
             return False
-        text = d._body_text(page, 5_000).lower()
+        text = self.ctx.webpage.controls.body_text(page, 5_000).lower()
         if not any(marker in text for marker in _ENTRY_MARKERS):
             return False
         try:
@@ -321,17 +332,16 @@ class IEEEAdapter(PublisherAdapter):
             if not clicked:
                 return False
             if result is not None:
-                d._event(result, "sso_entry_clicked", json.dumps(clicked, ensure_ascii=False))
+                self.ctx.article.events.event(result, "sso_entry_clicked", json.dumps(clicked, ensure_ascii=False))
             return True
         except Exception as exc:
             if result is not None:
-                d._event(result, "sso_entry_error", f"{type(exc).__name__}: {exc}")
+                self.ctx.article.events.event(result, "sso_entry_error", f"{type(exc).__name__}: {exc}")
         return False
 
-    def fill_institution_search(self, page: Any, result: Any) -> bool:
+    def fill_institution_search(self, page: Any, result: Any, login: Any) -> bool:
         """Type the configured school into the modal's institution search and
         choose the entry that names it."""
-        d = self.d
         input_box = None
         input_selector = ""
         for selector in _SEARCH_INPUTS:
@@ -346,34 +356,34 @@ class IEEEAdapter(PublisherAdapter):
         if input_box is None:
             return False
         try:
-            d._clear_before_typing(page, result)
+            login.clear_before_typing(page, result)
             input_box.fill("")
             try:
-                input_box.type(d._typed_school_name(), timeout=5_000)
+                input_box.type(self.ctx.article.places.typed_school_name(), timeout=5_000)
             except Exception:
-                input_box.fill(d._typed_school_name())
-            d._event(result, "institution_search", input_selector)
+                input_box.fill(self.ctx.article.places.typed_school_name())
+            self.ctx.article.events.event(result, "institution_search", input_selector)
             settle(page, 2_000)
         except Exception as exc:
-            d._event(result, "institution_select_error", f"{type(exc).__name__}: {exc}")
+            self.ctx.article.events.event(result, "institution_select_error", f"{type(exc).__name__}: {exc}")
             return False
 
-        for selector in d._institution_result_selectors():
+        for selector in login.institution_result_selectors():
             try:
                 option = page.locator(selector).first
                 if option.is_visible(timeout=2_000):
                     option.click(timeout=5_000, no_wait_after=True)
-                    d._event(result, "institution_selected", selector)
+                    self.ctx.article.events.event(result, "institution_selected", selector)
                     return True
             except Exception:
                 continue
-        if d.federation is not None:
+        if self.ctx.article.places.federation is not None:
             return False  # no text match: never pick the first suggestion for the user
         try:
             input_box.press("ArrowDown", timeout=2_000)
             input_box.press("Enter", timeout=2_000)
-            d._event(result, "institution_selected", "IEEE typeahead ArrowDown+Enter")
+            self.ctx.article.events.event(result, "institution_selected", "IEEE typeahead ArrowDown+Enter")
             return True
         except Exception as exc:
-            d._event(result, "institution_select_error", f"{type(exc).__name__}: {exc}")
+            self.ctx.article.events.event(result, "institution_select_error", f"{type(exc).__name__}: {exc}")
             return False

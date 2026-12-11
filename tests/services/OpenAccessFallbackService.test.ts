@@ -2,7 +2,7 @@ import axios from "axios";
 import { textPdf } from "../fixtures/textPdf.js";
 import { readFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
-import { join } from "path";
+import { dirname, join } from "path";
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import {
   createDefaultDownloadTiers,
@@ -88,20 +88,33 @@ describe("OpenAccessFallbackService", () => {
       expect(existsSync(wrong)).toBe(true); // a tier fixture outside savePath is never removed
     });
 
-    it("reports an unverified PDF for review when no tier proves the article", async () => {
+    it("saves an unverified PDF as one to check when no tier proves the article, a copy kept for review (2026-12-11)", async () => {
       const dir = mkdtempSync(join(tmpdir(), "paper-search-unverified-"));
       const unlabelled = join(dir, "unlabelled.pdf");
       writeFileSync(unlabelled, textPdf([["Some article without its DOI"]]));
+      const savePath = join(dir, "downloads");
       const result = await downloadWithFallback(
         searchers,
-        { source: "crossref", paperId: "10.1000/example", doi: "10.1000/example" },
+        { source: "crossref", paperId: "10.1000/example", doi: "10.1000/example", savePath },
         [tier("unpaywall", unlabelled)],
       );
-      expect(result.status).toBe("error");
-      // No run's folder here: the download folder's diagnostics/, never beside the PDFs.
+      // Saved where a confirmed PDF goes (PDF 待核对), counted saved; the copy for review in the download folder's
+      // diagnostics/ (no run's folder here), never beside the PDFs.
+      expect(result.status).toBe("ok");
+      expect(dirname(result.path!)).toBe(savePath);
       expect(result.review).toEqual({ path: expect.stringMatching(/[\\/]diagnostics[\\/][^\\/]+_review\.pdf$/),
-        reason: "pdf_identity_unverified" });
-      expect(readFileSync(result.review!.path)).toEqual(readFileSync(unlabelled));
+        reason: "pdf_identity_unverified", saved: true });
+      expect([readFileSync(result.path!), readFileSync(result.review!.path)]).toEqual([readFileSync(unlabelled), readFileSync(unlabelled)]);
+      // A lane another may follow (a batch's open lane): not saved, the review kept for it.
+      const later = await downloadWithFallback(searchers,
+        { source: "crossref", paperId: "10.1000/example", doi: "10.1000/example", savePath: join(dir, "later"), reviewLater: true },
+        [tier("unpaywall", unlabelled)]);
+      expect([later.status, later.path, later.review?.saved]).toEqual(["error", undefined, undefined]);
+      // The lane after it saves that one when it brings none confirmed.
+      const after = await downloadWithFallback(searchers,
+        { source: "crossref", paperId: "10.1000/example", doi: "10.1000/example", savePath: join(dir, "later"), reviewSoFar: later.review },
+        []);
+      expect([after.status, dirname(after.path!), after.review?.saved]).toEqual(["ok", join(dir, "later"), true]);
     });
 
     it("looks up the title when only a DOI is given, to corroborate a DOI printed in a sentence", async () => {
@@ -172,6 +185,7 @@ describe("OpenAccessFallbackService", () => {
       "direct_pdf_url",
       "repositories",
       "unpaywall",
+      "doi_landing",
       "publisher_api",
       "scihub",
     ]);
@@ -241,6 +255,7 @@ describe("OpenAccessFallbackService", () => {
       "direct_pdf_url",
       "repositories",
       "unpaywall",
+      "doi_landing",
       "publisher_api",
       "scihub",
       "entitled_access",
@@ -290,6 +305,7 @@ describe("OpenAccessFallbackService", () => {
       "direct_pdf_url",
       "repositories",
       "unpaywall",
+      "doi_landing",
       "publisher_api",
       "scihub",
       "entitled_access",
@@ -300,6 +316,7 @@ describe("OpenAccessFallbackService", () => {
       "direct_pdf_url",
       "repositories",
       "unpaywall",
+      "doi_landing",
       "publisher_api",
       "custom",
       "scihub",

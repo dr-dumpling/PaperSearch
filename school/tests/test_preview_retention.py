@@ -75,7 +75,7 @@ class RetentionTests(unittest.TestCase):
 
     def test_preview_propagates_stops_instead_of_hiding_them(self):
         from paper_search_school.browser.watchdog import BrowserOperationTimeout
-        from paper_search_school.entitlements import UserStoppedBatch
+        from paper_search_school.settings.entitlements import UserStoppedBatch
         for error in (BrowserOperationTimeout("page budget"), UserStoppedBatch("stop")):
             with self.subTest(error=type(error).__name__), \
                     patch.object(self.view, "_capture", side_effect=error):
@@ -104,19 +104,19 @@ class RetentionTests(unittest.TestCase):
         from paper_search_school.browser.watchdog import BrowserOperationTimeout
 
         downloader = PublisherBatchDownloader(config={})
-        downloader._citation_title = MagicMock(return_value="Expected article")
+        downloader.article.identity.citation_title = MagicMock(return_value="Expected article")
         body = MagicMock()
         body.inner_text.return_value = "Current article evidence"
         self.page.locator = MagicMock(return_value=body)
 
         def capture(page, doi, result):
-            self.assertEqual(downloader._body_text(page), "Current article evidence")
+            self.assertEqual(downloader.webpage.controls.body_text(page), "Current article evidence")
             return b"pdf bytes", "https://journal.example/current.pdf", None
 
-        downloader._capture_pdf_channels = capture
+        downloader.pdf_step._capture_pdf_channels = capture
         result = DownloadResult(doi="10.1000/x", status="error")
         with patch.object(self.view, "_capture", side_effect=BrowserOperationTimeout("stalled preview")) as shot:
-            self.assertEqual(downloader._capture_pdf(self.page, result.doi, result)[0], b"pdf bytes")
+            self.assertEqual(downloader.pdf_step.capture_pdf(self.page, result.doi, result)[0], b"pdf bytes")
             shot.assert_not_called()
             # This only suppresses incidental previews during capture. A later
             # observation must still propagate browser/user interruption.
@@ -125,13 +125,13 @@ class RetentionTests(unittest.TestCase):
 
     def test_pdf_capture_failure_restores_preview_observation(self):
         from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
-        from paper_search_school.entitlements import UserStoppedBatch
+        from paper_search_school.settings.entitlements import UserStoppedBatch
 
         downloader = PublisherBatchDownloader(config={})
-        downloader._citation_title = MagicMock(return_value="Expected article")
-        downloader._capture_pdf_channels = MagicMock(side_effect=UserStoppedBatch("stop"))
+        downloader.article.identity.citation_title = MagicMock(return_value="Expected article")
+        downloader.pdf_step._capture_pdf_channels = MagicMock(side_effect=UserStoppedBatch("stop"))
         with self.assertRaises(UserStoppedBatch):
-            downloader._capture_pdf(self.page, "10.1000/x", DownloadResult(doi="10.1000/x", status="error"))
+            downloader.pdf_step.capture_pdf(self.page, "10.1000/x", DownloadResult(doi="10.1000/x", status="error"))
         self.view.observe(force=True)
         self.assertEqual(self.view.pages[0]["screenshot_status"], "available")
 

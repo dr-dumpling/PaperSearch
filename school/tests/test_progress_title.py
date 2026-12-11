@@ -3,6 +3,7 @@ import os
 import unittest
 from unittest.mock import Mock, patch
 
+from paper_search_school.engine.article import ArticleIdentity
 from paper_search_school.engine.batch import PublisherBatchDownloader
 from paper_search_school.publishers.profiles import get_publisher_profile
 
@@ -10,19 +11,19 @@ from paper_search_school.publishers.profiles import get_publisher_profile
 class ProgressTitleTests(unittest.TestCase):
     def setUp(self):
         self.d = PublisherBatchDownloader({}, profile=get_publisher_profile("aip"))
-        self.update = self.enterContext(patch("paper_search_school.progress_reporter.update"))
+        self.update = self.enterContext(patch("paper_search_school.ui.progress_reporter.update"))
 
     def test_without_a_citation_title_the_dublin_core_title_is_shown(self):
-        """SIAM gives dc.Title only; the capsule showed the DOI (2026-11-08)."""
-        self.d._expected_title = ""
-        self.d._show_title(Mock(evaluate=Mock(return_value="  Quasi-Optimal Mesh\n Sequence ")))
+        """An Atypon site gives dc.Title only; the capsule showed the DOI (2026-11-08)."""
+        self.d.article.paper.capture.expected_title = ""
+        self.d.article.identity.show_title(Mock(evaluate=Mock(return_value="  Quasi-Optimal Mesh\n Sequence ")))
         self.update.assert_called_once_with(title="Quasi-Optimal Mesh Sequence")
-        self.assertEqual(self.d._expected_title, "")  # shown only, never checked against
+        self.assertEqual(self.d.article.paper.capture.expected_title, "")  # shown only, never checked against
 
     def test_the_citation_title_comes_first(self):
-        self.d._expected_title = "Citation Title"
+        self.d.article.paper.capture.expected_title = "Citation Title"
         page = Mock(evaluate=Mock(return_value="Dublin Core Title"))
-        self.d._show_title(page)
+        self.d.article.identity.show_title(page)
         self.update.assert_called_once_with(title="Citation Title")
         page.evaluate.assert_not_called()
 
@@ -36,11 +37,11 @@ class DublinCoreTitleBrowserTests(unittest.TestCase):
             try:
                 page = browser.new_page()
                 page.set_content('<meta name="dc.Title" content="Atypon Article">')
-                self.assertEqual(PublisherBatchDownloader._dublin_core_title(page), "Atypon Article")
+                self.assertEqual(ArticleIdentity._dublin_core_title(page), "Atypon Article")
                 page.set_content('<meta name="DC.title" content="Other Site">')
-                self.assertEqual(PublisherBatchDownloader._dublin_core_title(page), "Other Site")
+                self.assertEqual(ArticleIdentity._dublin_core_title(page), "Other Site")
                 page.set_content("<title>No metadata</title>")
-                self.assertEqual(PublisherBatchDownloader._dublin_core_title(page), "")
+                self.assertEqual(ArticleIdentity._dublin_core_title(page), "")
             finally:
                 browser.close()
 

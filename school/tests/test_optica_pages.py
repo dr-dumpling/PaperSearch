@@ -74,8 +74,8 @@ class OpticaReaderTests(unittest.TestCase):
         from paper_search_school.publishers.profiles import get_publisher_profile
 
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("optica"))
-        d._title = Mock(return_value="")
-        d._body_text = Mock(return_value=text)
+        d.webpage.controls.title = Mock(return_value="")
+        d.webpage.controls.body_text = Mock(return_value=text)
         return d
 
     def test_the_reader_is_a_page_that_moves_on(self):
@@ -93,7 +93,7 @@ class OpticaReaderTests(unittest.TestCase):
             with self.subTest(to=to):
                 d, page = self.downloader("Please wait"), ReaderPage(moves_after=4, to=to)
                 result = DownloadResult(doi="10.1364/oe.573227", status="failed")
-                d._wait_past_redirect_page(page, result)
+                d.waits.navigation.wait_past_redirect_page(page, result)
                 self.assertEqual(page.url, to)
                 self.assertIn("redirect_page_passed", [e["state"] for e in result.events])
 
@@ -104,10 +104,10 @@ class OpticaReaderTests(unittest.TestCase):
 
         d, page = self.downloader(THROTTLED), ReaderPage()
         started = time.monotonic()
-        d._wait_past_redirect_page(page, DownloadResult(doi="10.1364/oe.580484", status="failed"))
+        d.waits.navigation.wait_past_redirect_page(page, DownloadResult(doi="10.1364/oe.580484", status="failed"))
         self.assertLess(time.monotonic() - started, 2.5)  # its words looked at after a second, not 20 s
         self.assertEqual(page.url, READER)
-        d._body_text.assert_called()
+        d.webpage.controls.body_text.assert_called()
 
 
 @unittest.skipUnless(os.environ.get("SCHOOL_LOCAL_BROWSER_TEST") == "1", "local browser fixture opt-in")

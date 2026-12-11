@@ -10,7 +10,7 @@ Use this file to map the user's literature request to one of the five literature
 | Expand the citation network of a known paper | `citation_expansion` | `paper-search run get_paper_citations` / `paper-search run get_paper_references` | Needs a known `paperId`, DOI or arXiv ID; returns citing papers or references; not a keyword search |
 | Impact factor, JCR/SSCI/CAS zones, JCI, ESI, warning lists, journal grades | `journal_metrics` | `paper-search journal-metrics` / `paper-search run query_journal_metrics` | Looks up journals, not papers; needs `EASYSCHOLAR_KEY` |
 | Get or download the PDF and supplementary files of a verified paper | `pdf_discovery` | `paper-search download` / `paper-search run download_with_fallback` / `download_batch` | Verify identity before downloading; after the open channels come Sci-Hub (when on) and school subscription downloads (when enabled) |
-| Find how Methods are written, parameters, software, models or statistical wording in body snippets | `body_snippet_search` | `paper-search run search_semantic_snippets` | Searches the Semantic Scholar open-access snippet index; needs `SEMANTIC_SCHOLAR_API_KEY`; not full-text parsing |
+| Find how Methods are written, parameters, software, models or statistical wording in body snippets | `body_snippet_search` | `paper-search run search_snippets` | Only when the user wants a paper's own wording (how a method was done, a parameter or threshold, a definition); papers on a topic are a search. It asks Sciverse (`SCIVERSE_API_TOKEN`) and Semantic Scholar (`SEMANTIC_SCHOLAR_API_KEY`), whichever keys are set, at once; with neither it fails, saying a key is needed (Sciverse's is recommended). Report by `summary`, line by line; see below |
 
 ## Workflow boundaries
 
@@ -35,10 +35,28 @@ Do not make up PMIDs, DOIs, titles, authors, journals or years from model memory
 
 It does not call `citation_expansion`, `journal_metrics`, `pdf_discovery` or `body_snippet_search`.
 
+Which sources to name, which papers each takes and the keys some of them need: `references/search-sources.md`.
+
+Report every search of several sources in this shape, before listing any papers. Each line comes from `summary`, in its order: translate it into the user's language, keep every line on a line of its own, and do not fold the lines into a paragraph or leave any out.
+
+```
+54 papers (from 6 sources, duplicates merged)
+- EconBiz: 213 matches; took the top 10 by relevance
+- SSRN: took the top 10 by relevance
+- OSTI.gov: 2241 matches; took the newest 10
+Could not search: Crossref (rate limited); it can be searched again on its own later.
+Each source gave its first 10; more can be fetched on request, up to 100 per source.
+```
+
+The "could not search" line and the last line appear only when `summary` has them. Fetch more (`--max-results`, at most 100 per source) only when the user asks; do not present the results as everything there is. Do not add notes of your own about the counts. Then list the papers.
+
+Do not bring up API keys in a search report: a source without its key is not searched and is not in `summary`. When the user asks which keys would add sources, follow "Keys" in `references/search-sources.md`.
+
 ```bash
 paper-search search "machine learning" --platform crossref --max-results 5 --pretty
 paper-search search "osteoarthritis occupational exposure" --platform pubmed --max-results 10 --pretty
 paper-search search "transformer attention mechanism" --sources semantic,crossref,openalex --max-results 5 --pretty
+paper-search search "lithium battery thermal runaway" --sources engineering --max-results 10 --pretty
 paper-search search "causal inference target trial emulation" --sources all --max-results 5 --pretty
 ```
 
@@ -95,18 +113,19 @@ paper-search run download_with_fallback --json-args '{"source":"crossref","paper
 
 Without `savePath`, files go to `DEFAULT_DOWNLOAD_PATH` (see "Default download folder" in SKILL.md); pass `savePath` / `--save-path` only when the user names another folder for this download.
 
-Downloads come in two kinds: steps 1–6 are open download (available by default), step 7 is the school download (school subscription downloads, `entitled_access`, from the desktop extension, installed on a computer with the user's consent). The order of `download_with_fallback`:
+Downloads come in two kinds: steps 1–7 are open download (available by default), step 8 is the school download (school subscription downloads, `entitled_access`, from the desktop extension, installed on a computer with the user's consent). The order of `download_with_fallback`:
 
 1. The source's own download;
 2. The PDF address in the metadata;
 3. PubMed Central's official channels: DOI → PMCID (NCBI ID conversion) → the PDF in PMC Article Datasets (S3), otherwise Europe PMC's `getPdf`; CORE and OpenAIRE are search sources only;
-4. Unpaywall: all open-access locations, the published version first; copies on sites that refuse plain HTTP downloads (Wiley, ScienceDirect, Springer, MDPI, PMC, etc.) are marked `browser_only` and left to `entitled_access`; arXiv copies are left to the final `preprint` stage;
-5. `publisher_api`: the user's own `ELSEVIER_API_KEY` (PDF) or `SPRINGER_API_KEY` (JATS XML full text), over plain HTTPS; skipped without a key; `not_entitled` when the network or the key has no subscription;
-6. PaperSearch's Sci-Hub, unless `useSciHub=false`; a paper that came out in 2022 or later skips it;
-7. The optional school download backend (`entitled_access`);
-8. arXiv preprint (`preprint`): tried only when no published-version route got the full text; on success you must tell the user `version: "preprint"`.
+4. Unpaywall: all open-access locations, the published version first; a location given only as its page is read for the PDF the page declares; copies on sites that refuse plain HTTP downloads (Wiley, ScienceDirect, BMC, PMC, etc.) are marked `browser_only` and left to `entitled_access`, as are MDPI and Springer copies that answer a plain request with a verification page; arXiv copies are left to the final `preprint` stage;
+5. `doi_landing`: where the DOI itself leads, for what Unpaywall lacks: a DOI that points at a PDF is downloaded; a DOI registered outside Crossref (DataCite and others: Zenodo, institutional repositories) leads to a record page, read for the PDF it declares; a Crossref DOI's article page is left to the later steps;
+6. `publisher_api`: the user's own `ELSEVIER_API_KEY` (PDF) or `SPRINGER_API_KEY` (JATS XML full text), over plain HTTPS; skipped without a key; `not_entitled` when the network or the key has no subscription;
+7. PaperSearch's Sci-Hub, unless `useSciHub=false`; a paper that came out in 2022 or later skips it;
+8. The optional school download backend (`entitled_access`);
+9. arXiv preprint (`preprint`): tried only when no published-version route got the full text; on success you must tell the user `version: "preprint"`.
 
-Fixed order: `primary -> direct_pdf_url -> repositories -> unpaywall -> publisher_api -> scihub -> entitled_access -> preprint`. `download_paper` enters the same funnel, and the source's own download is tried at most once. When Sci-Hub succeeds, the school download backend is not called; only when Sci-Hub fails or is skipped does it go on to `entitled_access`.
+Fixed order: `primary -> direct_pdf_url -> repositories -> unpaywall -> doi_landing -> publisher_api -> scihub -> entitled_access -> preprint`. `download_paper` enters the same funnel, and the source's own download is tried at most once. When Sci-Hub succeeds, the school download backend is not called; only when Sci-Hub fails or is skipped does it go on to `entitled_access`.
 
 The school download backend (school subscription downloads) is the only optional authorized download backend. It is off globally unless `PAPER_SEARCH_SCHOOL_ENABLED` is exactly `true`; the request's `useEntitledAccess` defaults to `true` and can only turn off this layer, never bypass the global switch. To turn it off for one request:
 
@@ -153,15 +172,25 @@ A PMID is confirmed by PubMed; a DOI by a DOI lookup or the results of Crossref,
 
 ## Body snippet search
 
-`body_snippet_search` finds body-snippet clues such as how Methods are written, parameters, software names, model descriptions and statistical wording.
+`body_snippet_search` finds passages in papers' body text: how Methods were done, parameters and thresholds, software, model descriptions, statistical wording, definitions. Use it when the user wants the original wording; to find papers on a topic, search instead.
 
 ```bash
-paper-search run search_semantic_snippets --arg query="comparative risk assessment methods uncertainty propagation" --arg limit=5 --arg fieldsOfStudy=Medicine --pretty
+paper-search run search_snippets --arg query="What mitochondrial gene percentage threshold is used in single-cell RNA-seq quality control?" --arg limit=5 --pretty
 ```
 
-`search_semantic_snippets` needs `SEMANTIC_SCHOLAR_API_KEY`, and its count parameter is `limit`, not `maxResults`. Without the key, give the user the sign-up address from the error and `paper-search setup SEMANTIC_SCHOLAR_API_KEY` (with a settings window, `paper-search settings SEMANTIC_SCHOLAR_API_KEY` also works).
+Give the question in natural language as `query`. Both sources cover every field; each needs its key, and the search asks those whose key is set, at once, Sciverse first:
 
-Only results with `snippetKind="body"` can serve as body-snippet evidence; those from `title` or `abstract` are only clues. Before citing or relying on a snippet, verify the title, authors, year, journal or source, DOI or PMID.
+| Keys set | Sources asked |
+|---|---|
+| `SCIVERSE_API_TOKEN` and `SEMANTIC_SCHOLAR_API_KEY` | Sciverse and Semantic Scholar |
+| One of them | That one |
+| Neither | None: the error says a key is needed. Tell the user and open its row with `paper-search settings SCIVERSE_API_TOKEN` (no settings window: `paper-search setup SCIVERSE_API_TOKEN`); a Sciverse token is easy to get at https://sciverse.space/tokens |
+
+`--arg sources=sciverse`, `semantic` or `all` asks the named ones only; one named without its key is listed as not searched. Sciverse searches papers' full texts and gives each passage's page; Semantic Scholar searches open-access papers and gives its section. `limit` counts per source (default 5); `year` takes `2020`, `2018-2022` or `2018-`. The result is `{summary, sources, results}`: report by `summary`, line by line, with each source's snippets; each result carries `provider`, the paper (title, authors, DOI, PMID, year, journal), the `snippet` (text, section or page, `snippetKind`) and `source`, a line to cite it by.
+
+Only snippets with `snippetKind="body"` are body evidence; Semantic Scholar's `title` or `abstract` ones are only clues. Before citing, check the title, authors, year, journal, DOI or PMID; `metadataStatus: "lookup_failed"` means they could not be looked up.
+
+`search_semantic_snippets` remains for Semantic Scholar's own filters (`fieldsOfStudy`, `venue`, `authors`, `minCitationCount`); it needs the key, and its count parameter is `limit`, not `maxResults`.
 
 When giving a body snippet in an answer, quote the original English sentence as it is (no translation, no rewording, no joining of sentences), and on the next line give the source, using this result's `source` directly (first author et al., year, journal · section · DOI · license); when an explanation in another language (such as Chinese) is wanted, put it in a separate paragraph:
 
@@ -175,23 +204,23 @@ When giving a body snippet in an answer, quote the original English sentence as 
 
 ## Choose sources
 
+Name the user's subject as a group, `--sources <subject>`; the groups, what each source holds and which orders it takes are in `references/search-sources.md`. A question across two subjects names both groups (social media and adolescent depression: `--sources medicine,social`).
+
 | Task | Preferred | Also |
 |---|---|---|
-| Biomedicine, clinical medicine, pharmacy, public health | `pubmed` | `pmc`, `europepmc`, `semantic`, `crossref` |
-| Methods, body-snippet clues | `search_semantic_snippets` | first use `pubmed`, `semantic` to find titles and synonyms |
+| Methods, body-snippet clues | `search_snippets` | `search_semantic_snippets` for Semantic Scholar's filters |
 | Citation network expansion | `get_paper_citations`, `get_paper_references` | only after the target paper's identifier is known |
-| Computer science, AI, mathematics, physics | `semantic`, `dblp` | `crossref`, `openalex`, `openreview` |
-| Computer science bibliography and conference metadata | `dblp` | `acm`, `usenix`, `openreview`; `ieee` needs a key |
-| Cross-disciplinary coverage | `crossref` | `openalex`, `semantic` |
+| Computer science papers and conference metadata | `--sources cs` | `dblp`, `usenix` only when the user names them (they often answer with a bot check page); `ieee` needs a key |
 | Find open-access full text | the layers of `download_with_fallback` (PMC official channels, Unpaywall) | `download_with_fallback` |
 | Journal impact factor, quartiles, grades | `journal-metrics` | `query_journal_metrics` |
 | Cryptography | `iacr` | `dblp` |
-| Sort by citation count | `semantic`, `crossref`, `openalex` | `webofscience`, `scopus` need keys |
+| Sort by citation count | `--sort-by citations`: OpenAlex, Europe PMC (and bioRxiv, medRxiv through it), Crossref and the sources searched through it | `ieee`, `webofscience` need keys |
 | Metadata of publishers or paid databases | `webofscience`, `ieee`, `scopus`, `sciencedirect`, `springer` / `springerlink` | only with the matching metadata key configured; this does not authorize PDF downloads |
 
 ## Build search terms
 
 - Research questions in Chinese (or another language) are translated into English keywords by default.
 - Use 3–8 core concept words, not long sentences.
+- Years go in `--year`, not in the words: `2020-` for "since 2020", `2018-2022` for a span, `2020` for one year.
 - Add MeSH or standard terms for medical topics when needed.
 - For method details, add software names, parameter names, model names, or section words such as `methods`, `statistical analysis`, `adjusted for`, `bootstrap`, `sensitivity analysis`.

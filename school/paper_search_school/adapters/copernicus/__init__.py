@@ -10,8 +10,28 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 from ...engine.fulltext_page import paragraph_text_js
-from ...engine.router import _append_copernicus_candidates
+from ...engine.router import _append_candidate, _clean
 from ..base import PublisherAdapter, SupplementLink, register
+
+
+COPERNICUS_DOI_RE = re.compile(
+    r"^10\.5194/(?P<journal>[a-z0-9]+)-(?P<volume>\d+)-(?P<page>.+)-(?P<year>\d{4})$",
+    flags=re.IGNORECASE,
+)
+
+
+def _append_copernicus_candidates(candidates: list[str], doi: str, source_url: str) -> None:
+    match = COPERNICUS_DOI_RE.match(doi.strip().lower())
+    if not match:
+        return
+    parsed = urlparse(_clean(source_url))
+    host = (parsed.hostname or "").lower()
+    if not host.endswith("copernicus.org"):
+        host = f"{match.group('journal').lower()}.copernicus.org"
+    suffix = doi.split("/", 1)[-1].lower()
+    path = f"/articles/{match.group('volume')}/{match.group('page')}/{match.group('year')}/{suffix}.pdf"
+    _append_candidate(candidates, f"https://{host}{path}")
+
 
 _SUPPLEMENT_ROWS_JS = """() => [...document.querySelectorAll('a[href]')].map(a => ({
     href: a.href, label: (a.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 240)

@@ -55,10 +55,14 @@ class PublisherProfile:
     )
     institution_input_selectors: tuple[str, ...] = field(default_factory=tuple)
     institution_result_selectors: tuple[str, ...] = field(default_factory=tuple)
-    #: Platform label (the builtin profiles' are listed by the MCP tool
+    #: Platform label (the builtin profiles' are listed by the backend's tool
     #: ``school_list_publishers``); no download code reads it. ``generic`` when
     #: the profile names none.
     platform: str = "generic"
+    #: Why the site offers no school login at all (its sign-in is a member's or a subscriber's account; institutions
+    #: reach it by their network address): the login ends at once as ``no_institution_entry`` ("网站不提供学校登录"),
+    #: the site's design and no evidence about the school's access (user 2026-11-18). "" = the site has a school login.
+    no_school_login: str = ""
     #: Built at run time for a site without a publisher profile (``site.py``):
     #: only the shared rules apply there. Not a field: never in a profile file.
     generic: ClassVar[bool] = False
@@ -85,6 +89,6 @@ PROFILE_REQUIRED: frozenset[str] = frozenset(
 )
 PROFILE_LIST_FIELDS: frozenset[str] = frozenset(
     f.name for f in fields(PublisherProfile)
-    if f.name not in {"name", "article_url_template", "platform", "pdf_source_path_templates"}
+    if f.name not in {"name", "article_url_template", "platform", "pdf_source_path_templates", "no_school_login"}
 )
 

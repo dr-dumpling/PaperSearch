@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { paperSearchVersion } from "../../config/version.js";
 import { describeFailure } from "./failureClass.js";
 /**
  * Local record of every download run, so a failure can be traced afterwards:
@@ -58,18 +59,8 @@ export function pruneOldRuns(root, now = new Date()) {
     }
     return removed;
 }
-let version = "";
-/**
- * The PaperSearch version this run ran with, kept in run.json: 接着下 downloads again a paper not supported then only
- * once PaperSearch has been updated since (resume.ts, user 2026-11-24). The command line sets it from its package.json
- * as it starts (cli.ts, as it does the edition); unset (tests), runs say none.
- */
-export function setPaperSearchVersion(value) {
-    version = value;
-}
-export function paperSearchVersion() {
-    return version;
-}
+/** The PaperSearch version a run ran with, kept in run.json (config/version.ts); unset (tests), runs say none. */
+export { paperSearchVersion, setPaperSearchVersion } from "../../config/version.js";
 const MAX_BACKEND_FILE_BYTES = 8 * 1024 * 1024;
 const MAX_EVENTS = 400;
 const BACKEND_FIELDS = [
@@ -160,13 +151,23 @@ export class RunLedger {
             ` ${(record.durationMs / 1000).toFixed(1)}s` +
             backendSummary(record.trace, backend));
     }
-    item(item, result) {
+    /**
+     * ``result``'s line. ``stopped``: the user's stop left the paper undone (as the batch counts it, batchItems.recordItem),
+     * with how a failed stage's note reads then (undefined: as it is). The line says so, for the batch folder's list to
+     * write 已终止, not 失败, and no note says the batch goes on with the paper later (Windows 2026-12-10: a paper waiting for
+     * its publisher's hour when 终止 was pressed).
+     */
+    item(item, result, stopped) {
         if (result.status === "ok")
             this.succeeded += 1;
         else
             this.failed += 1;
         const endedAt = Date.now();
         const startedAt = this.started.get(item.index) ?? endedAt;
+        const stages = (this.stages.get(item.index) ?? []).map((stage) => {
+            const note = stopped && stage.status === "error" ? stopped(typeof stage.code === "string" ? stage.code : undefined) : undefined;
+            return note ? { ...stage, message: note } : stage;
+        });
         const line = {
             index: item.index,
             paperId: item.paperId,
@@ -182,7 +183,8 @@ export class RunLedger {
             startedAt: new Date(startedAt).toISOString(),
             endedAt: new Date(endedAt).toISOString(),
             durationMs: endedAt - startedAt,
-            stages: this.stages.get(item.index) ?? [],
+            ...(stopped ? { stopped: true } : {}),
+            stages,
         };
         this.append("items.jsonl", `${JSON.stringify(line)}\n`);
         this.line(`#${item.index} ${label(item)} => ${result.status}` +
@@ -313,22 +315,33 @@ export function picturesOf(file, candidates) {
     const prefix = /^(?:.*_)?\d{8}-\d{6}_/.exec(name)?.[0] ?? `${basename(name, ".json")}_`;
     return pictures.filter((path) => basename(path).startsWith(prefix));
 }
+/** A detail with its numbers taken out: a wait's ticks ("automatic 1", "automatic 2") are one step. */
+function detailShape(detail) {
+    return (detail ?? "").replace(/\d+/g, "#");
+}
+/**
+ * Consecutive events of one state whose details differ only in their numbers become one, with its count. Events
+ * whose details say different things stay apart: two notes of a verification in a row ("service request", then the
+ * answer's clicks) were one event, the second's words lost (Emerald, Windows, 2026-12-08).
+ */
 export function collapseEvents(events) {
     const out = [];
+    let shape = "";
     for (const raw of events) {
         if (!raw || typeof raw !== "object")
             continue;
         const event = raw;
         const state = String(event.state ?? "");
         const at = typeof event.at === "string" ? event.at : undefined;
+        const detail = event.detail === undefined || event.detail === "" ? undefined : String(event.detail);
         const previous = out[out.length - 1];
-        if (previous && previous.state === state) {
+        if (previous && previous.state === state && detailShape(detail) === shape) {
             previous.count = (previous.count ?? 1) + 1;
             if (at)
                 previous.lastAt = at;
             continue;
         }
-        const detail = event.detail === undefined || event.detail === "" ? undefined : String(event.detail);
+        shape = detailShape(detail);
         out.push({
             state,
             ...(at ? { at } : {}),
@@ -350,8 +363,14 @@ function backendSummary(trace, backend) {
         parts.push(`state=${trace.state}`);
     if (typeof trace.identity === "string")
         parts.push(`identity=${trace.identity}`);
+    // Which school's sign-in it went through (main session, 2026-12-08).
+    if (typeof trace.school === "string" && trace.school)
+        parts.push(`school=${trace.school}`);
     if (typeof trace.exception === "string")
         parts.push(`exception=${trace.exception}`);
+    // A request the server answered 5xx, tried once more (doi_landing).
+    if (Array.isArray(trace.retried) && trace.retried.length)
+        parts.push(`retried=${trace.retried.length}`);
     const detail = (backend?.diagnostic ?? backend?.record);
     if (detail) {
         const events = detail.events;

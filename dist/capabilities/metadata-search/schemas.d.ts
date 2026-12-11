@@ -1,4 +1,6 @@
 import { z } from 'zod';
+export declare const SortBySchema: z.ZodEnum<["relevance", "date", "citations"]>;
+export declare const SortOrderSchema: z.ZodEnum<["asc", "desc"]>;
 export declare const SearchPapersSchema: z.ZodEffects<z.ZodObject<{
     query: z.ZodString;
     platform: z.ZodDefault<z.ZodOptional<z.ZodUnion<[z.ZodEffects<z.ZodString, string, string>, z.ZodLiteral<"all">]>>>;
@@ -14,11 +16,11 @@ export declare const SearchPapersSchema: z.ZodEffects<z.ZodObject<{
     sortBy: z.ZodDefault<z.ZodOptional<z.ZodEnum<["relevance", "date", "citations"]>>>;
     sortOrder: z.ZodDefault<z.ZodOptional<z.ZodEnum<["asc", "desc"]>>>;
 }, "strip", z.ZodTypeAny, {
-    maxResults: number;
-    sortBy: "relevance" | "date" | "citations";
-    sortOrder: "asc" | "desc";
-    query: string;
     platform: string;
+    query: string;
+    maxResults: number;
+    sortBy: "date" | "relevance" | "citations";
+    sortOrder: "asc" | "desc";
     journal?: string | undefined;
     year?: string | undefined;
     author?: string | undefined;
@@ -29,24 +31,24 @@ export declare const SearchPapersSchema: z.ZodEffects<z.ZodObject<{
     sources?: string | undefined;
 }, {
     query: string;
+    platform?: string | undefined;
     journal?: string | undefined;
     year?: string | undefined;
     maxResults?: number | undefined;
     author?: string | undefined;
     category?: string | undefined;
-    sortBy?: "relevance" | "date" | "citations" | undefined;
+    sortBy?: "date" | "relevance" | "citations" | undefined;
     sortOrder?: "asc" | "desc" | undefined;
     days?: number | undefined;
     fetchDetails?: boolean | undefined;
     fieldsOfStudy?: string[] | undefined;
-    platform?: string | undefined;
     sources?: string | undefined;
 }>, {
-    maxResults: number;
-    sortBy: "relevance" | "date" | "citations";
-    sortOrder: "asc" | "desc";
-    query: string;
     platform: string;
+    query: string;
+    maxResults: number;
+    sortBy: "date" | "relevance" | "citations";
+    sortOrder: "asc" | "desc";
     journal?: string | undefined;
     year?: string | undefined;
     author?: string | undefined;
@@ -57,17 +59,17 @@ export declare const SearchPapersSchema: z.ZodEffects<z.ZodObject<{
     sources?: string | undefined;
 }, {
     query: string;
+    platform?: string | undefined;
     journal?: string | undefined;
     year?: string | undefined;
     maxResults?: number | undefined;
     author?: string | undefined;
     category?: string | undefined;
-    sortBy?: "relevance" | "date" | "citations" | undefined;
+    sortBy?: "date" | "relevance" | "citations" | undefined;
     sortOrder?: "asc" | "desc" | undefined;
     days?: number | undefined;
     fetchDetails?: boolean | undefined;
     fieldsOfStudy?: string[] | undefined;
-    platform?: string | undefined;
     sources?: string | undefined;
 }>;
 export declare const GetPaperByDoiSchema: z.ZodEffects<z.ZodObject<{
@@ -75,20 +77,20 @@ export declare const GetPaperByDoiSchema: z.ZodEffects<z.ZodObject<{
     dois: z.ZodOptional<z.ZodEffects<z.ZodArray<z.ZodString, "many">, string[], unknown>>;
     platform: z.ZodDefault<z.ZodOptional<z.ZodEnum<["arxiv", "webofscience", "pubmed", "crossref", "openalex", "unpaywall", "pmc", "europepmc", "core", "all", "auto"]>>>;
 }, "strip", z.ZodTypeAny, {
-    platform: "arxiv" | "webofscience" | "pubmed" | "core" | "crossref" | "openalex" | "unpaywall" | "pmc" | "europepmc" | "all" | "auto";
+    platform: "all" | "arxiv" | "europepmc" | "core" | "crossref" | "openalex" | "pmc" | "pubmed" | "unpaywall" | "webofscience" | "auto";
     doi?: string | undefined;
     dois?: string[] | undefined;
 }, {
+    platform?: "all" | "arxiv" | "europepmc" | "core" | "crossref" | "openalex" | "pmc" | "pubmed" | "unpaywall" | "webofscience" | "auto" | undefined;
     doi?: string | undefined;
-    platform?: "arxiv" | "webofscience" | "pubmed" | "core" | "crossref" | "openalex" | "unpaywall" | "pmc" | "europepmc" | "all" | "auto" | undefined;
     dois?: unknown;
 }>, {
-    platform: "arxiv" | "webofscience" | "pubmed" | "core" | "crossref" | "openalex" | "unpaywall" | "pmc" | "europepmc" | "all" | "auto";
+    platform: "all" | "arxiv" | "europepmc" | "core" | "crossref" | "openalex" | "pmc" | "pubmed" | "unpaywall" | "webofscience" | "auto";
     doi?: string | undefined;
     dois?: string[] | undefined;
 }, {
+    platform?: "all" | "arxiv" | "europepmc" | "core" | "crossref" | "openalex" | "pmc" | "pubmed" | "unpaywall" | "webofscience" | "auto" | undefined;
     doi?: string | undefined;
-    platform?: "arxiv" | "webofscience" | "pubmed" | "core" | "crossref" | "openalex" | "unpaywall" | "pmc" | "europepmc" | "all" | "auto" | undefined;
     dois?: unknown;
 }>;
 //# sourceMappingURL=schemas.d.ts.map

@@ -1,288 +1,50 @@
-import { z } from 'zod';
 import { getGenericSearchToolPlatform } from '../registry/platformMetadata.js';
-import { HARD_CORE_MAX_RESULTS_CAP, getCoreMaxResultsCap } from '../config/ResultCaps.js';
-import { SearchSemanticSnippetsSchema } from '../capabilities/body-snippet-search/schemas.js';
-import { CitationLookupSchema } from '../capabilities/citation-expansion/schemas.js';
-import { GetPaperByDoiSchema, SearchPapersSchema } from '../capabilities/metadata-search/schemas.js';
-import { QueryJournalMetricsSchema } from '../capabilities/journal-metrics/schemas.js';
-import { DownloadBatchSchema, DownloadPaperSchema, DownloadWithFallbackSchema } from '../capabilities/download/schemas.js';
-import { DownloadCnkiSchema, SearchCnkiSchema } from '../capabilities/cnki/schemas.js';
-import { ZoteroDuplicatesSchema, ZoteroEditSchema, ZoteroExportSchema, ZoteroItemSchema, ZoteroItemsSchema, ZoteroSaveSchema } from '../capabilities/zotero/schemas.js';
-export { CitationLookupSchema };
-export { DownloadBatchSchema, DownloadPaperSchema, DownloadWithFallbackSchema };
-export { GetPaperByDoiSchema, SearchPapersSchema };
-export { QueryJournalMetricsSchema };
-export { SearchSemanticSnippetsSchema };
-export { ZoteroDuplicatesSchema, ZoteroEditSchema, ZoteroExportSchema, ZoteroItemSchema, ZoteroItemsSchema, ZoteroSaveSchema };
-const SortBySchema = z.enum(['relevance', 'date', 'citations']);
-const SortOrderSchema = z.enum(['asc', 'desc']);
-export const SearchArxivSchema = z
-    .object({
-    query: z.string().min(1),
-    maxResults: z.number().int().min(1).max(50).optional().default(10),
-    category: z.string().optional(),
-    author: z.string().optional(),
-    year: z.string().optional(),
-    sortBy: SortBySchema.optional(),
-    sortOrder: SortOrderSchema.optional()
-})
-    .strip();
-export const SearchWebOfScienceSchema = z
-    .object({
-    query: z.string().min(1),
-    maxResults: z.number().int().min(1).max(50).optional().default(10),
-    year: z.string().optional(),
-    author: z.string().optional(),
-    journal: z.string().optional(),
-    sortBy: z
-        .enum(['relevance', 'date', 'citations', 'title', 'author', 'journal'])
-        .optional(),
-    sortOrder: SortOrderSchema.optional()
-})
-    .strip();
-export const SearchPubMedSchema = z
-    .object({
-    query: z.string().min(1),
-    maxResults: z.number().int().min(1).max(100).optional().default(10),
-    year: z.string().optional(),
-    author: z.string().optional(),
-    journal: z.string().optional(),
-    publicationType: z.array(z.string()).optional(),
-    sortBy: z.enum(['relevance', 'date']).optional()
-})
-    .strip();
-export const SearchBioRxivSchema = z
-    .object({
-    query: z.string().min(1),
-    maxResults: z.number().int().min(1).max(100).optional().default(10),
-    days: z.number().int().min(1).max(3650).optional(),
-    category: z.string().optional()
-})
-    .strip();
-export const SearchMedRxivSchema = SearchBioRxivSchema;
-export const SearchSemanticScholarSchema = z
-    .object({
-    query: z.string().min(1),
-    maxResults: z.number().int().min(1).max(100).optional().default(10),
-    year: z.string().optional(),
-    fieldsOfStudy: z.array(z.string()).optional()
-})
-    .strip();
-export const SearchIACRSchema = z
-    .object({
-    query: z.string().min(1),
-    maxResults: z.number().int().min(1).max(50).optional().default(10),
-    fetchDetails: z.boolean().optional()
-})
-    .strip();
-export const SearchGoogleScholarSchema = z
-    .object({
-    query: z.string().min(1),
-    maxResults: z.number().int().min(1).max(20).optional().default(10),
-    yearLow: z.number().int().optional(),
-    yearHigh: z.number().int().optional(),
-    author: z.string().optional()
-})
-    .strip();
-export const SearchSciHubSchema = z
-    .object({
-    doiOrUrl: z.coerce.string().min(1),
-    downloadPdf: z.boolean().optional().default(false),
-    savePath: z.coerce.string().optional()
-})
-    .strip();
-export const CheckSciHubMirrorsSchema = z
-    .object({
-    forceCheck: z.boolean().optional().default(false)
-})
-    .strip();
-export const SearchScienceDirectSchema = z
-    .object({
-    query: z.string().min(1),
-    maxResults: z.number().int().min(1).max(100).optional().default(10),
-    year: z.string().optional(),
-    author: z.string().optional(),
-    journal: z.string().optional(),
-    openAccess: z.boolean().optional()
-})
-    .strip();
-export const SearchSpringerSchema = z
-    .object({
-    query: z.string().min(1),
-    maxResults: z.number().int().min(1).max(100).optional().default(10),
-    year: z.string().optional(),
-    author: z.string().optional(),
-    journal: z.string().optional(),
-    subject: z.string().optional(),
-    openAccess: z.boolean().optional(),
-    type: z.enum(['Journal', 'Book', 'Chapter']).optional()
-})
-    .strip();
-export const SearchScopusSchema = z
-    .object({
-    query: z.string().min(1),
-    maxResults: z.number().int().min(1).max(25).optional().default(10),
-    year: z.string().optional(),
-    author: z.string().optional(),
-    journal: z.string().optional(),
-    affiliation: z.string().optional(),
-    subject: z.string().optional(),
-    openAccess: z.boolean().optional(),
-    documentType: z.enum(['ar', 'cp', 're', 'bk', 'ch']).optional()
-})
-    .strip();
-export const SearchCrossrefSchema = z
-    .object({
-    query: z.string().min(1),
-    maxResults: z.number().int().min(1).max(100).optional().default(10),
-    year: z.string().optional(),
-    author: z.string().optional(),
-    sortBy: SortBySchema.optional().default('relevance'),
-    sortOrder: SortOrderSchema.optional().default('desc')
-})
-    .strip();
-export const SearchOpenAlexSchema = z
-    .object({
-    query: z.string().min(1),
-    maxResults: z.number().int().min(1).max(100).optional().default(10),
-    year: z.string().optional()
-})
-    .strip();
-export const SearchUnpaywallSchema = z
-    .object({
-    query: z.string().min(1),
-    maxResults: z.number().int().min(1).max(1).optional().default(1)
-})
-    .strip();
-export const SearchPMCStyleSchema = z
-    .object({
-    query: z.string().min(1),
-    maxResults: z.number().int().min(1).max(100).optional().default(10),
-    year: z.string().optional()
-})
-    .strip();
-export const SearchCoreSchema = z
-    .object({
-    query: z.string().min(1),
-    maxResults: z.number().int().min(1).optional().default(10),
-    year: z.string().optional()
-})
-    .strip()
-    .superRefine((value, ctx) => {
-    assertCoreMaxResults(value.maxResults, ctx);
-});
-export const GenericPlatformSearchSchema = z
-    .object({
-    query: z.string().min(1),
-    maxResults: z.number().int().min(1).max(100).optional().default(10),
-    year: z.string().optional(),
-    author: z.string().optional(),
-    journal: z.string().optional(),
-    venue: z.string().optional(),
-    articleTitle: z.string().optional(),
-    startRecord: z.number().int().min(1).optional(),
-    sortBy: SortBySchema.optional().default('relevance'),
-    sortOrder: SortOrderSchema.optional().default('desc')
-})
-    .strip();
-export const GetPlatformStatusSchema = z
-    .object({
-    validate: z.boolean().optional().default(false)
-})
-    .strip();
+import { GENERIC_SEARCH } from '../capabilities/metadata-search/tools.js';
+import { TOOL_DEFINITIONS } from './tools.js';
+/** The schema itself under optional, nullable, default and transform wrappers. */
+function innerType(type) {
+    let current = type;
+    for (let depth = 0; depth < 10 && current?._def; depth += 1) {
+        const def = current._def;
+        if (def.typeName === "ZodOptional" || def.typeName === "ZodNullable" || def.typeName === "ZodDefault")
+            current = def.innerType;
+        else if (def.typeName === "ZodEffects")
+            current = def.schema;
+        else
+            break;
+    }
+    return current;
+}
+/**
+ * A number given for a field the tool takes as text becomes that text: the command line reads "2024" and
+ * "33782057" as numbers (`--year 2024`, `--arg query=33782057`), and the tool refused them (2026-12-08; since May).
+ */
+export function numbersAsText(schema, args) {
+    if (!args || typeof args !== "object" || Array.isArray(args))
+        return args;
+    const object = innerType(schema);
+    if (object?._def?.typeName !== "ZodObject")
+        return args;
+    const shape = object.shape;
+    const out = { ...args };
+    for (const [key, value] of Object.entries(out)) {
+        const field = shape[key];
+        if (typeof value === "number" && field && innerType(field)._def?.typeName === "ZodString")
+            out[key] = String(value);
+    }
+    return out;
+}
+function parseWith(schema, args) {
+    return schema.parse(numbersAsText(schema, args));
+}
 export function parseToolArgs(toolName, args) {
     if (getGenericSearchToolPlatform(String(toolName))) {
-        return GenericPlatformSearchSchema.parse(args);
+        return parseWith(GENERIC_SEARCH.schema, args);
     }
-    switch (toolName) {
-        case 'search_papers':
-            return SearchPapersSchema.parse(args);
-        case 'search_arxiv':
-            return SearchArxivSchema.parse(args);
-        case 'search_webofscience':
-            return SearchWebOfScienceSchema.parse(args);
-        case 'search_pubmed':
-            return SearchPubMedSchema.parse(args);
-        case 'search_biorxiv':
-            return SearchBioRxivSchema.parse(args);
-        case 'search_medrxiv':
-            return SearchMedRxivSchema.parse(args);
-        case 'search_semantic_scholar':
-            return SearchSemanticScholarSchema.parse(args);
-        case 'search_semantic_snippets':
-            return SearchSemanticSnippetsSchema.parse(args);
-        case 'get_paper_citations':
-        case 'get_paper_references':
-            return CitationLookupSchema.parse(args);
-        case 'search_iacr':
-            return SearchIACRSchema.parse(args);
-        case 'download_paper':
-            return DownloadPaperSchema.parse(args);
-        case 'search_google_scholar':
-            return SearchGoogleScholarSchema.parse(args);
-        case 'get_paper_by_doi':
-            return GetPaperByDoiSchema.parse(args);
-        case 'search_scihub':
-            return SearchSciHubSchema.parse(args);
-        case 'check_scihub_mirrors':
-            return CheckSciHubMirrorsSchema.parse(args);
-        case 'get_platform_status':
-            return GetPlatformStatusSchema.parse(args ?? {});
-        case 'query_journal_metrics':
-            return QueryJournalMetricsSchema.parse(args ?? {});
-        case 'zotero_items':
-            return ZoteroItemsSchema.parse(args ?? {});
-        case 'zotero_item':
-            return ZoteroItemSchema.parse(args);
-        case 'zotero_duplicates':
-            return ZoteroDuplicatesSchema.parse(args ?? {});
-        case 'zotero_export':
-            return ZoteroExportSchema.parse(args ?? {});
-        case 'zotero_save':
-            return ZoteroSaveSchema.parse(args ?? {});
-        case 'zotero_edit':
-            return ZoteroEditSchema.parse(args);
-        case 'search_sciencedirect':
-            return SearchScienceDirectSchema.parse(args);
-        case 'search_springer':
-            return SearchSpringerSchema.parse(args);
-        case 'search_scopus':
-            return SearchScopusSchema.parse(args);
-        case 'search_crossref':
-            return SearchCrossrefSchema.parse(args);
-        case 'search_openalex':
-            return SearchOpenAlexSchema.parse(args);
-        case 'search_unpaywall':
-            return SearchUnpaywallSchema.parse(args);
-        case 'search_pmc':
-        case 'search_europepmc':
-        case 'search_openaire':
-            return SearchPMCStyleSchema.parse(args);
-        case 'search_core':
-            return SearchCoreSchema.parse(args);
-        case 'download_with_fallback':
-            return DownloadWithFallbackSchema.parse(args);
-        case 'download_batch':
-            return DownloadBatchSchema.parse(args);
-        case 'search_cnki':
-            return SearchCnkiSchema.parse(args);
-        case 'download_cnki':
-            return DownloadCnkiSchema.parse(args);
-        default:
-            return args;
-    }
-}
-function assertCoreMaxResults(maxResults, ctx) {
-    const cap = getCoreMaxResultsCap();
-    if (maxResults > cap) {
-        ctx.addIssue({
-            code: z.ZodIssueCode.too_big,
-            maximum: cap,
-            type: 'number',
-            inclusive: true,
-            message: `CORE maxResults must be less than or equal to ${cap}. Configure CORE_MAX_RESULTS_CAP up to ${HARD_CORE_MAX_RESULTS_CAP} to raise this limit.`,
-            path: ['maxResults']
-        });
-    }
+    const definition = TOOL_DEFINITIONS.get(String(toolName));
+    // A tool no capability declares is not run: its arguments were passed on unread before 0.9.2.
+    if (!definition)
+        throw new Error(`Unknown tool: ${toolName}`);
+    return parseWith(definition.schema, definition.argsOptional ? args ?? {} : args);
 }
 //# sourceMappingURL=schemas.js.map

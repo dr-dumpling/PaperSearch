@@ -1,9 +1,11 @@
 """RSC's article PDF on Silverchair's CDN; synthetic PDFs, every Chrome request intercepted."""
 import os
+import time
 import unittest
 from unittest.mock import Mock, patch
 
 from fixture_network import network_is_the_fixture
+from tests.thread_clock import SleepOnThisThread
 
 DOI = '10.1039/d6fd99999x'
 TITLE = 'Synthetic Faraday Discussions lecture'
@@ -37,8 +39,8 @@ class RSCNativeTests(unittest.TestCase):
         from paper_search_school.engine import batch as publisher_batch
         from paper_search_school.publishers.profiles import RSC_PROFILE
         self.d = publisher_batch.PublisherBatchDownloader({}, profile=RSC_PROFILE, pdf_timeout_sec=2)
-        self.d._fetch_page_state_pdf = Mock(return_value=(None, '', None))
-        self.d._fetch_pdf_url_with_browser_state = Mock(return_value=(None, '', None))
+        self.d.pdf_fetcher.fetch_page_state_pdf = Mock(return_value=(None, '', None))
+        self.d.pdf_fetcher.fetch_pdf_url_with_browser_state = Mock(return_value=(None, '', None))
         network_is_the_fixture(self)
         self.context = self.browser.new_context(service_workers='block')
         self.addCleanup(self.context.close)
@@ -66,18 +68,18 @@ class RSCNativeTests(unittest.TestCase):
         self.page.on('download', lambda event: self.downloads.append(event))
         self.page.goto(ARTICLE)
         self.result = publisher_batch.DownloadResult(doi=DOI, status='failed')
-        self.enterContext(patch.object(publisher_batch.time, 'sleep'))
+        self.enterContext(patch.object(time, 'sleep', new=SleepOnThisThread()))
 
     def test_the_bound_pdfs_own_file_on_the_cdn_is_captured(self):
         """The article PDF's address redirects to the same file on Silverchair's CDN,
         which was refused and answered 204 (Faraday Discussions, 2026-11-07)."""
-        body, url, block = self.d._capture_pdf(self.page, DOI, self.result)
+        body, url, block = self.d.pdf_step.capture_pdf(self.page, DOI, self.result)
         self.assertEqual((body, url, block), (self.main_body, CDN, None))
         self.assertEqual(self.downloads, [])
 
     def test_another_file_on_the_cdn_is_still_refused(self):
         self.cdn = CDN.replace('/d6fd99999x.pdf', '/d6fd88888x.pdf')
-        body, _, _ = self.d._capture_pdf(self.page, DOI, self.result)
+        body, _, _ = self.d.pdf_step.capture_pdf(self.page, DOI, self.result)
         self.assertIsNone(body)
         self.assertEqual(self.downloads, [])
 

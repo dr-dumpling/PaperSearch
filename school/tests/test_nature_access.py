@@ -9,7 +9,7 @@ class NatureAccessTests(unittest.TestCase):
     def check(self, body, url="https://www.nature.com/articles/s41584-026-01378-2"):
         page = Mock(url=url)
         page.locator.return_value.inner_text.return_value = body
-        return PublisherBatchDownloader({}, profile=SPRINGER_PROFILE)._has_publisher_institution_session(page)
+        return PublisherBatchDownloader({}, profile=SPRINGER_PROFILE).webpage.access.has_publisher_institution_session(page)
 
     def test_actual_access_grant_beyond_header_is_recognized_without_school_hardcoding(self):
         for institution in ("Hong Mu-lan University", "Another Research Institute"):

@@ -9,12 +9,24 @@ from __future__ import annotations
 
 import re
 from typing import Any
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from ...engine.fulltext_page import MATHJAX_SOURCES_JS
-from ...engine.router import is_wiley_article_pdf_url
 from ...engine.batch_common import open_page
 from ..base import PublisherAdapter, SupplementLink, register
+
+
+def is_wiley_article_pdf_url(url: str, doi: str = "") -> bool:
+    """Only Wiley's article PDF endpoints, optionally bound to the exact DOI."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    domain = "onlinelibrary.wiley.com"
+    if parsed.scheme not in {"http", "https"} or not (host == domain or host.endswith("." + domain)):
+        return False
+    path = unquote(parsed.path).lower().rstrip("/")
+    match = re.fullmatch(r"/doi/(?:pdfdirect|pdf|epdf)/(10\.\d{4,9}/.+)", path)
+    return bool(match and (not doi or match.group(1) == doi.strip().lower().rstrip("/")))
+
 
 _ARTICLE_PATH = re.compile(r"/doi/(?:(?:abs|full|epdf|pdf|pdfdirect)/)?(10\.\d{4,9}/[^?#]+)")
 
@@ -113,21 +125,21 @@ class WileyAdapter(PublisherAdapter):
     def login_url(self) -> str | None:
         return "https://onlinelibrary.wiley.com/"
 
-    def open_institution_entry(self, page: Any, result: Any) -> bool | None:
+    def open_institution_entry(self, page: Any, result: Any, login: Any) -> bool | None:
         current = urlparse(str(getattr(page, "url", "") or ""))
         if current.scheme != "https" or not _is_wiley_host(current.hostname):
             return False
-        if self.d._has_visible_editable_input(page):
+        if self.ctx.webpage.controls.has_visible_editable_input(page):
             return False
         try:
             detail = page.evaluate(_ENTRY_JS)
             if isinstance(detail, dict) and detail.get("text"):
                 if result is not None:
-                    self.d._event(result, "sso_entry_clicked", "wiley-official-institution-control")
+                    self.ctx.article.events.event(result, "sso_entry_clicked", "wiley-official-institution-control")
                 return True
         except Exception as exc:
             if result is not None:
-                self.d._event(result, "sso_entry_error", f"{type(exc).__name__}: {exc}")
+                self.ctx.article.events.event(result, "sso_entry_error", f"{type(exc).__name__}: {exc}")
             return False
         # Abstract pages of unentitled readers show no institution control at
         # all (only "Login / Register"); Wiley's own SSO start page is the
@@ -141,10 +153,10 @@ class WileyAdapter(PublisherAdapter):
             open_page(page, target, timeout_ms=30_000)
         except Exception as exc:
             if result is not None:
-                self.d._event(result, "sso_entry_error", f"wiley-official-ssostart {type(exc).__name__}")
+                self.ctx.article.events.event(result, "sso_entry_error", f"wiley-official-ssostart {type(exc).__name__}")
             return False
         if result is not None:
-            self.d._event(result, "sso_entry_clicked", "wiley-official-ssostart")
+            self.ctx.article.events.event(result, "sso_entry_clicked", "wiley-official-ssostart")
         return True
 
     def is_article_pdf_url(self, url: str, doi: str = "") -> bool | None:

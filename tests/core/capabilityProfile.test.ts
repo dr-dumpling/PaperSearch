@@ -8,6 +8,7 @@ import type { EntitledAccessReadiness } from "../../src/management/capability-pr
 
 const CONFIG_ENV_KEYS = [
   "PAPER_SEARCH_CONFIG_FILE",
+  "SCIVERSE_API_TOKEN",
   "SEMANTIC_SCHOLAR_API_KEY",
   "EASYSCHOLAR_KEY",
   "ELSEVIER_API_KEY",
@@ -36,7 +37,24 @@ const FREE_METADATA_SOURCES = [
   "dblp",
   "acm",
   "usenix",
-  "openreview"
+  "openreview",
+  "ssrn",
+  "nber",
+  "engrxiv",
+  "techrxiv",
+  "chemrxiv",
+  "preprintsorg",
+  "researchsquare",
+  "osti",
+  "econbiz",
+  "eric",
+  "doaj",
+  "hal",
+  "osf",
+  "socarxiv",
+  "psyarxiv",
+  "edarxiv",
+  "lawarxiv"
 ];
 
 const OPEN_ACCESS_SOURCES = [
@@ -112,11 +130,17 @@ describe("capabilityProfile", () => {
     expect(byId.citation_expansion.status).toBe("available");
     expect(byId.citation_expansion.configured).toEqual(["openalex", "crossref"]);
     expect(byId.citation_expansion.optionalKeys).toEqual(["OPENALEX_API_KEY"]);
+    // Body snippets need either key, Sciverse's first (2026-12-08).
     expect(byId.body_snippet_search.status).toBe("unavailable");
-    expect(byId.body_snippet_search.reason).toContain(
-      "SEMANTIC_SCHOLAR_API_KEY",
-    );
+    expect(byId.body_snippet_search.configured).toEqual([]);
+    expect(byId.body_snippet_search.missing).toEqual(["SCIVERSE_API_TOKEN", "SEMANTIC_SCHOLAR_API_KEY"]);
+    expect(byId.body_snippet_search.reason).toContain("SCIVERSE_API_TOKEN (recommended");
     expect(byId.body_snippet_search.keySetup).toEqual([
+      {
+        key: "SCIVERSE_API_TOKEN",
+        signupUrl: "https://sciverse.space/tokens",
+        command: "paper-search setup SCIVERSE_API_TOKEN",
+      },
       {
         key: "SEMANTIC_SCHOLAR_API_KEY",
         signupUrl: "https://www.semanticscholar.org/product/api",
@@ -186,6 +210,11 @@ describe("capabilityProfile", () => {
     );
 
     expect(byId.body_snippet_search.status).toBe("available");
+    expect(byId.body_snippet_search.configured).toEqual(["semantic_snippet_index"]);
+    expect(byId.body_snippet_search.reason).toBe(
+      "Body snippets in every field from Semantic Scholar; SCIVERSE_API_TOKEN adds Sciverse.",
+    );
+    expect(byId.body_snippet_search.keySetup).toBeUndefined();
     expect(byId.journal_metrics.status).toBe("available");
     expect(byId.metadata_search.sourceGroups?.entitled_sources).toEqual([
       "webofscience",

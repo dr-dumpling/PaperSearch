@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock
 
 from paper_search_school.browser.challenge import kinds
-from paper_search_school.download_diagnostics import serialize_download_result
+from paper_search_school.diagnostics.download_diagnostics import serialize_download_result
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
 from paper_search_school.engine.bridge import _browser_artifacts
 from paper_search_school.publishers.profiles import ELSEVIER_PROFILE
@@ -86,7 +86,7 @@ class ClassifyTests(unittest.TestCase):
 class RecordTests(unittest.TestCase):
     def downloader(self):
         d = PublisherBatchDownloader(config={}, profile=ELSEVIER_PROFILE)
-        d._event = lambda result, state, detail="": result.events.append({"state": state, "detail": detail})
+        d.article.events.event = lambda result, state, detail="": result.events.append({"state": state, "detail": detail})
         return d
 
     def test_an_event_when_first_seen_or_changed_and_the_kind_on_the_result(self):
@@ -94,22 +94,55 @@ class RecordTests(unittest.TestCase):
         page = Mock(url="https://publisher.example/doi/10.1/x", frames=[])
         page.title.return_value = "Human Verification"
         page.evaluate.return_value = {"frames": [frame(ANCHOR)], "scripts": []}
-        d._note_challenge_type(page, result)
-        d._note_challenge_type(page, result)
+        d.article.events.note_challenge_type(page, result)
+        d.article.events.note_challenge_type(page, result)
         page.evaluate.return_value = {"frames": [frame(ANCHOR), frame(BFRAME)], "scripts": []}
-        d._note_challenge_type(page, result)
+        d.article.events.note_challenge_type(page, result)
         # A later look that tells less keeps what was told.
         page.evaluate.return_value = {"frames": [], "scripts": []}
-        d._note_challenge_type(page, result)
+        d.article.events.note_challenge_type(page, result)
         self.assertEqual([e["detail"] for e in result.events if e["state"] == "challenge_type"],
                          ["recaptcha_v2: reCAPTCHA v2", "recaptcha_v2_image: reCAPTCHA v2 图像识别"])
         self.assertEqual(result.challenge_type, "recaptcha_v2_image")
+        self.assertEqual(result._challenge_host, "publisher.example")
+
+    def test_another_pages_look_is_its_own(self):
+        # Oxford Academic (wintest44, 2026-12-10): Cloudflare's check, passed, then the site's own picture code, which
+        # told less; the record kept saying Cloudflare. On the same page a look that tells less still keeps it.
+        d, result = self.downloader(), DownloadResult(doi="10.1/x", status="failed")
+        page = Mock(url="https://academic.example/doi/10.1/x?__cf_chl_rt_tk=1", frames=[])
+        page.title.return_value = "Just a moment..."
+        page.evaluate.return_value = {"frames": [], "scripts": []}
+        d.article.events.note_challenge_type(page, result)
+        page.title.return_value = "Validate User"
+        page.url = "https://academic.example/doi/10.1/x"
+        d.article.events.note_challenge_type(page, result)
+        self.assertEqual(result.challenge_type, "cloudflare")  # the same page
+        page.url = "https://academic.example/crawlprevention/governor?content=x"
+        d.article.events.note_challenge_type(page, result)
+        self.assertEqual([e["detail"] for e in result.events if e["state"] == "challenge_type"],
+                         ["cloudflare: Cloudflare 5 秒盾", "other: 其他验证（未分出类型）"])
+
+    def test_a_form_the_image_code_handler_fills_is_one(self):
+        # One rule for both: what the handler's own find takes (handlers/text_captcha) is recorded as a picture code.
+        self.assertEqual(kinds.classify({"url": "https://x.example/check", "title": "Captcha", "image_code_form": True}),
+                         "image_code")
+        page = Mock(url="https://x.example/check", frames=[])
+        page.title.return_value = "Captcha"
+        page.evaluate.side_effect = lambda script, *args: (
+            {"picture": "#p", "field": "#f", "submit": "#s"} if "pictures" in script else {"frames": [], "scripts": []})
+        self.assertEqual(kinds.identify(page), "image_code")
 
     def test_the_record_and_the_backends_answer_carry_a_known_kind_only(self):
         result = DownloadResult(doi="10.1/x", status="failed", state="challenge_or_viewer_timeout",
                                 reason="challenge_or_viewer_timeout", challenge_type="hcaptcha_image")
         self.assertEqual(serialize_download_result(result)["challenge_type"], "hcaptcha_image")
         self.assertEqual(_browser_artifacts(result, ELSEVIER_PROFILE).get("challenge_type"), "hcaptcha_image")
+        # Its site, a host name only (record 651: a verification the program does not know is named by it).
+        result._challenge_host = "academic.example"
+        self.assertEqual(_browser_artifacts(result, ELSEVIER_PROFILE).get("challenge_host"), "academic.example")
+        result._challenge_host = "academic.example/x?token=1"
+        self.assertNotIn("challenge_host", _browser_artifacts(result, ELSEVIER_PROFILE))
         result.challenge_type = "made-up"
         self.assertNotIn("challenge_type", serialize_download_result(result))
         self.assertNotIn("challenge_type", _browser_artifacts(result, ELSEVIER_PROFILE))
@@ -160,6 +193,21 @@ class PageReadTests(unittest.TestCase):
         for want, body in cases.items():
             with self.subTest(want=want):
                 self.assertEqual(self.identify(body), want)
+
+    def test_a_code_marked_on_its_box_not_on_its_picture(self):
+        # Oxford Academic's crawlprevention page (wintest44, 2026-12-10): a plain picture, no id, class or alt, its address
+        # maybe a data: one; the marker on the box the code is typed into.
+        picture = ('<img width="160" height="50" src="data:image/png;base64,'
+                   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=">')
+        box = '<input type="text" id="txtCaptchaInputId" class="txtCaptchaInput">'
+        page = ('<div class="validate"><h1>Validate User</h1><p>Please confirm that you are not a robot.</p>'
+                '<div>%s</div><div>%s</div><button id="btnSubmit">Take me to my Content</button></div>')
+        self.assertEqual(self.identify(page % (picture, box)), "image_code")
+        # The same box with no picture of a code's size beside it: a site's wide banner elsewhere on the page is none.
+        banner = '<header>%s</header>' % picture.replace('width="160" height="50"', 'width="900" height="120"')
+        self.assertEqual(self.identify(banner + page % ("", box)), "other")
+        # A picture beside a box with no marker: a search form's icon is no code.
+        self.assertEqual(self.identify(page % (picture, '<input type="text" name="q">')), "other")
 
 
 if __name__ == "__main__":

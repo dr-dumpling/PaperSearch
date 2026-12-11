@@ -19,9 +19,9 @@ class OxfordViewerTests(unittest.TestCase):
         from paper_search_school.engine.batch import PublisherBatchDownloader
         from paper_search_school.publishers.profiles import infer_publisher_profile
         d = PublisherBatchDownloader({}, profile=infer_publisher_profile(DOI))
-        self.assertFalse(d._native_viewer_pdf_allowed(CDN, doi=DOI, rejected_urls=set()))
-        self.assertTrue(d._native_viewer_pdf_allowed(PDF, doi=DOI, rejected_urls=set()))
-        self.assertFalse(d._native_viewer_pdf_allowed(PDF, doi=DOI, rejected_urls={PDF}))
+        self.assertFalse(d.webpage.pdf_viewer.native_viewer_pdf_allowed(CDN, doi=DOI, rejected_urls=set()))
+        self.assertTrue(d.webpage.pdf_viewer.native_viewer_pdf_allowed(PDF, doi=DOI, rejected_urls=set()))
+        self.assertFalse(d.webpage.pdf_viewer.native_viewer_pdf_allowed(PDF, doi=DOI, rejected_urls={PDF}))
 
 
 class OxfordGuardTests(unittest.TestCase):
@@ -34,38 +34,39 @@ class OxfordGuardTests(unittest.TestCase):
         self.d = self.batch.PublisherBatchDownloader({}, profile=harness.profiles.OXFORD_ACADEMIC_PROFILE)
 
     def test_its_own_opening_keeps_the_site_the_article_opened_on(self):
-        # As the engine's flow does (_note_article_host): a personal sign-in there is no school login page (2026-11-24).
+        # As the engine's flow does (Places.note_article_host): a personal sign-in there is no school login page (2026-11-24).
         from unittest.mock import patch
         page, result = Mock(), SimpleNamespace(article_url='https://doi.org/' + DOI, events=[], reason='')
-        for name in ('_wait_past_redirect_page', '_raise_on_publisher_content_error', '_dismiss_cookie_banners',
-                     '_note_article_host'):
-            setattr(self.d, name, Mock())
-        self.d._wait_for_challenge = Mock(return_value=True)
-        self.d._institution_pdf_entitlement_missing = Mock(return_value=False)
-        self.d._pdf_first_unless_signed_out = Mock(return_value=True)
+        self.d.waits.navigation.wait_past_redirect_page = Mock()
+        self.d.webpage.kinds.raise_on_publisher_content_error = Mock()
+        self.d.webpage.controls.dismiss_cookie_banners = Mock()
+        self.d.article.places.note_article_host = Mock()
+        self.d.waits.verification.wait_for_challenge = Mock(return_value=True)
+        self.d.webpage.access.institution_pdf_entitlement_missing = Mock(return_value=False)
+        self.d.webpage.access.pdf_first_unless_signed_out = Mock(return_value=True)
         with patch('paper_search_school.adapters.oup.open_page'):
-            self.assertTrue(self.d.adapter.ensure_login(page, result))
-        self.d._note_article_host.assert_called_once_with(page)
+            self.assertTrue(self.d.adapter.ensure_login(page, result, self.d.login.for_adapters))
+        self.d.article.places.note_article_host.assert_called_once_with(page)
 
     def test_homepage_and_embedded_host_are_not_articles(self):
         for url in ('https://academic.oup.com/', 'https://academic.oup.com/journals',
                     'https://other.example/?next=' + ARTICLE,
                     'https://academic.oup.com.other.example/jnci/article/1/2/3/4'):
             with self.subTest(url=url):
-                self.assertFalse(self.d._is_success_article_url(url))
-        self.assertTrue(self.d._is_success_article_url(ARTICLE))
-        self.assertTrue(self.d._is_success_article_url(ARTICLE.replace('/advance-article/', '/advance-article-abstract/')))
+                self.assertFalse(self.d.article.identity.is_success_article_url(url))
+        self.assertTrue(self.d.article.identity.is_success_article_url(ARTICLE))
+        self.assertTrue(self.d.article.identity.is_success_article_url(ARTICLE.replace('/advance-article/', '/advance-article-abstract/')))
 
     def test_annual_wrong_doi_supplement_and_lookalike_pdf_are_rejected(self):
         for url in (ANNUAL, PDF.replace('fixture123', 'other123'),
                     PDF.replace('.pdf', '_supplementary.pdf'),
                     PDF.replace('academic.oup.com', 'academic.oup.com.other.example')):
             with self.subTest(url=url):
-                self.assertFalse(self.d._article_pdf_url_matches(url, DOI))
-        self.assertTrue(self.d._article_pdf_url_matches(PDF, DOI))
-        self.assertTrue(self.d._article_pdf_url_matches(
+                self.assertFalse(self.d.article.pdf.article_pdf_url_matches(url, DOI))
+        self.assertTrue(self.d.article.pdf.article_pdf_url_matches(PDF, DOI))
+        self.assertTrue(self.d.article.pdf.article_pdf_url_matches(
             'https://academic.oup.com/jnci/article-pdf/138/1/2/98765/fixture123.pdf', DOI))
-        self.assertFalse(self.d._article_pdf_url_matches(
+        self.assertFalse(self.d.article.pdf.article_pdf_url_matches(
             'https://academic.oup.com/jnci/article-pdf/138/1/2/98765/other123.pdf', DOI))
 
     def test_a_journal_whose_path_is_not_its_doi_code_has_its_pdf_tried(self):
@@ -74,23 +75,23 @@ class OxfordGuardTests(unittest.TestCase):
         doi = '10.1093/sexmed/qfaf103'
         article = 'https://academic.oup.com/smoa/article/13/6/qfaf103/8382596'
         pdf = 'https://academic.oup.com/smoa/article-pdf/13/6/qfaf103/8382596/qfaf103.pdf'
-        self.assertTrue(self.d._article_pdf_url_matches(pdf, doi))
-        self.assertFalse(self.d._article_pdf_url_matches(pdf.replace('qfaf103', 'qfaf095'), doi))  # another article's
+        self.assertTrue(self.d.article.pdf.article_pdf_url_matches(pdf, doi))
+        self.assertFalse(self.d.article.pdf.article_pdf_url_matches(pdf.replace('qfaf103', 'qfaf095'), doi))  # another article's
         page = Mock(url=article)
         page.evaluate.return_value = {"dois": [doi], "pdfs": [pdf], "links": [pdf, ANNUAL]}
-        self.assertEqual(self.d._pdf_candidates(page, doi), [pdf])
+        self.assertEqual(self.d.article.pdf.pdf_candidates(page, doi), [pdf])
         response = SimpleNamespace(url='https://watermark02.silverchair.com/qfaf103.pdf?fixture-signature=local',
                                    status=200, headers={}, history=[SimpleNamespace(url=pdf, headers={})])
-        self.assertTrue(self.d._response_matches_article(response, doi))
+        self.assertTrue(self.d.article.pdf.response_matches_article(response, doi))
 
     def test_a_supplement_issue_is_not_supplementary_material(self):
         doi = '10.1093/eurheartjsupp/suag119.023'
         page = 'https://academic.oup.com/eurheartjsupp/article/28/Supplement_11/suag119.023/8863774'
         pdf = 'https://academic.oup.com/eurheartjsupp/article-pdf/28/Supplement_11/suag119.023/71595005/suag119.023.pdf'
-        self.assertTrue(self.d._is_success_article_url(page))
-        self.assertFalse(self.d._is_supplementary_url(pdf))
-        self.assertTrue(self.d._article_pdf_url_matches(pdf, doi))
-        self.assertTrue(self.d._is_supplementary_url(
+        self.assertTrue(self.d.article.identity.is_success_article_url(page))
+        self.assertFalse(self.d.article.pdf.is_supplementary_url(pdf))
+        self.assertTrue(self.d.article.pdf.article_pdf_url_matches(pdf, doi))
+        self.assertTrue(self.d.article.pdf.is_supplementary_url(
             'https://oup.silverchair-cdn.com/oup/backfile/Content_public/Journal/eurheartjsupp/28/Supplement_11/suag119.023/1/suag119.023_supplement.docx'))
 
     def test_a_journal_hosted_for_another_publisher_is_matched_by_its_own_doi(self):
@@ -98,12 +99,12 @@ class OxfordGuardTests(unittest.TestCase):
         doi = '10.1159/ned/adwag066'
         article = 'https://academic.oup.com/ned/advance-article/doi/10.1159/ned/adwag066/9022322'
         pdf = 'https://academic.oup.com/ned/advance-article-pdf/doi/10.1159/ned/adwag066/9022322/adwag066.pdf'
-        self.assertTrue(self.d._article_pdf_url_matches(pdf, doi))
-        self.assertFalse(self.d._article_pdf_url_matches(pdf, '10.1159/ned/adwag067'))  # another article's
+        self.assertTrue(self.d.article.pdf.article_pdf_url_matches(pdf, doi))
+        self.assertFalse(self.d.article.pdf.article_pdf_url_matches(pdf, '10.1159/ned/adwag067'))  # another article's
         response = SimpleNamespace(url='https://watermark02.silverchair.com/adwag066.pdf?fixture-signature=local',
                                    status=200, headers={}, history=[SimpleNamespace(url=pdf, headers={})])
-        self.assertTrue(self.d._response_matches_article(response, doi))
-        from paper_search_school.engine.router import _append_oxford_candidates
+        self.assertTrue(self.d.article.pdf.response_matches_article(response, doi))
+        from paper_search_school.adapters.oup import _append_oxford_candidates
         urls = []
         _append_oxford_candidates(urls, doi, article)
         self.assertEqual(urls, [pdf])
@@ -111,27 +112,27 @@ class OxfordGuardTests(unittest.TestCase):
     def test_response_redirect_to_unrelated_pdf_cannot_be_captured(self):
         response = SimpleNamespace(url=ANNUAL, status=200, headers={}, history=[
             SimpleNamespace(url=PDF, headers={})])
-        self.assertFalse(self.d._response_matches_article(response, DOI))
+        self.assertFalse(self.d.article.pdf.response_matches_article(response, DOI))
 
     def test_cdn_requires_current_endpoint_in_redirect_chain(self):
         response = SimpleNamespace(url=CDN, status=200, headers={}, history=[])
-        self.assertFalse(self.d._response_matches_article(response, DOI))
+        self.assertFalse(self.d.article.pdf.response_matches_article(response, DOI))
         response.history = [SimpleNamespace(url=PDF, headers={})]
-        self.assertTrue(self.d._response_matches_article(response, DOI))
+        self.assertTrue(self.d.article.pdf.response_matches_article(response, DOI))
         for url in (CDN.replace('fixture123', 'other'), CDN.replace('watermark02.silverchair.com', 'other.example'), ANNUAL):
             response.url = url
-            self.assertFalse(self.d._response_matches_article(response, DOI))
+            self.assertFalse(self.d.article.pdf.response_matches_article(response, DOI))
         response.url = CDN
         response.history = [SimpleNamespace(url=PDF.replace('fixture123', 'other'), headers={})]
-        self.assertFalse(self.d._response_matches_article(response, DOI))
+        self.assertFalse(self.d.article.pdf.response_matches_article(response, DOI))
 
     def test_discovery_filters_unrelated_pdf_before_navigation(self):
         page = Mock(url=ARTICLE)
         page.evaluate.return_value = {"links": [ANNUAL, PDF]}  # the page's visible links
-        urls = self.d._pdf_candidates(page, DOI)
+        urls = self.d.article.pdf.pdf_candidates(page, DOI)
         self.assertIn(PDF, urls)
         self.assertNotIn(ANNUAL, urls)
-        self.assertTrue(all(self.d._article_pdf_url_matches(url, DOI) for url in urls))
+        self.assertTrue(all(self.d.article.pdf.article_pdf_url_matches(url, DOI) for url in urls))
 
 
 @unittest.skipUnless(os.environ.get('SCHOOL_LOCAL_BROWSER_TEST') == '1', 'local Chrome fixture opt-in')
@@ -154,7 +155,7 @@ class OxfordKeptDoiTests(unittest.TestCase):
         self.page = Mock(url=self.PAGE)
         self.page.evaluate.side_effect = lambda *args: self.meta
         self.d._track_article_for_adapter(self.page, self.KEPT)
-        self.d._capture_doi = self.KEPT
+        self.d.article.paper.capture.doi = self.KEPT
 
     def test_a_kept_doi_takes_the_rules_for_it_and_oxfords_own_keep_theirs(self):
         from paper_search_school.adapters import adapter_class
@@ -168,18 +169,18 @@ class OxfordKeptDoiTests(unittest.TestCase):
         self.assertEqual(type(self.d.adapter).__name__, 'OUPKeptDoiAdapter')  # the fixture's own copy of the package
 
     def test_the_citation_pdf_is_the_candidate_and_its_copy_on_the_cdn_is_accepted(self):
-        self.assertEqual(self.d._pdf_candidates(self.page, self.KEPT), [self.OWN])
+        self.assertEqual(self.d.article.pdf.pdf_candidates(self.page, self.KEPT), [self.OWN])
         self.meta = {'dois': ['10.1080/14397595.2020.1999999'], 'pdfs': [self.OWN], 'links': []}  # another article's page
-        self.assertEqual(self.d._pdf_candidates(self.page, self.KEPT), [])
+        self.assertEqual(self.d.article.pdf.pdf_candidates(self.page, self.KEPT), [])
         bound = frozenset({self.OWN})
         response = SimpleNamespace(url=self.OWN, status=200, headers={}, history=[])
-        self.assertTrue(self.d._response_matches_article(response, self.KEPT, article_pdf_urls=bound))
+        self.assertTrue(self.d.article.pdf.response_matches_article(response, self.KEPT, article_pdf_urls=bound))
         copy = SimpleNamespace(url=self.COPY, status=200, headers={}, history=[SimpleNamespace(url=self.OWN, headers={})])
-        self.assertTrue(self.d._response_matches_article(copy, self.KEPT, article_pdf_urls=bound))
+        self.assertTrue(self.d.article.pdf.response_matches_article(copy, self.KEPT, article_pdf_urls=bound))
         other = self.OWN.replace('40675914/mr1215', '40675999/mr1299')
         for url, history in ((other, []), (self.COPY.replace('mr1215', 'mr1299'), [SimpleNamespace(url=other, headers={})])):
             with self.subTest(url=url):
-                self.assertFalse(self.d._response_matches_article(
+                self.assertFalse(self.d.article.pdf.response_matches_article(
                     SimpleNamespace(url=url, status=200, headers={}, history=history), self.KEPT, article_pdf_urls=bound))
 
 
@@ -229,16 +230,16 @@ class OxfordNativeTests(OxfordGuardTests):
         self.page = self.context.new_page()
         self.page.on('download', lambda event: self.downloads.append(event))
         self.result = self.batch.DownloadResult(doi=DOI, status='failed', article_url=ARTICLE)
-        self.d._fetch_page_state_pdf = Mock(return_value=(None, '', None))
-        self.d._fetch_pdf_url_with_browser_state = Mock(side_effect=AssertionError('HTTP fallback forbidden'))
-        self.d._save_publisher_session = Mock(side_effect=AssertionError('credential I/O forbidden'))
+        self.d.pdf_fetcher.fetch_page_state_pdf = Mock(return_value=(None, '', None))
+        self.d.pdf_fetcher.fetch_pdf_url_with_browser_state = Mock(side_effect=AssertionError('HTTP fallback forbidden'))
+        self.d.browser_session.save_publisher_session = Mock(side_effect=AssertionError('credential I/O forbidden'))
 
     def test_institution_link_clicks_exact_control_instead_of_header_logo(self):
         self.html = '''<header><a href="/">Oxford Academic</a>
           <a href="/institution-chooser" class="js-shibboleth-action at-institutional-sign-in">
           <span>Sign in through your institution</span></a></header>'''
         self.page.goto(ARTICLE)
-        self.assertTrue(self.d._click_sso_entry(self.page, self.result))
+        self.assertTrue(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
         self.page.wait_for_url('https://academic.oup.com/institution-chooser')
         self.assertNotIn('https://academic.oup.com/', self.requests)
 
@@ -289,48 +290,48 @@ class OxfordNativeTests(OxfordGuardTests):
     def test_homepage_does_not_complete_login_and_returns_to_record_once(self):
         self.html = '<h1>Oxford Academic</h1><a href="' + ANNUAL + '">Annual Report PDF</a>'
         self.page.goto('https://academic.oup.com/')
-        self.assertFalse(self.d._article_access_available(self.page))
-        self.assertTrue(self.d._return_to_record_article_if_needed(self.page, self.result, DOI))
+        self.assertFalse(self.d.webpage.access.article_access_available(self.page))
+        self.assertTrue(self.d.waits.navigation.return_to_record_article_if_needed(self.page, self.result, DOI))
         self.assertEqual(self.page.url, ARTICLE)
         self.page.goto('https://academic.oup.com/')
-        self.assertFalse(self.d._return_to_record_article_if_needed(self.page, self.result, DOI))
+        self.assertFalse(self.d.waits.navigation.return_to_record_article_if_needed(self.page, self.result, DOI))
 
     def test_main_pdf_captured_without_annual_report_or_extra_download(self):
         self.html = '<a href="' + ANNUAL + '">Annual Report PDF</a><a download href="' + PDF + '">PDF</a>'
         self.page.goto(ARTICLE)
-        self.d._pdf_candidates = Mock(return_value=[])
-        body, url, block = self.d._capture_pdf(self.page, DOI, self.result)
+        self.d.article.pdf.pdf_candidates = Mock(return_value=[])
+        body, url, block = self.d.pdf_step.capture_pdf(self.page, DOI, self.result)
         self.assertEqual(body, self.pdf)
         self.assertEqual(url, PDF)
         self.assertIsNone(block)
         self.assertNotIn(ANNUAL, self.requests)
         self.assertEqual(self.downloads, [])
-        self.d._fetch_page_state_pdf.assert_not_called()
+        self.d.pdf_fetcher.fetch_page_state_pdf.assert_not_called()
 
     def test_current_pdf_redirect_to_silverchair_is_captured_without_native_download(self):
         self.html = '<a href="' + PDF + '">PDF</a>'
         self.page.goto(ARTICLE)
         self.redirect_cdn = True
         observed = []
-        original = self.d._response_matches_article
+        original = self.d.article.pdf.response_matches_article
         def check(response, doi):
             ok = original(response, doi)
-            observed.append((response.url, self.d._response_urls(response), ok))
+            observed.append((response.url, self.d.article.pdf.response_urls(response), ok))
             return ok
-        self.d._response_matches_article = check
-        self.d._pdf_candidates = Mock(return_value=[])
-        body, url, _ = self.d._capture_pdf(self.page, DOI, self.result)
+        self.d.article.pdf.response_matches_article = check
+        self.d.article.pdf.pdf_candidates = Mock(return_value=[])
+        body, url, _ = self.d.pdf_step.capture_pdf(self.page, DOI, self.result)
         self.assertEqual(body, self.pdf, repr((observed,self.result.events)))
         self.assertEqual(url, CDN)
         self.assertEqual(self.downloads, [])
-        self.d._fetch_page_state_pdf.assert_not_called()
+        self.d.pdf_fetcher.fetch_page_state_pdf.assert_not_called()
 
     def test_main_endpoint_redirect_to_annual_pdf_is_not_accepted(self):
         self.html = '<a href="' + PDF + '">PDF</a>'
         self.page.goto(ARTICLE)
         self.redirect_pdf = True
-        self.d._pdf_candidates = Mock(return_value=[])
-        body, _, _ = self.d._capture_pdf(self.page, DOI, self.result)
+        self.d.article.pdf.pdf_candidates = Mock(return_value=[])
+        body, _, _ = self.d.pdf_step.capture_pdf(self.page, DOI, self.result)
         self.assertIsNone(body)
         self.assertFalse(any(e['state'] == 'browser_pdf_response_captured' for e in self.result.events))
 

@@ -5,6 +5,8 @@ import { describe, expect, it } from "@jest/globals";
 import { downloadBatch } from "../../src/capabilities/download/batch/batch.js";
 import type { DownloadTier } from "../../src/capabilities/download/content/pdf/DownloadTier.js";
 import type { SchoolBackend, SchoolBatchUpdate } from "../../src/infrastructure/school/types.js";
+import { SITE_AGAIN_MS } from "../../src/capabilities/download/batch/networkLoss.js";
+import { failure } from "../../src/capabilities/download/batch/batchSummary.js";
 
 /**
  * 没权限时换下一所学校 in a batch (PaperSearch Pro; user, 2026-11-22): every paper with the default school first; the
@@ -31,7 +33,8 @@ const AGAIN: Record<string, Record<string, string | string[]>> = {
   "10.1000/h": { default: ["download_failed", "entitlement_missing"], [B.entityId]: "ok" },
 };
 
-function run(mode: "entitled_only" | "per_item" | "two_phase", schools = [A, B, C], group = false, access = ACCESS, retry = true) {
+function run(mode: "entitled_only" | "per_item" | "two_phase", schools = [A, B, C], group = false, access = ACCESS,
+  retry: boolean | ((visits: string[]) => boolean) = true) {
   const visits: string[] = [];
   const updates: SchoolBatchUpdate[] = [];
   const lines: string[] = [];
@@ -39,7 +42,7 @@ function run(mode: "entitled_only" | "per_item" | "two_phase", schools = [A, B, 
     probe: async () => ({ state: "available", code: "ready", message: "", missing: [] }),
     downloadLegalDoi: async () => { throw new Error("tiers are faked"); },
     reportBatchProgress: async (update) => { updates.push(update); return true; },
-    schoolSwitch: async () => ({ schools, group, retry }),
+    schoolSwitch: async () => ({ schools, group, retry: typeof retry === "function" ? retry(visits) : retry }),
   };
   const tiers = (): DownloadTier[] => [
     { id: "oa", stage: "unpaywall", run: async () => ({ status: "skipped", message: "no oa" }) },
@@ -71,6 +74,19 @@ function run(mode: "entitled_only" | "per_item" | "two_phase", schools = [A, B, 
 
 describe("a batch's papers without access", () => {
   for (const mode of ["entitled_only", "per_item", "two_phase"] as const) {
+    it(`count in the window as each paper ends, never going back (${mode}; Windows 2026-12-10)`, async () => {
+      // A1: a paper held for another school was counted by the backend's own end of its visit (5/18), not by the
+      // batch's next report (4/18), and its Markdown's visit counted it again: the backend counts none now, the batch
+      // says the counts after every paper.
+      const { updates } = await run(mode);
+      const done = updates.map((update) => update.done);
+      const succeeded = updates.map((update) => update.succeeded);
+      expect(done).toEqual([...done].sort((x, y) => x - y));
+      expect(succeeded).toEqual([...succeeded].sort((x, y) => x - y));
+      // c saved; e failed after its one more try; a saved with 乙, b with 丙; d last, said by the batch's end.
+      expect([1, 2, 3, 4, 5].filter((n) => done.includes(n))).toEqual([1, 2, 3, 4, 5]);
+    });
+
     it(`go to the other schools at the end, one school at a time (${mode})`, async () => {
       const { result, visits, updates, lines } = await run(mode);
       // Every paper with the default school first; e (原因不明) once more with it; then 乙 for the three without
@@ -127,6 +143,51 @@ describe("a batch's papers without access", () => {
   });
 });
 
+/**
+ * The schools' conclusion (C, Windows 2026-12-10): a later school whose visit settles nothing of access (its login
+ * system's error, a timeout) leaves the earlier 没权限 the paper's conclusion, its own end said in the text; one that
+ * saves the paper, or says 没权限 too, is the conclusion.
+ */
+const SETTLED: Record<string, Record<string, string | string[]>> = {
+  // 出版社没开通本校, 学校没有订阅, then the third school's login not back to the publisher.
+  "10.1000/k": { default: "institution_federation_unavailable", [B.entityId]: "entitlement_missing", [C.entityId]: "idp_no_return_to_publisher" },
+  // 学校没有订阅, a login waited out, then saved.
+  "10.1000/m": { default: "entitlement_missing", [B.entityId]: "login_timeout", [C.entityId]: "ok" },
+  // 学校没有订阅, the login system's error, then 学校没有订阅 again.
+  "10.1000/n": { default: "entitlement_missing", [B.entityId]: "idp_no_return_to_publisher", [C.entityId]: "entitlement_missing" },
+  // 学校没有订阅, then two schools whose visits said nothing of access.
+  "10.1000/q": { default: "entitlement_missing", [B.entityId]: "idp_no_return_to_publisher", [C.entityId]: "download_timeout" },
+};
+
+describe("a paper without access tried with the other schools", () => {
+  for (const mode of ["entitled_only", "per_item", "two_phase"] as const) {
+    it(`keeps 没权限 when the last school settles nothing of access, else that school's outcome (${mode})`, async () => {
+      const { result, visits } = await run(mode, [A, B, C], false, structuredClone(SETTLED), false);
+      expect(visits.filter((visit) => visit.endsWith("@丙大学"))).toHaveLength(4);
+      const byDoi = Object.fromEntries(result.items.map((item) => [item.doi, item]));
+      const conclusion = (doi: string) => [...byDoi[doi].attempts].reverse().find((attempt) => attempt.stage === "entitled_access")!;
+      expect(byDoi["10.1000/m"].status).toBe("ok");
+      // Two schools said no access, the third's visit nothing: 没权限, its end in the text.
+      expect(conclusion("10.1000/k")).toMatchObject({ code: "entitlement_missing", schools: 2, kept: true });
+      expect(conclusion("10.1000/k").message).toContain("换丙大学再试没有得出有没有权限（学校登录系统出错）");
+      // The last school said no access too: its own conclusion, the inconclusive one not counted.
+      expect(conclusion("10.1000/n")).toMatchObject({ code: "entitlement_missing", schools: 2 });
+      expect(conclusion("10.1000/n").kept).toBeUndefined();
+      // Only the first school said it: its reason, both other schools' ends in the text.
+      expect(conclusion("10.1000/q")).toMatchObject({ code: "entitlement_missing", kept: true });
+      expect(conclusion("10.1000/q").schools).toBeUndefined();
+      expect(conclusion("10.1000/q").message).toMatch(/换乙大学再试.*学校登录系统出错.*换丙大学再试/);
+      expect(result.failureClasses).toEqual({ no_access: 3 });
+      const failed = result.items.filter((item) => item.status !== "ok").map((item) => [item.doi, failure(item, "main")]);
+      expect(failed).toEqual([
+        ["10.1000/k", { cls: "no_access", reason: "2 所学校都没有权限" }],
+        ["10.1000/n", { cls: "no_access", reason: "2 所学校都没有权限" }],
+        ["10.1000/q", { cls: "no_access", reason: "学校没有权限" }],
+      ]);
+    });
+  }
+});
+
 describe("a batch's papers failed for a reason not known", () => {
   for (const mode of ["entitled_only", "per_item"] as const) {
     it(`are tried once more at the end, before the other schools (${mode})`, async () => {
@@ -141,6 +202,15 @@ describe("a batch's papers failed for a reason not known", () => {
       const status = Object.fromEntries(result.items.map((item) => [item.doi, item.status]));
       expect(status).toEqual({ "10.1000/f": "ok", "10.1000/g": "error", "10.1000/h": "ok" });
       expect(result.succeeded).toBe(2);
+    });
+    // Turned on in the window during the batch (settings audit, 2026-12-11): it was read once, at the first paper that
+    // might be tried again, and the batch went on without it; now the papers failing after it are tried once more.
+    it(`are tried once more when 失败后自动重试 is turned on during the batch, from then on (${mode})`, async () => {
+      const access = JSON.parse(JSON.stringify(AGAIN)) as typeof AGAIN;
+      const { result, visits, lines } = await run(mode, [A], false, access, (seen) => seen.length >= 2);
+      expect(visits).toEqual(["10.1000/f@默认", "10.1000/g@默认", "10.1000/h@默认", "10.1000/g@默认", "10.1000/h@默认"]);
+      expect(lines).toContain("[批量] 原因不明的 2 篇再试一次");
+      expect(result.items.map((item) => item.status)).toEqual(["error", "error", "error"]);
     });
     // 失败后自动重试 off, the default (user, 2026-11-24): failed at once; without access, the next school all the same.
     it(`fail at once without 失败后自动重试 (${mode})`, async () => {
@@ -180,3 +250,59 @@ describe("a batch with more than one school", () => {
     expect(visits).toEqual(["10.1016/j.metabol.2024.1", "10.1016/j.metabol.2024.2", "10.1007/s00125-024-1", "10.1007/s00125-024-2"]);
   });
 });
+
+describe("a paper whose publisher shows its own outage page, and one on a site without school login", () => {
+  for (const mode of ["entitled_only", "per_item", "two_phase"] as const) {
+    it(`the outage is tried after the short wait, then once more at the end, its reason kept; the other stays (${mode})`,
+      async () => {
+        // IEEE Xplore's maintenance page (review 2026-12-08: a maintenance window runs for hours); a site without school
+        // login is the site's design, so no other school is tried (user, 2026-11-18).
+        const answers: Record<string, string[]> = {
+          "10.1109/down": ["publisher_temporarily_unavailable", "publisher_temporarily_unavailable", "ok"],
+          "10.1109/still": Array(4).fill("publisher_temporarily_unavailable"),
+          "10.9999/none": ["no_institution_entry"],
+        };
+        const visits: string[] = [];
+        const lines: string[] = [];
+        const pauses: number[] = [];
+        const backend: SchoolBackend = {
+          probe: async () => ({ state: "available", code: "ready", message: "", missing: [] }),
+          downloadLegalDoi: async () => { throw new Error("tiers are faked"); },
+          schoolSwitch: async () => ({ schools: [A, B], group: false, retry: true }),
+        };
+        const tiers = (): DownloadTier[] => [
+          { id: "oa", stage: "unpaywall", run: async () => ({ status: "skipped", message: "no oa" }) },
+          {
+            id: "entitled_access",
+            stage: "entitled_access",
+            run: async (context) => {
+              visits.push(`${context.doi}@${schoolsName(context.school)}`);
+              const answer = answers[context.doi!].shift() ?? "entitlement_missing";
+              return answer === "ok" ? { status: "ok", verified: true, path: "/tmp/down.pdf", message: "ok" }
+                : { status: "error", message: answer, code: answer };
+            },
+          },
+        ];
+        const root = mkdtempSync(join(tmpdir(), "batch-outage-"));
+        const result = await downloadBatch({} as never, { mode, items: Object.keys(answers).map((doi) => ({ doi })), savePath: root },
+          backend, (line) => lines.push(line), tiers, async (ms) => { pauses.push(ms); }, async () => true);
+        rmSync(root, { recursive: true, force: true });
+        const count = (doi: string) => visits.filter((visit) => visit.startsWith(doi)).length;
+        // The end's try has the short wait too: the one still down is done twice there.
+        expect([count("10.1109/down"), count("10.1109/still"), count("10.9999/none")]).toEqual([3, 4, 1]);
+        expect(visits.every((visit) => visit.endsWith("@默认"))).toBe(true);
+        expect(pauses.filter((ms) => ms === SITE_AGAIN_MS)).toHaveLength(3);
+        expect(lines).toContain("[批量] 出版社暂时停止服务的 2 篇再试一次");
+        const byDoi = Object.fromEntries(result.items.map((item) => [item.doi, item]));
+        expect(byDoi["10.1109/down"].status).toBe("ok");
+        const last = (doi: string) => [...byDoi[doi].attempts].reverse().find((attempt) => attempt.stage === "entitled_access");
+        expect(last("10.1109/still")).toMatchObject({ status: "error", code: "publisher_temporarily_unavailable" });
+        expect(last("10.9999/none")).toMatchObject({ status: "error", code: "no_institution_entry" });
+        expect(lines.some((line) => line.includes("换乙大学再试"))).toBe(false);
+      });
+  }
+});
+
+function schoolsName(entityId: string | undefined): string {
+  return [A, B, C].find((school) => school.entityId === entityId)?.name ?? "默认";
+}

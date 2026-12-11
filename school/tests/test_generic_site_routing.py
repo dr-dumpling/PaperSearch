@@ -18,7 +18,7 @@ CONFIG = {"publisher_institution_federation": "carsi", "school_name": "Example U
 
 class GenericSiteRoutingTests(unittest.TestCase):
     def run_bridge(self, doi=DOI, landing=LANDING, remembered=None, wait=0, pubmed=None, days=0, unknown=False,
-                   offline=False):
+                   offline=False, ended=None):
         with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
             config = {**CONFIG, "cache_dir": temp}
             stack.enter_context(patch("requests.sessions.Session.request", side_effect=AssertionError("Network forbidden")))
@@ -30,15 +30,15 @@ class GenericSiteRoutingTests(unittest.TestCase):
             self.unknown = stack.enter_context(patch.object(bridge, "_doi_unknown_to_doi_org", return_value=unknown))
             self.offline = stack.enter_context(patch.object(bridge, "_offline", return_value=offline))
             stack.enter_context(patch("paper_search_school.browser.backend.is_available", return_value=True))
-            self.decision = stack.enter_context(patch("paper_search_school.entitlements.decision_for",
+            self.decision = stack.enter_context(patch("paper_search_school.settings.entitlements.decision_for",
                                                       return_value=remembered))
-            stack.enter_context(patch("paper_search_school.entitlements.journal_identity",
+            stack.enter_context(patch("paper_search_school.settings.entitlements.journal_identity",
                                       return_value={"issn": [], "journal": "Fixture Journal", "publisher": ""}))
-            self.progress = stack.enter_context(patch("paper_search_school.progress_reporter.update"))
-            self.wait = stack.enter_context(patch("paper_search_school.rate_limit.wait_seconds", return_value=wait))
-            self.record = stack.enter_context(patch("paper_search_school.rate_limit.record"))
+            self.progress = stack.enter_context(patch("paper_search_school.ui.progress_reporter.update"))
+            self.wait = stack.enter_context(patch("paper_search_school.engine.rate_limit.wait_seconds", return_value=wait))
+            self.record = stack.enter_context(patch("paper_search_school.engine.rate_limit.record"))
             self.downloader = MagicMock()
-            self.downloader.fetch_one.return_value = SimpleNamespace(
+            self.downloader.fetch_one.return_value = ended or SimpleNamespace(
                 ok=False, pdf_path=None, state="pdf_not_captured", reason="pdf_not_captured")
             self.factory = stack.enter_context(patch("paper_search_school.engine.batch.PublisherBatchDownloader",
                                                      return_value=self.downloader))
@@ -162,6 +162,38 @@ class GenericSiteRoutingTests(unittest.TestCase):
         # doi.org knowing the DOI asks PubMed nothing.
         self.run_bridge(doi="10.1016/j.example.2026.1", landing="https://www.sciencedirect.com/science/article/pii/S0")
         self.pubmed.assert_not_called()
+
+
+    def test_a_paper_in_the_browser_when_the_network_went_is_the_networks(self):
+        # wintest48, the user cutting the network: the paper in the browser ended on Chrome's error page, its PDF step
+        # out of time (browser_operation_timeout), said 原因不明 · 中途卡住 and not done again once the network was back.
+        def ended(state, url="chrome-error://chromewebdata/"):
+            return SimpleNamespace(ok=False, pdf_path=None, state=state, reason=state, final_url=url)
+
+        result = self.run_bridge(offline=True, ended=ended("browser_operation_timeout"))
+        self.offline.assert_called_once_with()
+        self.assertEqual((result["error_type"], result["artifacts"]["state"]), ("network_unavailable",) * 2)
+        self.assertTrue(result["artifacts"]["chrome_error_page"])
+        # Its page on Chrome's error page, whatever ended it; and the site not reached, wherever the page was.
+        for state, url in (("pdf_not_captured", "chrome-error://chromewebdata/"), ("publisher_unreachable", LANDING)):
+            with self.subTest(state=state):
+                self.assertEqual(self.run_bridge(offline=True, ended=ended(state, url))["error_type"], "network_unavailable")
+        # The network there: a page stuck on the site's own pages is still what it was (中途卡住).
+        result = self.run_bridge(offline=False, ended=ended("browser_operation_timeout", LANDING))
+        self.offline.assert_called_once_with()
+        self.assertEqual((result["error_type"], result["artifacts"]["state"]), ("browser_operation_timeout",) * 2)
+        # The network there and the page on Chrome's error page: the site closed the connection, 网站出错 (wt30: IEEE's
+        # getPDF.jsp out of time, Karger's PDF not had, both net::ERR_CONNECTION_CLOSED, said 中途卡住 and 原因不明).
+        for state in ("browser_operation_timeout", "pdf_not_captured"):
+            with self.subTest(state=state):
+                result = self.run_bridge(offline=False, ended=ended(state))
+                self.assertEqual((result["error_type"], result["artifacts"]["state"]), ("publisher_unreachable",) * 2)
+        # An end of its own on that page stays its own (a school's login server not answering).
+        self.assertEqual(self.run_bridge(offline=False, ended=ended("idp_login_error"))["artifacts"]["state"], "idp_login_error")
+        # An end the network does not give, on a page of the site's: the network is not asked.
+        result = self.run_bridge(offline=True, ended=ended("pdf_not_captured", LANDING))
+        self.offline.assert_not_called()
+        self.assertEqual(result["error_type"], "download_failed")
 
 
 class PubmedLinkTests(unittest.TestCase):

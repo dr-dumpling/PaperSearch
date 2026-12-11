@@ -2,7 +2,7 @@
 
 When the user says "start setup" (or "请开始配置", "配置 PaperSearch", "set up PaperSearch"), follow the flow below. Ask one question at a time and wait for the answer. Say each line quoted below in the user's language, as written (the Chinese is how it reads to a Chinese user), and add nothing to it: no other choices, conditions or explanations, and nothing left out. What a step says to do when the user answers one way or another (names no school, wants only part, says no) is for when they do; never offer it as a choice ("也可以回复……", skipping, installing only part).
 
-1. Look first, asking nothing: `command -v paper-search`, and when it is there, `paper-search doctor --format text`. Whether this computer has a graphical interface: macOS and Windows have one; Linux has one when `DISPLAY` or `WAYLAND_DISPLAY` is set. Whether Google Chrome or Microsoft Edge is installed. When there is no Node.js 22 or later (`node --version`), say "先装 Node.js 22 以上（nodejs.org），装好后在新终端里接着说“请开始配置”。" and stop; do not install Node.js for the user.
+1. Look first, asking nothing: `command -v paper-search`, and when it is there, `paper-search doctor --format text`. Whether this computer has a graphical interface: macOS and Windows have one; Linux has one when `DISPLAY` or `WAYLAND_DISPLAY` is set. Whether Google Chrome or Microsoft Edge is installed. When there is no Node.js 22 or later (`node --version`), say "先装 Node.js 22 以上（nodejs.org，下载慢可用国内镜像 npmmirror.com/mirrors/node），装好后在新终端里接着说“请开始配置”。" and stop; do not install Node.js for the user. In another language, leave the mirror out of it.
 2. One question before anything is installed, asked only when something is to be installed:
    - With a graphical interface, when the desktop extension is not installed and the user did not turn it down before (`PAPER_SEARCH_SCHOOL_DECLINED` is not `true`): "接下来要安装 PaperSearch 的命令行程序和桌面扩展（约 100 MB），装好后能用学校账号下载全文、存进 Zotero，需要 Google Chrome 或 Microsoft Edge。现在开始安装吗？" With neither Chrome nor Edge its end reads "……需要 Google Chrome，本机没有，会一起装。现在开始安装吗？". When the command-line program is installed already, name only the extension.
    - Otherwise, only when the command-line program is missing: "接下来要安装 PaperSearch 的命令行程序。现在开始安装吗？"
@@ -27,7 +27,7 @@ A. With the desktop extension
 2. Say, each page on its own line:
 
    > 设置窗口已打开，首页有四页设置：
-   > - API key：建议把“推荐配置”里的 5 项都填上：YesCaptcha（网站验证时使用）、EasyScholar（查影响因子和分区）、Semantic Scholar（搜正文片段）、Unpaywall 邮箱（找免费全文）、Crossref 邮箱（核对 DOI）。
+   > - API key：建议把推荐的 6 项都填上（“推荐配置”里的 5 项和“搜正文片段（推荐配置）”里的 Sciverse）：YesCaptcha（网站验证时使用）、EasyScholar（查影响因子和分区）、OpenAlex（检索论文、查施引和参考文献）、Sciverse（搜正文片段）、Unpaywall 邮箱（找免费全文）、Crossref 邮箱（核对 DOI）。
    >   如果只用知网，只需要配置 EasyScholar（查中文核心），其他都不需要配置。
    > - 下载：下载文件夹位置、并行还是串行下载。
    > - 等待和提醒：等你登录学校的时间、系统通知。
@@ -35,12 +35,12 @@ A. With the desktop extension
    >
    > 除了 API key，其他几页不改也能用。填完关掉窗口告诉我。
 
-   The line on CNKI (知网) only to a user writing in Chinese. In another language, name the pages and the group as the settings window shows them in it (in English: API key, Recommended, Downloads, Waits & alerts, Zotero). When the window did not open, or the extension was installed long ago, run `paper-search settings` first. Do not ask for keys or the folder in the chat.
+   The line on CNKI (知网) only to a user writing in Chinese. In another language, name the pages and the group as the settings window shows them in it (in English: API key, Recommended, Snippets (recommended), Downloads, Waits & alerts, Zotero). When the window did not open, or the extension was installed long ago, run `paper-search settings` first. Do not ask for keys or the folder in the chat.
 3. When the user says they are done, run `paper-search doctor --format text` and say "配置好了，可以开始找文献、下载论文了。", adding only what is still missing, if anything.
 
 B. Without the desktop extension
 
-1. Say: "建议填 4 项：EasyScholar（查影响因子）、Semantic Scholar（搜正文片段），以及 Unpaywall 和 Crossref 的联系邮箱（填常用邮箱，不用申请）。在终端运行 `paper-search setup --skip-school` 填写，填完告诉我。" To a user writing in Chinese, add after its first sentence: "如果只用知网，只需要配置 EasyScholar（查中文核心），其他都不需要配置。" Mention other keys only when the user asks; when they need none of these, go to step 3.
+1. Say: "建议填 5 项：EasyScholar（查影响因子）、OpenAlex（检索论文、查施引和参考文献）、Sciverse（搜正文片段，覆盖全学科），以及 Unpaywall 和 Crossref 的联系邮箱（填常用邮箱，不用申请）。在终端运行 `paper-search setup --skip-school` 填写，填完告诉我。" To a user writing in Chinese, add after its first sentence: "如果只用知网，只需要配置 EasyScholar（查中文核心），其他都不需要配置。" Mention other keys only when the user asks; when they need none of these, go to step 3.
 2. When the user says they are done, run `paper-search config test <KEY>` for each key they entered to confirm it works.
 3. Ask: "下载的论文默认放哪个文件夹？" and save it (see "Default download folder" below).
 4. Run `paper-search doctor --format text` and say "配置好了，可以开始找文献、下载论文了。"

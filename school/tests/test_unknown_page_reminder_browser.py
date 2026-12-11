@@ -3,7 +3,7 @@ import os
 
 import pytest
 
-from paper_search_school import progress_reporter
+from paper_search_school.ui import progress_reporter
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
 from paper_search_school.engine.page_activity import PageActivity
 
@@ -19,6 +19,9 @@ PAGES = {
     "https://journal.example/long": '<title>Journal</title><p>' + 'Latest research and news. ' * 120 + '</p><button>Menu</button>',
     "https://journal.example/cloudflare": '<title>Just a moment...</title><p>Checking your browser.</p><button>Verify</button>',
     "https://idp.example.edu.cn/idp/login": '<title>统一身份认证</title><input name="user"><input type="password"><button>登录</button>',
+    # Its script holds the page 20 s, from 0.2 s after it loads: no read of it answers meanwhile.
+    "https://journal.example/busy": '<title>Please wait</title><p>Confirm to continue.</p><button>Go</button><script>'
+                                    'setTimeout(() => { const end = Date.now() + 20000; while (Date.now() < end) {} }, 200)</script>',
 }
 
 
@@ -50,7 +53,7 @@ def look(page, url, *, quiet=True):
     activity = PageActivity(result.doi, {}, clock=lambda: now[0])
     activity.observe(page)
     now[0] = 31 if quiet else 10
-    d._remind_on_unknown_page(activity, result)
+    d.waits.user_requests._remind_on_unknown_page(activity, result)
     reminded = activity.key in progress_reporter.read_state()["attention"]
     activity.close()
     return reminded, [e for e in result.events if e["state"].startswith("unknown_page")]
@@ -73,6 +76,29 @@ def test_pages_that_ask_nobody(setup, url):
     assert look(setup, url) == (False, [])
 
 
+def test_a_page_that_does_not_answer_is_left_within_a_few_seconds(setup):
+    # wintest47: the look's Locator.count on a page that did not answer waited the 90 s watch, and the article ended
+    # as the browser not answering (BrowserUnresponsive since Locator.count, Science, 168 s).
+    import time
+    from paper_search_school.browser import watchdog
+
+    watchdog.install()  # the driver's calls timed, as the backend has them
+    page = setup
+    page.goto("https://journal.example/busy")
+    now = [0.0]
+    d = PublisherBatchDownloader({"publisher_institution_federation": "carsi"})
+    result = DownloadResult(doi="10.1/fixture", status="failed")
+    activity = PageActivity(result.doi, {}, clock=lambda: now[0])
+    activity.observe(page)
+    page.wait_for_timeout(800)  # its script holds the page now
+    now[0] = 31
+    started = time.monotonic()
+    d.waits.user_requests._remind_on_unknown_page(activity, result)  # no error: the look is optional
+    assert time.monotonic() - started < 10
+    assert activity.key not in progress_reporter.read_state()["attention"]
+    activity.close()
+
+
 def test_a_page_that_moved_lately_asks_nobody(setup):
     assert look(setup, "https://journal.example/hold", quiet=False) == (False, [])
 
@@ -87,12 +113,13 @@ def test_the_window_watcher_hands_the_look_to_the_browser_thread(setup):
     page.goto("https://journal.example/hold")
     d = PublisherBatchDownloader({"publisher_institution_federation": "carsi", "browser_stall_notify_after": 1})
     result = DownloadResult(doi="10.1/fixture", status="failed")
-    stop = d._start_user_watch(page, result)
+    stop = d.waits.user_requests.start_user_watch(page, result)
     try:
+        # Its own look queued: the page went quiet (reported once) and the look is in this thread's queue.
         end = time.monotonic() + 5
-        while not watchdog._soon and time.monotonic() < end:
+        while not (result._page_activity._reported and watchdog._soon) and time.monotonic() < end:
             time.sleep(0.05)
-        assert watchdog._soon  # scheduled, nothing shown yet
+        assert result._page_activity._reported and watchdog._soon  # scheduled, nothing shown yet
         assert result._page_activity.key not in progress_reporter.read_state()["attention"]
         watchdog._run_soon_calls()  # what the browser thread does before its next call
         assert result._page_activity.key in progress_reporter.read_state()["attention"]

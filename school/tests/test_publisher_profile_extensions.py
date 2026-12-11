@@ -46,7 +46,7 @@ class PublisherProfileExtensionsTests(unittest.TestCase):
         package = types.ModuleType(PACKAGE)
         package.__path__ = [str(SOURCE)]
         sys.modules[PACKAGE] = package
-        for _sub in ("browser", "engine", "publishers", "extractors", "_core"):
+        for _sub in ("browser", "engine", "publishers", "extractors"):
             _m = types.ModuleType(PACKAGE + "." + _sub)
             _m.__path__ = [str(SOURCE / _sub)]
             sys.modules[_m.__name__] = _m

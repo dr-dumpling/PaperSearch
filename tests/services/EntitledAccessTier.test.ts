@@ -235,6 +235,24 @@ describe("Entitled PDF acceptance", () => {
   });
 
   it.each([
+    ["academic.example", "遇到没认出的人机验证（academic.example）"],
+    ["academic.example/x?token=1", "遇到没认出的人机验证（出版社的网站）"],
+  ])("says a verification the program does not know as such, by its site (record 651): %s", async (site, said) => {
+    const payload = { success: false, error_type: "captcha_required", action: "review_access",
+      artifacts: { driver: "publisher", state: "challenge_or_viewer_timeout", challenge_type: "other", challenge_host: site } };
+    const backend = {
+      downloadLegalDoi: jest.fn(async () =>
+        normalizeDownloadResult({ content: [{ type: "text", text: JSON.stringify(payload) }] }, context.paperId),
+      ),
+    } as unknown as SchoolBackend;
+    const result = await createEntitledAccessTier(backend).run(context);
+    expect(result).toMatchObject({ status: "error", code: "captcha_required" });
+    expect(result.message).toContain(said);
+    expect(result.message).not.toContain("验证类型");
+    expect(JSON.stringify(result)).not.toContain("token");
+  });
+
+  it.each([
     { error_type: "login_page_closed_unknown", action: "review_browser" },
     { error_type: "__proto__", action: "review_browser" },
     { error_type: "download_failed", action: "review_browser" },

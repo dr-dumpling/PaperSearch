@@ -27,13 +27,13 @@ URL = "https://acrjournals.onlinelibrary.wiley.com/doi/pdfdirect/10.1002/art.701
 class FootnoteHeadingTests(unittest.TestCase):
     def setUp(self):
         self.d = PublisherBatchDownloader({}, profile=get_publisher_profile("wiley"))
-        self.d._capture_doi = "10.1002/art.70156"
+        self.d.article.paper.capture.doi = "10.1002/art.70156"
 
     def body(self, pages):
         return pdf(pages) + b"\n" + b"%" * 6000  # above the minimum size
 
     def test_wrapped_footnote_is_not_a_supplement_heading(self):
-        self.assertTrue(self.d._accept_pdf_body(self.body([ARTICLE]), URL))
+        self.assertTrue(self.d.article.pdf.accept_pdf_body(self.body([ARTICLE]), URL))
 
 
 if __name__ == "__main__":

@@ -168,6 +168,9 @@ def profile_holder(user_data_dir: str) -> str:
 def _pid_alive(pid: int) -> bool:
     if pid <= 0 or pid == os.getpid():
         return False
+    if os.name == "nt":  # os.kill(pid, 0) there is a Ctrl+C to the console group (CTRL_C_EVENT is 0)
+        from ..ui.progress_reporter import _pid_alive as running
+        return running(pid)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

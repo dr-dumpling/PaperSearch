@@ -50,6 +50,32 @@ describe('Skill auto-sync after an upgrade', () => {
     expect(sync()).toEqual({ action: 'not_installed' });
   });
 
+  // WorkBuddy's skill marketplace keeps its own copy (~/.workbuddy/skills/papersearch/, 2026-12-07).
+  const workBuddySkill = (version: string) => {
+    mkdirSync(join(home, '.workbuddy', 'skills', 'papersearch'), { recursive: true });
+    writeFileSync(
+      join(home, '.workbuddy', 'skills', 'papersearch', 'SKILL.md'),
+      `---\nname: papersearch\nversion: ${version}\ndisplay_name: 论文搜索\n---\n\n# Skill\n`
+    );
+  };
+
+  it('says nothing and installs nothing when WorkBuddy has the Skill', () => {
+    workBuddySkill('9.9.9');
+    expect(sync()).toEqual({ action: 'workbuddy' });
+    expect(existsSync(installed())).toBe(false);
+    expect(existsSync(join(home, '.codex'))).toBe(false);
+    expect(sync()).toEqual({ action: 'unchanged' });
+  });
+
+  it("tells the user to update the command when WorkBuddy's Skill names a later PaperSearch", () => {
+    workBuddySkill('10.0.0');
+    const result = sync();
+    expect(result.action).toBe('workbuddy');
+    expect(result.notice).toContain('PaperSearch 有新版本 10.0.0，本机版本为 9.9.9');
+    // and WorkBuddy's own copy is never written
+    expect(readFileSync(join(home, '.workbuddy', 'skills', 'papersearch', 'SKILL.md'), 'utf8')).toContain('version: 10.0.0');
+  });
+
   it('checks the copies once more when the way they are kept changes, moving away what an earlier version left', () => {
     // The same Skill as last synced, but a file an earlier version shipped is still there (user, 2026-11-18).
     mkdirSync(installed('references'), { recursive: true });
@@ -184,8 +210,9 @@ describe('the CLI syncs the installed Skill on its first run after an upgrade', 
       PAPER_SEARCH_CONFIG_FILE: join(temp, 'config.json'),
       PAPER_SEARCH_HIDE_SETUP_HINT: '1'
     };
-    delete env.PAPER_SEARCH_SKILL_AUTO_UPDATE;
-    if (autoUpdate !== undefined) env.PAPER_SEARCH_SKILL_AUTO_UPDATE = autoUpdate;
+    // On, as an installed package has it: the tests run from a source checkout, where it is off unless set
+    // (config/sourceCheckout.ts).
+    env.PAPER_SEARCH_SKILL_AUTO_UPDATE = autoUpdate ?? 'true';
     return spawnSync(process.execPath, [join(process.cwd(), 'node_modules/tsx/dist/cli.mjs'), 'src/cli.ts', ...args], {
       cwd: process.cwd(),
       env,

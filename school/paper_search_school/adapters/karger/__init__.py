@@ -28,8 +28,7 @@ class KargerAdapter(SilverchairAdapter):
     fulltext_shown_js = SILVERCHAIR_FULLTEXT_SHOWN_JS
     fulltext_images_js = SILVERCHAIR_FULLTEXT_IMAGES_JS
 
-    def open_institution_entry(self, page: Any, result: Any) -> bool | None:
-        d = self.d
+    def open_institution_entry(self, page: Any, result: Any, login: Any) -> bool | None:
         if (urlparse(str(getattr(page, "url", "") or "")).hostname or "").lower() != "karger.com":
             return None
         entry_path = "/ExternalAuthentication/OpenAthensKeystoneLogin"
@@ -37,7 +36,7 @@ class KargerAdapter(SilverchairAdapter):
         entry = page.locator(f'a[href*="{entry_path}"]').first
         if not entry.is_visible() and menu.count() and menu.is_visible():
             menu.click(timeout=5_000, no_wait_after=True)
-            d._event(result, "publisher_login_menu_opened", "karger")
+            self.ctx.article.events.event(result, "publisher_login_menu_opened", "karger")
         # Karger's observed Shibboleth/OpenAthens federation gateway is
         # separate from its institutional username/password login.
         for control in page.locator('a[href]').all():
@@ -48,24 +47,23 @@ class KargerAdapter(SilverchairAdapter):
                 # article page in place; the validated gateway URL itself
                 # reaches the federation chooser.
                 open_page(page, target.geturl(), timeout_ms=30_000)
-                d._event(result, "sso_entry_clicked", "karger-official-institution-control")
+                self.ctx.article.events.event(result, "sso_entry_clicked", "karger-official-institution-control")
                 return True
         return False
 
     def prepare_institution_choice(self, page: Any, result: Any) -> bool | None:
         """On OpenAthens's wayfinder, "Find another institution..." once instead of the remembered school."""
-        d = self.d
         current = urlparse(str(page.url))
         if (current.scheme == "https" and current.hostname == "wayfinder.openathens.net"
                 and not any(e["state"] == "karger_institution_chooser_opened" for e in result.events)):
             # This is the publisher's federation discovery page, not
             # an OpenAthens account form. Never choose a remembered school.
             try:
-                active = d._has_visible_editable_input(page)
+                active = self.ctx.webpage.controls.has_visible_editable_input(page)
                 change = page.get_by_role("button",name="Find another institution...",exact=True)
                 if not active and change.is_visible():
                     change.click(timeout=5_000,no_wait_after=True)
-                    d._event(result,"karger_institution_chooser_opened")
+                    self.ctx.article.events.event(result,"karger_institution_chooser_opened")
             except Exception as exc:
                 # The user can select a school while this observation
                 # runs. Keep waiting on the same page after navigation;
@@ -76,6 +74,6 @@ class KargerAdapter(SilverchairAdapter):
                             "Cannot find context with specified id",
                         ))):
                     raise
-                d._event(result, "login_navigation_interrupted", "karger-institution-selection")
+                self.ctx.article.events.event(result, "login_navigation_interrupted", "karger-institution-selection")
                 return False
         return None

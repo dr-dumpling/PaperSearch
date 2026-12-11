@@ -11,6 +11,7 @@ from paper_search_school.engine import bridge, supplements
 from paper_search_school.adapters import SupplementLink
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
 from paper_search_school.publishers.profiles import get_publisher_profile
+from tests.thread_clock import SleepOnThisThread
 
 DOI = "10.1002/art.70156"
 SUPP = "https://acrjournals.onlinelibrary.wiley.com/action/downloadSupplement?doi=10.1002%2Fart.70156&file=art70156-sup-0001-Disclosureform.pdf"
@@ -160,14 +161,14 @@ class CollectTests(unittest.TestCase):
         page = MagicMock(); page.evaluate.return_value = {"oversized": supplements.VIEWER_MAX_BYTES + 1}
         d = PublisherBatchDownloader({})
         files = supplements.collect(request, [SupplementLink(SUPP)], self.out, DOI,
-            download=lambda url: d._capture_loaded_pdf_viewer(page, url, output=self.out / 'part',
-                                                              max_bytes=supplements.VIEWER_MAX_BYTES))
+            download=lambda url: d.webpage.pdf_viewer.capture_loaded_pdf_viewer(page, url, output=self.out / 'part',
+                                                                                max_bytes=supplements.VIEWER_MAX_BYTES))
         self.assertEqual((files[0]['status'], files[0]['reason']), ('skipped', 'too_large'))
         self.assertEqual(files[0]['size'], supplements.VIEWER_MAX_BYTES + 1)
         self.assertFalse((self.out / 'part').exists())
 
     def test_stopping_mid_collection_keeps_saved_files_and_skips_the_rest(self):
-        from paper_search_school.entitlements import UserStoppedBatch
+        from paper_search_school.settings.entitlements import UserStoppedBatch
         request = MagicMock()
         request.get.side_effect = [response(b"first"), UserStoppedBatch("stop")]
         links = [SupplementLink(f"https://fixture.example/{i}.pdf", f"S{i}") for i in range(3)]
@@ -197,15 +198,139 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(list(self.out.iterdir()), [])
 
 
+class ClosedToFilesTests(unittest.TestCase):
+    def check(self, mode, decision):
+        d = PublisherBatchDownloader({"supplements": mode})
+        d.webpage.access.access_decision = MagicMock(return_value=decision)
+        return d.supplements._closed_to_a_visit_for_files(MagicMock())
+
+    def test_only_a_visit_for_the_files_alone_reads_a_closed_page_as_closed(self):
+        denial = ("out", "closed", 'denial box: "You do not currently have access to this article."')
+        self.assertEqual(self.check("only", denial), 'closed: denial box: "You do not currently have access to this article."')
+        self.assertEqual(self.check("only", ("out", "abstract", "https://example.org/abs")), "abstract: https://example.org/abs")
+        self.assertEqual(self.check("only", ("out", "login_page", "https://idp.example.edu/login")), "")  # its own rule
+        self.assertEqual(self.check("only", ("in", "reader", "Full text")), "")
+        self.assertEqual(self.check("only", ("unknown", "", "")), "")
+        self.assertEqual(self.check("with", denial), "")  # after the PDF's own steps: as before
+
+
+def files_of_visit_as_is(downloader, config):
+    """A stand-in downloader's files step as the component has it (``Supplements.files_of_visit``), over its stand-in
+    ``collect_supplements`` and the bridge's ``config``."""
+    from paper_search_school.engine.article.settings import Settings
+    downloader.supplements.article.settings = Settings(config=config, profile=get_publisher_profile("wiley"))
+    downloader.supplements.files_of_visit.side_effect = (
+        lambda *args: supplements.Supplements.files_of_visit(downloader.supplements, *args))
+
+
+class ServerErrorPageTests(unittest.TestCase):
+    """The page read for the files is the publisher's error page (PLOS behind Google's front end, 2026-12-10: its 502
+    page counted no file, 没有附录, while each article had 1 to 38)."""
+
+    def check(self, errors, links=None):
+        d = PublisherBatchDownloader({})
+        d.waits.navigation.server_error_text = MagicMock(side_effect=errors)
+        d.waits.navigation.wait_for_page_text = MagicMock()
+        d.supplements._settled_supplement_links = MagicMock(return_value=links or [])
+        result = DownloadResult(doi=DOI, status="ok")
+        page = MagicMock()
+        with patch.object(supplements, "open_page") as opened, patch.object(supplements, "settle"), \
+                patch("time.sleep", new=SleepOnThisThread()) as slept:  # the backend's own threads sleep for real
+            said = d.supplements._past_server_error(page, DOI, "https://example.org/article", result)
+        return said, opened, slept, result
+
+    def test_the_page_is_opened_once_more_and_its_files_read(self):
+        link = [SupplementLink("https://example.org/S1.pdf", "S1")]
+        said, opened, slept, result = self.check(["HTTP 502 | 502 Server Error", ""], link)
+        self.assertEqual(said, (link, ""))
+        opened.assert_called_once()
+        slept.assert_called_once_with(5)
+        self.assertEqual([e["state"] for e in result.events], ["gateway_error_page"])
+
+    def test_the_error_staying_is_said_not_no_files(self):
+        said, opened, _, _ = self.check(["HTTP 502 | 502 Server Error"] * 2)
+        self.assertEqual(said, (None, "HTTP 502 | 502 Server Error"))
+        opened.assert_called_once()
+
+    def test_any_other_page_is_left_as_it_is(self):
+        said, opened, slept, result = self.check([""])
+        self.assertEqual(said, (None, ""))
+        opened.assert_not_called()
+        slept.assert_not_called()
+
+
+class ALimitOnRequestsIsNoPageWithoutFiles(unittest.TestCase):
+    """PLOS answering 429 (Windows, 2026-12-10): the page read for the files, titled "429", counted none and the paper
+    was written 没有附录 (pcbi.1012352; pgph.0004777 had 3 of 3 the run before). A limit is the site's block, which
+    接着下 tries again (record 645)."""
+
+    def test_its_words_or_its_status(self):
+        d = PublisherBatchDownloader({})
+        page = MagicMock()
+        d.webpage.controls.body_text = MagicMock(return_value="429 Too Many Requests")
+        self.assertEqual(d.webpage.kinds.site_limit_text(page), "429 Too Many Requests")
+        d.webpage.controls.body_text = MagicMock(return_value="Slow down")
+        page.evaluate.return_value = {"status": 429, "title": "429"}
+        self.assertEqual(d.webpage.kinds.site_limit_text(page), "HTTP 429 | 429 | Slow down")
+        d.webpage.controls.body_text = MagicMock(return_value="An article about requests in clinics. " * 30)
+        page.evaluate.return_value = {"status": 200, "title": "An article"}
+        self.assertEqual(d.webpage.kinds.site_limit_text(page), "")
+
+    def test_the_visit_says_the_site_limited_it_not_that_there_are_none(self):
+        d = PublisherBatchDownloader({}, profile=get_publisher_profile("elsevier"))
+        page = MagicMock()
+        context = MagicMock(); context.new_page.return_value = page
+        adapter = MagicMock()
+        adapter.supplements_page_urls.return_value = ["https://journals.example/article?id=x", "https://doi.org/" + GASTRO_DOI]
+        adapter.supplement_links.return_value = []
+        adapter.is_institution_chooser.return_value = False
+        result = DownloadResult(doi=GASTRO_DOI, status="failed")
+        with patch.object(PublisherBatchDownloader, "adapter", new=adapter), \
+                patch.object(d.webpage.kinds, "challenge_shell", return_value=False), \
+                patch.object(d.webpage.kinds, "is_challenge_page", return_value=False), \
+                patch.object(d.webpage.kinds, "raise_on_not_a_verification"), \
+                patch.object(d.waits.navigation, "server_error_text", return_value=""), \
+                patch.object(d.webpage.kinds, "site_limit_text", return_value="429 Too Many Requests"), \
+                patch.object(supplements, "collect") as collect:
+            files = d.supplements.collect_supplements(context, GASTRO_DOI, Path("/tmp/out"), result)
+        self.assertEqual(files, [{"status": "failed", "reason": "http_429", "url": "", "label": ""}])
+        self.assertIn(("supplements_failed", "http_429: 429 Too Many Requests"),
+                      [(e["state"], e.get("detail")) for e in result.events])
+        self.assertNotIn("supplements_found", [e["state"] for e in result.events])
+        collect.assert_not_called()
+
+
+class AVerificationOnItsOwnTime(unittest.TestCase):
+    def test_the_steps_time_to_find_the_files_waits_while_it_is_up(self):
+        # ACS (wintest44, 2026-12-10): Cloudflare's check took 28 s of the 60 s the step has to find the files, and the
+        # step ran out of time (browser_operation_timeout). The wait has its own deadline; the step's goes on after it.
+        from paper_search_school.browser import watchdog
+        d = PublisherBatchDownloader({})
+        seen = []
+
+        def wait(page, result):
+            seen.append(watchdog.operation_remaining())
+            return True
+
+        d.waits.verification.wait_for_challenge = wait
+        with watchdog.operation(60, "supplement_discovery"):
+            before = watchdog.operation_remaining()
+            self.assertTrue(d.supplements._passed_verification(MagicMock(), DownloadResult(doi=DOI, status="ok")))
+            self.assertGreaterEqual(watchdog.operation_remaining(), before - 1)
+        self.assertEqual(seen, [None])
+
+
 class BridgeTests(unittest.TestCase):
     def run_bridge(self, mode, result, files=None):
         profile = get_publisher_profile("wiley")
         downloader = MagicMock(); downloader.fetch_one.return_value = result
-        downloader.collect_supplements.return_value = (files if files is not None else
+        config = {"supplements": mode}
+        files_of_visit_as_is(downloader, config)
+        downloader.supplements.collect_supplements.return_value = (files if files is not None else
             [{"status": "saved", "file": "/tmp/out/s/x.pdf", "label": "S1"}])
         with patch("paper_search_school.engine.batch.PublisherBatchDownloader", return_value=downloader), \
              patch("paper_search_school.browser.backend.is_available", return_value=True):
-            out = bridge._try_browser_batch_download(DOI, Path("/tmp/out/x.pdf"), {"supplements": mode}, profile)
+            out = bridge._try_browser_batch_download(DOI, Path("/tmp/out/x.pdf"), config, profile)
         return out, downloader
 
     def test_only_mode_skips_the_main_text_and_reports_supplements(self):
@@ -241,28 +366,71 @@ class BridgeTests(unittest.TestCase):
             result.record_path = str(record)
             profile = get_publisher_profile("wiley")
             downloader = MagicMock(); downloader.fetch_one.return_value = result
+            config = {"supplements": "with"}
+            files_of_visit_as_is(downloader, config)
 
             def collect(context, doi, out, res, **kwargs):
                 res.events.append({"state": "supplements_found", "detail": "0"})
                 return []
-            downloader.collect_supplements.side_effect = collect
+            downloader.supplements.collect_supplements.side_effect = collect
             with patch("paper_search_school.engine.batch.PublisherBatchDownloader", return_value=downloader), \
                  patch("paper_search_school.browser.backend.is_available", return_value=True):
-                bridge._try_browser_batch_download(DOI, Path(tmp) / "x.pdf", {"supplements": "with"}, profile)
+                bridge._try_browser_batch_download(DOI, Path(tmp) / "x.pdf", config, profile)
             data = json.loads(record.read_text(encoding="utf-8"))
         self.assertEqual([e["state"] for e in data["events"]], ["pdf_saved", "supplements_found"])
         self.assertEqual(data["supplements"], [])
 
+    CLOSED = [{"status": "failed", "reason": "login_required", "url": "", "label": ""}]
+
+    def files_only(self, signed, after):
+        """A visit for the files alone whose article page was closed to it: the login's result ``signed``, the files
+        read after it ``after``; what fetch_one saw of ``login_only`` and the config after."""
+        profile = get_publisher_profile("oxfordacademic")
+        downloader = MagicMock()
+        config, seen = {"supplements": "only"}, []
+        files_of_visit_as_is(downloader, config)
+        downloader.fetch_one.side_effect = lambda page, record, run_dir: seen.append(config.get("login_only")) or signed
+        downloader.supplements.collect_supplements.side_effect = [self.CLOSED, after]
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch("paper_search_school.engine.batch.PublisherBatchDownloader", return_value=downloader), \
+                patch("paper_search_school.browser.backend.is_available", return_value=True):
+            out = bridge._try_browser_batch_download(DOI, Path(tmp) / "x.pdf", config, profile)
+        return out, downloader, seen, config
+
+    def test_a_files_only_visit_closed_to_it_signs_in_to_the_school_then_takes_the_files(self):
+        # Windows 2026-12-10: OUP's and another site's article pages behind their paywalls said 没有附录; the school's login
+        # first (``login``: up to the article's access, no PDF), then the files.
+        signed = DownloadResult(doi=DOI, status="failed", state="access_ready")
+        signed.events.append({"state": "login_only_done", "detail": "signed in to the school"})
+        saved = [{"status": "saved", "file": "/tmp/out/s/x.docx", "label": "S1"}]
+        out, downloader, seen, config = self.files_only(signed, saved)
+        self.assertEqual(seen, [True])
+        self.assertNotIn("login_only", config)
+        self.assertEqual(downloader.supplements.collect_supplements.call_count, 2)
+        self.assertEqual(out["supplements"], saved)
+
+    def test_a_files_only_visit_without_access_after_the_login_fails_with_its_reason(self):
+        # 没权限 (entitlement_missing): the batch takes the files to its other saved schools at its end.
+        signed = DownloadResult(doi=DOI, status="failed", state="institution_pdf_entitlement_missing", reason="entitlement_missing")
+        out, downloader, seen, _ = self.files_only(signed, None)
+        self.assertEqual(downloader.supplements.collect_supplements.call_count, 1)
+        self.assertEqual(out["supplements"], [{"status": "failed", "reason": "entitlement_missing", "url": "", "label": ""}])
+
+    def test_a_visit_with_its_pdf_does_not_sign_in_again_for_the_files(self):
+        out, downloader = self.run_bridge("with", DownloadResult(doi=DOI, status="failed", state="sso_required"), files=self.CLOSED)
+        downloader.fetch_one.assert_called_once()
+        self.assertEqual(out["supplements"], self.CLOSED)
+
     def test_unfinished_verification_skips_the_supplements_visit(self):
         out, downloader = self.run_bridge("with", DownloadResult(doi=DOI, status="failed",
                                                                  state="challenge_or_viewer_timeout"))
-        downloader.collect_supplements.assert_not_called()
+        downloader.supplements.collect_supplements.assert_not_called()
         self.assertEqual(out["supplements"], [{"status": "skipped", "reason": "challenge_timeout", "url": "", "label": ""}])
 
     def test_an_unsupported_platform_skips_the_supplements_visit(self):
         out, downloader = self.run_bridge("with", DownloadResult(doi=DOI, status="failed", state="unsupported_platform",
                                                                  reason="unsupported_platform"))
-        downloader.collect_supplements.assert_not_called()
+        downloader.supplements.collect_supplements.assert_not_called()
         self.assertEqual(out["error_type"], "unsupported_platform")
         self.assertEqual(out["supplements"], [{"status": "skipped", "reason": "unsupported_platform", "url": "", "label": ""}])
 
@@ -271,10 +439,11 @@ class BridgeTests(unittest.TestCase):
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("wiley"))
         context = MagicMock()
         result = DownloadResult(doi=DOI, status="success", state="pdf_response_captured", pdf_path="saved.pdf")
-        with patch.object(d, "_challenge_shell", return_value=False), \
-                patch.object(d, "_is_challenge_page", return_value=False), \
-                patch.object(d, "_settled_supplement_links", side_effect=BrowserOperationTimeout("page budget")):
-            files = d.collect_supplements(context, DOI, Path("/tmp/out"), result)
+        with patch.object(d.webpage.kinds, "challenge_shell", return_value=False), \
+                patch.object(d.webpage.kinds, "is_challenge_page", return_value=False), \
+                patch.object(d.webpage.kinds, "raise_on_not_a_verification"), \
+                patch.object(d.supplements, "_settled_supplement_links", side_effect=BrowserOperationTimeout("page budget")):
+            files = d.supplements.collect_supplements(context, DOI, Path("/tmp/out"), result)
         self.assertTrue(result.ok)
         self.assertEqual(result.pdf_path, "saved.pdf")
         self.assertEqual(files[0]["reason"], "browser_operation_timeout")
@@ -285,14 +454,14 @@ class BridgeTests(unittest.TestCase):
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("acs"))
         result = DownloadResult(doi=DOI, status="success", state="pdf_response_captured", pdf_path="saved.pdf")
         dropped = Error("Page.goto: net::ERR_CONNECTION_CLOSED at https://doi.org/" + DOI)
-        with patch("paper_search_school.engine.batch.open_page", side_effect=dropped):
-            files = d.collect_supplements(MagicMock(), DOI, Path("/tmp/out"), result)
+        with patch("paper_search_school.engine.supplements.open_page", side_effect=dropped):
+            files = d.supplements.collect_supplements(MagicMock(), DOI, Path("/tmp/out"), result)
         self.assertTrue(result.ok)
         self.assertEqual(files, [{"status": "failed", "reason": "publisher_unreachable", "url": "", "label": ""}])
 
     def test_default_collects_nothing(self):
         out, downloader = self.run_bridge("", DownloadResult(doi=DOI, status="failed", state="sso_required"))
-        downloader.collect_supplements.assert_not_called()
+        downloader.supplements.collect_supplements.assert_not_called()
         self.assertNotIn("supplements", out)
 
     def test_user_actions_stop_the_supplements_too(self):
@@ -300,7 +469,7 @@ class BridgeTests(unittest.TestCase):
             with self.subTest(state=state):
                 out, downloader = self.run_bridge("with", DownloadResult(
                     doi=DOI, status="failed", state=state, reason=state))
-                downloader.collect_supplements.assert_not_called()
+                downloader.supplements.collect_supplements.assert_not_called()
                 self.assertEqual(out["supplements"], [
                     {"status": "skipped", "reason": state, "url": "", "label": ""}])
 
@@ -394,11 +563,14 @@ class CandidatePagesTests(unittest.TestCase):
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("acs"))
         page = MagicMock(); context = MagicMock(); context.new_page.return_value = page
         result = DownloadResult(doi="10.1021/offline", status="success", state="pdf_response_captured")
-        with patch.object(d, "_challenge_shell", return_value=False), \
-                patch.object(d, "_is_challenge_page", return_value=False), \
-                patch.object(d, "_wait_for_page_text", side_effect=PublisherContentError("publisher_page_blank")), \
+        with patch.object(d.webpage.kinds, "challenge_shell", return_value=False), \
+                patch.object(d.webpage.kinds, "is_challenge_page", return_value=False), \
+                patch.object(d.webpage.kinds, "raise_on_not_a_verification"), \
+                patch.object(d.waits.navigation, "server_error_text", return_value=""), \
+                patch.object(d.webpage.kinds, "site_limit_text", return_value=""), \
+                patch.object(d.waits.navigation, "wait_for_page_text", side_effect=PublisherContentError("publisher_page_blank")), \
                 patch.object(supplements, "collect") as collect:
-            files = d.collect_supplements(context, result.doi, Path("/tmp/out"), result)
+            files = d.supplements.collect_supplements(context, result.doi, Path("/tmp/out"), result)
         self.assertTrue(result.ok)
         self.assertEqual(result.state, "pdf_response_captured")
         self.assertEqual(files[0]["reason"], "publisher_content_error")
@@ -410,12 +582,15 @@ class CandidatePagesTests(unittest.TestCase):
         page.url = "https://id.elsevier.com/as/authorization.oauth2"
         context = MagicMock(); context.new_page.return_value = page
         result = DownloadResult(doi=GASTRO_DOI, status="success", state="pdf_response_captured")
-        with patch.object(d, "_challenge_shell", return_value=False), \
-                patch.object(d, "_is_challenge_page", return_value=False), \
-                patch.object(d, "_wait_for_page_text"), \
-                patch.object(d, "_settled_supplement_links", return_value=[]), \
+        with patch.object(d.webpage.kinds, "challenge_shell", return_value=False), \
+                patch.object(d.webpage.kinds, "is_challenge_page", return_value=False), \
+                patch.object(d.webpage.kinds, "raise_on_not_a_verification"), \
+                patch.object(d.waits.navigation, "server_error_text", return_value=""), \
+                patch.object(d.webpage.kinds, "site_limit_text", return_value=""), \
+                patch.object(d.waits.navigation, "wait_for_page_text"), \
+                patch.object(d.supplements, "_settled_supplement_links", return_value=[]), \
                 patch.object(supplements, "collect") as collect:
-            files = d.collect_supplements(context, GASTRO_DOI, Path("/tmp/out"), result)
+            files = d.supplements.collect_supplements(context, GASTRO_DOI, Path("/tmp/out"), result)
         self.assertEqual(files[0]["reason"], "login_required")
         self.assertTrue(result.ok)
         collect.assert_not_called()
@@ -431,10 +606,13 @@ class CandidatePagesTests(unittest.TestCase):
         adapter.is_institution_chooser.return_value = False
         result = DownloadResult(doi=GASTRO_DOI, status="failed")
         with patch.object(PublisherBatchDownloader, "adapter", new=adapter), \
-                patch.object(d, "_challenge_shell", return_value=False), \
-                patch.object(d, "_is_challenge_page", return_value=False), \
+                patch.object(d.webpage.kinds, "challenge_shell", return_value=False), \
+                patch.object(d.webpage.kinds, "is_challenge_page", return_value=False), \
+                patch.object(d.webpage.kinds, "raise_on_not_a_verification"), \
+                patch.object(d.waits.navigation, "server_error_text", return_value=""), \
+                patch.object(d.webpage.kinds, "site_limit_text", return_value=""), \
                 patch.object(supplements, "collect", return_value=[{"status": "saved"}]) as collect:
-            files = d.collect_supplements(context, GASTRO_DOI, Path("/tmp/out"), result)
+            files = d.supplements.collect_supplements(context, GASTRO_DOI, Path("/tmp/out"), result)
         self.assertEqual([c.args[0] for c in page.goto.call_args_list], adapter.supplements_page_urls.return_value)
         self.assertEqual(collect.call_args.args[1], [link])
         self.assertEqual(files, [{"status": "saved"}])
@@ -453,27 +631,36 @@ class CandidatePagesTests(unittest.TestCase):
         adapter.supplement_links.return_value = [link]
         result = DownloadResult(doi="10.1016/j.cmet.2025.11.002", status="success", final_url=own)
         with patch.object(PublisherBatchDownloader, "adapter", new=adapter), \
-                patch.object(d, "_challenge_shell", return_value=False), \
-                patch.object(d, "_is_challenge_page", return_value=False), \
+                patch.object(d.webpage.kinds, "challenge_shell", return_value=False), \
+                patch.object(d.webpage.kinds, "is_challenge_page", return_value=False), \
+                patch.object(d.webpage.kinds, "raise_on_not_a_verification"), \
+                patch.object(d.waits.navigation, "server_error_text", return_value=""), \
+                patch.object(d.webpage.kinds, "site_limit_text", return_value=""), \
                 patch.object(supplements, "collect", return_value=[{"status": "saved"}]):
-            d.collect_supplements(context, result.doi, Path("/tmp/out"), result)
+            d.supplements.collect_supplements(context, result.doi, Path("/tmp/out"), result)
         self.assertEqual([c.args[0] for c in page.goto.call_args_list], [own])
         adapter.supplement_links.return_value = []  # The Lancet Rheumatology: none listed, none elsewhere
         page.goto.reset_mock()
         with patch.object(PublisherBatchDownloader, "adapter", new=adapter), \
-                patch.object(d, "_challenge_shell", return_value=False), \
-                patch.object(d, "_is_challenge_page", return_value=False), \
+                patch.object(d.webpage.kinds, "challenge_shell", return_value=False), \
+                patch.object(d.webpage.kinds, "is_challenge_page", return_value=False), \
+                patch.object(d.webpage.kinds, "raise_on_not_a_verification"), \
+                patch.object(d.waits.navigation, "server_error_text", return_value=""), \
+                patch.object(d.webpage.kinds, "site_limit_text", return_value=""), \
                 patch.object(supplements, "collect", return_value=[]):
-            d.collect_supplements(context, result.doi, Path("/tmp/out"), result)
+            d.supplements.collect_supplements(context, result.doi, Path("/tmp/out"), result)
         self.assertEqual([c.args[0] for c in page.goto.call_args_list], [own])
         adapter.supplement_links.return_value = [link]
         result.final_url = "https://www.sciencedirect.com/science/article/pii/S1550413125004863"
         page.goto.reset_mock()
         with patch.object(PublisherBatchDownloader, "adapter", new=adapter), \
-                patch.object(d, "_challenge_shell", return_value=False), \
-                patch.object(d, "_is_challenge_page", return_value=False), \
+                patch.object(d.webpage.kinds, "challenge_shell", return_value=False), \
+                patch.object(d.webpage.kinds, "is_challenge_page", return_value=False), \
+                patch.object(d.webpage.kinds, "raise_on_not_a_verification"), \
+                patch.object(d.waits.navigation, "server_error_text", return_value=""), \
+                patch.object(d.webpage.kinds, "site_limit_text", return_value=""), \
                 patch.object(supplements, "collect", return_value=[]):
-            d.collect_supplements(context, result.doi, Path("/tmp/out"), result)
+            d.supplements.collect_supplements(context, result.doi, Path("/tmp/out"), result)
         self.assertEqual([c.args[0] for c in page.goto.call_args_list], adapter.supplements_page_urls.return_value[:1])
 
     def test_links_are_read_again_after_a_script_navigation(self):
@@ -485,7 +672,7 @@ class CandidatePagesTests(unittest.TestCase):
         adapter.supplement_links.side_effect = [
             Error("Page.evaluate: Execution context was destroyed, most likely because of a navigation"), [link]]
         with patch.object(PublisherBatchDownloader, "adapter", new=adapter):
-            self.assertEqual(d._settled_supplement_links(page, GASTRO_DOI), [link])
+            self.assertEqual(d.supplements._settled_supplement_links(page, GASTRO_DOI), [link])
         page.wait_for_load_state.assert_any_call("domcontentloaded", timeout=30_000)
 
     def test_sciencedirect_files_are_read_once_the_article_body_is_there(self):
@@ -509,9 +696,10 @@ class CandidatePagesTests(unittest.TestCase):
         adapter.supplements_page_urls.return_value = ["https://a.example/1", "https://a.example/2"]
         adapter.supplement_links.return_value = None
         with patch.object(PublisherBatchDownloader, "adapter", new=adapter), \
-                patch.object(d, "_challenge_shell", return_value=False), \
-                patch.object(d, "_is_challenge_page", return_value=False):
-            self.assertEqual(d.collect_supplements(context, GASTRO_DOI, Path("/tmp/out"), DownloadResult(doi=GASTRO_DOI, status="failed")),
+                patch.object(d.webpage.kinds, "challenge_shell", return_value=False), \
+                patch.object(d.webpage.kinds, "is_challenge_page", return_value=False), \
+                patch.object(d.webpage.kinds, "raise_on_not_a_verification"):
+            self.assertEqual(d.supplements.collect_supplements(context, GASTRO_DOI, Path("/tmp/out"), DownloadResult(doi=GASTRO_DOI, status="failed")),
                              [{"status": "skipped", "reason": "supplements_not_supported",
                                "url": "https://a.example/1", "label": ""}])
         self.assertEqual(page.goto.call_count, 1)

@@ -10,10 +10,10 @@
 import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { resolveDownloadPath } from "../../../../config/ConfigService.js";
-import type { Searchers } from "../../../../core/searchers.js";
+import type { Searchers } from "../../../../registry/searchers.js";
 import { FULLTEXT_FOLDER, type FulltextOutcome } from "./types.js";
 import { loadMarkdownPro, markdownBlocked, markdownPro } from "./pro.js";
-import { createOutputLayout, inPaperDir, isInside, lookupOutputMetadata, moveIntoPaperDir, organizeFiles, removeWorkFolder,
+import { besideMainText, createOutputLayout, lookupOutputMetadata, moveIntoPaperDir, organizeFiles, removeWorkFolder, savedMainText,
   type OutputLayout } from "../../outputLayout.js";
 import { SCHOOL_UPDATE_NEEDED, schoolShortReason } from "../../../../infrastructure/school/index.js";
 import { pastNetworkLoss, type NetworkWatch } from "../../batch/networkLoss.js";
@@ -55,14 +55,32 @@ function summaryOf(outcome: FulltextOutcome): FulltextSummary {
   };
 }
 
-/** The paper's own folder, as its supplementary files and full text use it; beside a main text already in one. */
-async function paperLayout(request: DownloadWithFallbackOptions, mainPath: string, searchers?: Searchers): Promise<OutputLayout> {
+/**
+ * The paper's own folder, as its supplementary files and full text use it, and the main text it is beside (``main``):
+ * ``mainPath``, else one an earlier download saved, found by its name whatever its title's cut (``savedMainText``; the
+ * Markdown alone, or with the files alone; Windows 2026-12-10, a new folder of another cut); in its folder, or one of the
+ * file's own name that it moves into once the package is saved (``besideMainText``).
+ */
+async function paperLayout(request: DownloadWithFallbackOptions, mainPath: string, searchers?: Searchers):
+  Promise<{ layout: OutputLayout; main?: string }> {
   const savePath = resolveDownloadPath(request.savePath);
   const identity = request.doi || request.paperId;
   const metadata = searchers ? await lookupOutputMetadata(searchers, request.doi ? "crossref" : request.source, identity) : {};
-  const layout = createOutputLayout(savePath, identity, { ...metadata, title: request.title || metadata.title }, false,
-    { diagnosticsDir: request.diagnosticsDir });
-  return mainPath && isInside(dirname(mainPath), savePath) && dirname(mainPath) !== savePath ? inPaperDir(layout, dirname(mainPath)) : layout;
+  const naming = { ...metadata, title: request.title || metadata.title };
+  const layout = createOutputLayout(savePath, identity, naming, false, { diagnosticsDir: request.diagnosticsDir });
+  const main = mainPath || savedMainText(savePath, identity, naming);
+  return main ? { layout: besideMainText(layout, savePath, main), main } : { layout };
+}
+
+/**
+ * The package saved: the main text it is beside moves in (``moveIntoPaperDir``), one in its folder already staying, also
+ * one found by its name (user, 2026-12-10: the PDF had stayed outside the folder made for the Markdown alone). The result's
+ * path: ``mainPath`` where it went, or the one found once it moved, as for the files alone; none it did not touch.
+ */
+function moveBeside(result: DownloadWithFallbackResult, beside: { layout: OutputLayout; main?: string }, mainPath: string): void {
+  if (!beside.main) return;
+  const moved = moveIntoPaperDir(beside.main, beside.layout);
+  if (mainPath || moved !== beside.main) result.path = moved;
 }
 
 /** The package's summary beside a PDF the user asked for too: only the PDF, not converted. */
@@ -76,9 +94,7 @@ function pdfOnly(summary: FulltextSummary): FulltextSummary {
  * Markdown): its package, and nothing in its place. No source with the whole full text
  * (one missing figures is not kept) leaves the paper without it, saying why, for 接着下
  * to fetch it again (user, 2026-11-16; until then the PDF stood in). ``result``: what was
- * fetched so far (the supplementary files, or nothing). For content "markdown" the result's
- * status is the Markdown's; for supplementary files it stays theirs, the Markdown being in
- * ``markdown``.
+ * fetched so far (the supplementary files, or nothing). The result's status: ``partsSaved``.
  */
 export async function fulltextAlone(
   result: DownloadWithFallbackResult,
@@ -87,14 +103,25 @@ export async function fulltextAlone(
   visitPage: FulltextPageVisit | undefined,
 ): Promise<DownloadWithFallbackResult> {
   const summary = await fulltextForItem(result, { ...request, fulltext: true }, searchers, visitPage);
-  if (request.content !== "markdown") return result;
-  return { ...result, status: summary?.status === "ok" ? "ok" : "error" };
+  return { ...result, status: partsSaved(result, summary) };
+}
+
+/**
+ * A paper whose Markdown was asked for without its PDF (alone, or with its files): saved ("ok") when something asked
+ * for was saved, its Markdown or a supplementary file, as a PDF saved with its files missing is; else failed, whatever
+ * the files' check said (none listed, no rule for the site): nothing asked for came. Windows, 2026-12-10 (wintest44
+ * s5a): a paper on a site with no rule for its files, its files without a rule and its Markdown not made, was counted saved; ACS's and Sage's, their
+ * Markdown saved and their files failed, counted failed. The contract: the Markdown not got without the PDF fails the
+ * paper (json-output-contract.zh.md).
+ */
+export function partsSaved(result: Pick<DownloadWithFallbackResult, "supplements">, markdown: FulltextSummary | undefined): "ok" | "error" {
+  return markdown?.status === "ok" || !!result.supplements?.some((file) => file.status === "saved") ? "ok" : "error";
 }
 
 /**
  * 接着下 (resume.ts): the Markdown of a paper whose PDF a batch saved before (``mainPath``),
- * beside it; the PDF is not downloaded again. ok when the Markdown, or the files ``result``
- * went for, were saved.
+ * beside it; the PDF is not downloaded again. ok when the Markdown, or a file ``result``
+ * went for, was saved (``partsSaved``).
  */
 export async function markdownBeside(
   result: DownloadWithFallbackResult,
@@ -105,7 +132,7 @@ export async function markdownBeside(
 ): Promise<DownloadWithFallbackResult> {
   const withPdf: DownloadWithFallbackResult = { ...result, status: "ok", path: result.path || mainPath };
   const summary = await fulltextForItem(withPdf, { ...request, fulltext: true }, searchers, visitPage);
-  return { ...withPdf, status: summary?.status === "ok" ? "ok" : result.status };
+  return { ...withPdf, status: partsSaved(result, summary) };
 }
 
 /**
@@ -141,6 +168,9 @@ export async function fulltextForItem(
   const doi = doiOf(result, request);
   let outcome: FulltextOutcome;
   let visited: CapturedFulltextPage | undefined;
+  // The page visit's backend record, for the run's records, whether a page came or not (2026-12-11: a batch of the
+  // Markdown alone kept nothing of the backend for its step, BMJ run 20261211-094138-8b71ce).
+  let visitTrace: Record<string, unknown> | undefined;
   let layout: OutputLayout | undefined;
   // The conversion is PaperSearch Pro's: without it, or while it cannot be used, nothing is
   // visited or fetched for the Markdown (pro.ts).
@@ -152,9 +182,10 @@ export async function fulltextForItem(
     outcome = { status: "unavailable", ...(blocked ?? { code: "markdown_pro_required", message: "" }) };
   } else {
     try {
-      // A main text already in a folder of its own: the package goes beside it.
+      // Beside the main text this download has, or one an earlier download saved (paperLayout).
       const mainPath = result.status === "ok" && result.path && !result.version ? result.path : "";
-      layout = await paperLayout(request, mainPath, searchers);
+      const beside = await paperLayout(request, mainPath, searchers);
+      layout = beside.layout;
       // Looked up for its folder's name: the paper's journal and title for the lists too, as the
       // PDF's and the files' steps give them (a batch of the Markdown alone showed titles alone,
       // no journal, user 2026-11-17).
@@ -166,14 +197,14 @@ export async function fulltextForItem(
       // figures (inside fetchFulltext), or when no source had the full text (below).
       let visit: Awaited<ReturnType<FulltextPageVisit>> | undefined;
       let visitDone = false;
-      const paperLayoutNow = layout;
       const visitOnce = async (): Promise<CapturedFulltextPage | undefined> => {
         if (!visitDone && typeof visitPage === "function") {
           visitDone = true;
-          visit = await visitPage(doi, paperLayoutNow.paperDir, paperLayoutNow.workDiagnosticsDir);
+          visit = await visitPage(doi, beside.layout.paperDir, beside.layout.workDiagnosticsDir);
           if (visit?.trace) {
-            organizeFiles({ trace: visit.trace, status: visit.page ? "ok" : "error" }, paperLayoutNow, paperLayoutNow.paperDir,
+            organizeFiles({ trace: visit.trace, status: visit.page ? "ok" : "error" }, beside.layout, beside.layout.paperDir,
               undefined, request.recordsDir);
+            visitTrace = visit.trace;
           }
           if (visit?.page) visited = visit.page;
         }
@@ -209,7 +240,7 @@ export async function fulltextForItem(
           outcome = { ...outcome, message: `${outcome.message} A visit for the article page saved none.` };
         }
       }
-      if (outcome.status === "ok" && mainPath) result.path = moveIntoPaperDir(mainPath, layout);
+      if (outcome.status === "ok") moveBeside(result, beside, mainPath);
       // No page read: why the institutional download gave none, named as for a PDF (user, 2026-11-16).
       // A page read without its full text is that reason, also in a batch through the school
       // alone, where the sources say only that no page was saved (page_not_saved: 22 papers of
@@ -259,9 +290,20 @@ export async function fulltextForItem(
     // pages were gone). No report: those list the sites not yet supported.
     keepPage((page ?? visited)!, doi, request.recordsDir);
   }
+  // A table missing: how the backend got the page's tables ready, for the note to say which and why (tablesNote).
+  const tablesPrepared = outcome.code === "tables_missing" ? (page ?? visited)?.prepared : undefined;
   for (const saved of [page, visited]) if (saved) removeCapturedPage(saved.file);
   // No folder left behind with nothing in it (a page that gave no package).
   if (layout) removeWorkFolder(layout);
+  return stepEnded(result, request, outcome, startedAt, tablesPrepared, visitTrace);
+}
+
+/**
+ * The Markdown's step as it ended: its attempt, the result's ``markdown``, and the run's record of it, with the page
+ * visit's backend record (``trace``, saved or not) and how the backend got a page's tables ready (``tablesPrepared``).
+ */
+function stepEnded(result: DownloadWithFallbackResult, request: DownloadWithFallbackOptions, outcome: FulltextOutcome,
+  startedAt: number, tablesPrepared: string | undefined, trace: Record<string, unknown> | undefined): FulltextSummary {
   // Counted for the settings window's Pro page.
   if (outcome.status === "ok") recordMarkdownSaved(!outcome.possiblyMissing && !outcome.missingFigures?.length);
   // Missing figures is a failure to try again (接着下), as an error is.
@@ -272,12 +314,14 @@ export async function fulltextForItem(
     ...(outcome.code ? { code: outcome.code } : {}),
   };
   result.attempts.push(attempt);
-  const summary = summaryOf(outcome);
+  const summary = { ...summaryOf(outcome), ...(tablesPrepared ? { tablesPrepared } : {}) };
   result.markdown = summary;
   request.onStage?.({ ...attempt, ...(outcome.markdown ? { path: outcome.markdown } : {}),
     ...(outcome.possiblyMissing ? { possiblyMissing: outcome.possiblyMissing } : {}),
     ...(outcome.missingFigures?.length ? { missingFigures: outcome.missingFigures } : {}),
     ...(outcome.rulesFallback ? { rulesFallback: outcome.rulesFallback } : {}),
+    ...(tablesPrepared ? { tablesPrepared } : {}),
+    ...(trace ? { trace } : {}),
     startedAt: new Date(startedAt).toISOString(), durationMs: Date.now() - startedAt });
   return summary;
 }

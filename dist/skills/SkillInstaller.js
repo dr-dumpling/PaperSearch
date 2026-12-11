@@ -39,10 +39,49 @@ const TARGET_ALIASES = new Map([
     ['agent-skills', 'agents'],
     ['claude-code', 'claude']
 ]);
+const WORKBUDDY_SKILL_NAMES = new Set(['papersearch', 'paper-search']);
+/**
+ * The Skill installed from WorkBuddy's skill marketplace (~/.workbuddy/skills/<name>/, its
+ * SKILL.md named papersearch), or undefined. Only read: WorkBuddy updates its own copy (the
+ * marketplace and its 技能自动更新), and PaperSearch never writes in WorkBuddy's folders.
+ */
+export function workBuddySkillCopy(root = homedir()) {
+    const skills = join(resolve(root), '.workbuddy', 'skills');
+    let entries;
+    try {
+        entries = readdirSync(skills, { withFileTypes: true })
+            .filter(entry => entry.isDirectory() || entry.isSymbolicLink())
+            .map(entry => entry.name)
+            .sort();
+    }
+    catch {
+        return undefined;
+    }
+    for (const name of entries) {
+        const path = join(skills, name);
+        let text;
+        try {
+            text = readFileSync(join(path, 'SKILL.md'), 'utf8');
+        }
+        catch {
+            continue;
+        }
+        const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '';
+        const skillName = /^name:[ \t]*["']?([^"'\r\n]+?)["']?[ \t]*$/m.exec(front)?.[1];
+        if (!skillName || !WORKBUDDY_SKILL_NAMES.has(skillName))
+            continue;
+        // WorkBuddy's front matter names the version at the top (version: 0.9.1); ours under metadata.
+        const version = /^(?:[ \t]+)?version:[ \t]*["']?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)["']?[ \t]*$/m.exec(front)?.[1];
+        return { path, ...(version ? { version } : {}) };
+    }
+    return undefined;
+}
 /** The targets used when none are named (setup's default, `skills status/update/diff`): the Skill's
  * installed copies, one target per directory, so an update never adds a copy next to one installed
  * another way (`npx skills add -g` keeps it in ~/.agents/skills and links ~/.claude/skills to it).
- * With no copy anywhere: ~/.agents/skills when it exists, else codex, claude and cursor. */
+ * With no copy anywhere: none when WorkBuddy has the Skill from its marketplace (an update from the
+ * progress capsule would otherwise install it for tools the user may not have, 2026-12-07), else
+ * ~/.agents/skills when it exists, else codex, claude and cursor. */
 export function defaultSkillTargetIds(root = homedir()) {
     const base = resolve(root);
     const directories = new Set();
@@ -59,6 +98,8 @@ export function defaultSkillTargetIds(root = homedir()) {
     }
     if (installed.length > 0)
         return installed;
+    if (workBuddySkillCopy(base))
+        return [];
     return existsSync(join(base, '.agents', 'skills')) ? ['agents'] : ['codex', 'claude', 'cursor'];
 }
 export function parseSkillTargets(raw, root = homedir()) {

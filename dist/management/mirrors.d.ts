@@ -22,7 +22,7 @@ export type Probe = (url: string) => Promise<number | undefined>;
  * the time ran out first (a slow source is slow, not failed); undefined when nothing arrived. A smaller file is read whole.
  */
 export declare function speedProbe(options?: {
-    fetch?: typeof fetch;
+    fetch?: typeof globalThis.fetch;
     timeoutMs?: number;
     bytes?: number;
     now?: () => number;

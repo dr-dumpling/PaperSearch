@@ -65,7 +65,7 @@ def solve(page: Any, config: dict[str, Any] | None, *, observation: Any = None, 
     def trace(message: str) -> None:
         note(message)
         try:
-            from ....config import DATA_DIR
+            from ....settings.config import DATA_DIR
             DATA_DIR.mkdir(parents=True, exist_ok=True)
             with (DATA_DIR / "awswaf.log").open("a", encoding="utf-8") as handle:
                 handle.write(f"{time.strftime('%H:%M:%S')} {message}\n")

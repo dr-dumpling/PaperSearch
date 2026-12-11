@@ -8,10 +8,12 @@ import os
 import unittest
 from unittest.mock import Mock, patch
 
-from paper_search_school.engine import batch, bridge
+from paper_search_school.engine import bridge
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
 from paper_search_school.publishers.profiles import ELSEVIER_PROFILE
 from tests.thread_clock import this_thread_only
+from paper_search_school.engine.capture.capture_steps import PdfStep
+import time
 
 DOI = "10.1016/j.jare.2026.10.057"
 PDF_URL = "https://www.sciencedirect.com/science/article/pii/S2090123226008477/pdfft"
@@ -51,15 +53,15 @@ class PdfCapturedBehindTheCheckTests(unittest.TestCase):
 
         self.page.wait_for_timeout.side_effect = wait
         fake_time, fake_sleep = this_thread_only(self.clock.time, self.clock.sleep)
-        with patch.object(batch.time, "time", fake_time), patch.object(batch.time, "sleep", fake_sleep), \
-             patch.object(d, "_check_user_decision"), \
-             patch.object(d, "_observe_page_activity", return_value=(Mock(), False)), \
-             patch.object(d, "_challenge_shell", return_value=True), \
-             patch.object(d, "_automatic_challenge_step", return_value=True), \
-             patch.object(d, "_verification_attention"), \
-             patch.object(d, "_snapshot"):
-            passed = d._wait_for_challenge_with_deadline(self.page, result, self.clock.now + 60,
-                                                         until=lambda: bool(captured["bytes"]))
+        with patch.object(time, "time", fake_time), patch.object(time, "sleep", fake_sleep), \
+             patch.object(d.waits.user_requests, "check_user_decision"), \
+             patch.object(d.waits.user_requests, "observe_page_activity", return_value=(Mock(), False)), \
+             patch.object(d.webpage.kinds, "challenge_shell", return_value=True), \
+             patch.object(d.waits.verification, "_automatic_challenge_step", return_value=True), \
+             patch.object(d.waits.user_requests, "verification_attention"), \
+             patch.object(d.webpage.access, "snapshot"):
+            passed = d.waits.verification.wait_for_challenge_with_deadline(self.page, result, self.clock.now + 60,
+                                                                           until=lambda: bool(captured["bytes"]))
         self.assertTrue(passed)
         self.assertEqual(result.state, "pdf_capture")
         states = [e["state"] for e in result.events]
@@ -78,13 +80,13 @@ class PdfCapturedBehindTheCheckTests(unittest.TestCase):
             return True
 
         fake_time, fake_sleep = this_thread_only(self.clock.time, self.clock.sleep)
-        with patch.object(batch.time, "time", fake_time), patch.object(batch.time, "sleep", fake_sleep), \
-             patch.object(d, "_raise_on_publisher_content_error"), \
-             patch.object(d, "_pdf_step_hit_wall", return_value=False), \
-             patch.object(d, "_landed_on_html", return_value=""), \
-             patch.object(d, "_is_challenge_page", return_value=True), \
-             patch.object(d, "_wait_for_challenge_with_deadline", side_effect=verification):
-            body, url = d._capture_pdf_via_async_navigation(
+        with patch.object(time, "time", fake_time), patch.object(time, "sleep", fake_sleep), \
+             patch.object(d.webpage.kinds, "raise_on_publisher_content_error"), \
+             patch.object(d.pdf_step, "pdf_step_hit_wall", return_value=False), \
+             patch.object(d.pdf_step, "_landed_on_html", return_value=""), \
+             patch.object(d.webpage.kinds, "is_challenge_page", return_value=True), \
+             patch.object(d.waits.verification, "wait_for_challenge_with_deadline", side_effect=verification):
+            body, url = d.pdf_step.capture_pdf_via_async_navigation(
                 self.page, PDF_URL, DownloadResult(doi=DOI, status="failed"), captured)
         self.assertEqual(seen, {"before": False, "after": True})
         self.assertEqual((body, url), (BODY, PDF_URL + "/main.pdf"))
@@ -101,7 +103,7 @@ class DownloadLimitNoticeTests(unittest.TestCase):
             with self.subTest(said=said):
                 self.page.evaluate.return_value = said
                 result = DownloadResult(doi=DOI, status="failed")
-                self.d._note_download_limit(self.page, result)
+                self.d.pdf_step._note_download_limit(self.page, result)
                 self.assertTrue(result._download_limit)
                 self.assertEqual(result.events[-1]["state"], "publisher_download_limit")
                 self.assertIn("www.sciencedirect.com", result.events[-1]["detail"])
@@ -113,16 +115,16 @@ class DownloadLimitNoticeTests(unittest.TestCase):
                 self.page.evaluate.side_effect = answer if isinstance(answer, Exception) else None
                 self.page.evaluate.return_value = None if isinstance(answer, Exception) else answer
                 result = DownloadResult(doi=DOI, status="failed")
-                self.d._note_download_limit(self.page, result)
+                self.d.pdf_step._note_download_limit(self.page, result)
                 self.assertFalse(getattr(result, "_download_limit", ""))
                 self.assertEqual(result.events, [])
 
     def test_a_failed_pdf_attempt_reads_the_dialogs(self):
         self.page.evaluate.return_value = LIMIT
         result = DownloadResult(doi=DOI, status="failed")
-        with patch.object(self.d, "_snapshot"), patch.object(self.d, "_is_auth_page", return_value=False), \
-             patch.object(self.d, "_is_challenge_page", return_value=False):
-            self.d._record_pdf_attempt(result, self.page, {"how": "click", "url": PDF_URL}, {"bytes": None})
+        with patch.object(self.d.webpage.access, "snapshot"), patch.object(self.d.article.places, "is_auth_page", return_value=False), \
+             patch.object(self.d.webpage.kinds, "is_challenge_page", return_value=False):
+            self.d.pdf_step.record_pdf_attempt(result, self.page, {"how": "click", "url": PDF_URL}, {"bytes": None})
         self.assertEqual(result.pdf_attempts[-1]["outcome"], "no pdf")
         self.assertIn("daily bulk download limit", result._download_limit)
 
@@ -165,13 +167,13 @@ class DownloadLimitDialogPageTests(unittest.TestCase):
             try:
                 page = browser.new_page()
                 page.set_content(self.PAGE)
-                said = " ".join(page.evaluate(PublisherBatchDownloader._DIALOG_TEXT_JS).split())
+                said = " ".join(page.evaluate(PdfStep._DIALOG_TEXT_JS).split())
             finally:
                 browser.close()
         self.assertTrue(said.startswith("You have reached the daily bulk download limit"), said)
         self.assertNotIn("assay", said)  # the article's own text
         self.assertNotIn("Hidden", said)  # a dialog not shown
-        self.assertRegex(said, PublisherBatchDownloader._DOWNLOAD_LIMIT)
+        self.assertRegex(said, PdfStep._DOWNLOAD_LIMIT)
 
 
 if __name__ == "__main__":

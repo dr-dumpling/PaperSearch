@@ -4,7 +4,8 @@ import os
 import unittest
 from unittest.mock import patch
 
-from paper_search_school import cli, progress_reporter
+from paper_search_school.entrypoints import cli
+from paper_search_school.ui import progress_reporter
 
 
 class PublisherCheckProgressTests(unittest.TestCase):

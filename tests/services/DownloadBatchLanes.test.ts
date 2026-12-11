@@ -2,7 +2,8 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "@jest/globals";
-import { downloadBatch, type DownloadBatchResult } from "../../src/capabilities/download/batch/batch.js";
+import { downloadBatch } from "../../src/capabilities/download/batch/batch.js";
+import type { DownloadBatchResult } from "../../src/capabilities/download/batch/batchTypes.js";
 import type { DownloadTier, DownloadTierContext, DownloadTierResult } from "../../src/capabilities/download/content/pdf/DownloadTier.js";
 import type { SchoolBackend, SchoolBatchPaper, SchoolBatchPapers, SchoolBatchUpdate } from "../../src/infrastructure/school/types.js";
 

@@ -20,8 +20,8 @@ paper-search run get_paper_citations --arg doi="10.1038/nature12373" --pretty
 # 저널 임팩트 팩터와 분위(EasyScholar 키 필요)
 paper-search journal-metrics "Nature" "BMJ" --pretty
 
-# 본문에서 Methods 서술 찾기(Semantic Scholar 키 필요)
-paper-search run search_semantic_snippets --arg query="propensity score matching" --arg limit=3 --pretty
+# 본문에서 Methods 서술 찾기(Sciverse 또는 Semantic Scholar 키 필요, Sciverse 추천)
+paper-search run search_snippets --arg query="propensity score matching" --arg limit=3 --pretty
 
 # 한 편 다운로드
 paper-search download "<DOI>" --platform crossref
@@ -52,12 +52,12 @@ paper-search run zotero_save --json-args '{"folder":"<다운로드 폴더>","col
 │    └─ 항목 확인, 전문 필요 → 아래 ‘다운로드’로
 ├─ 인용 문헌, 참고문헌 조회 → paper-search run get_paper_citations / get_paper_references
 ├─ 임팩트 팩터, 분위 조회 → paper-search journal-metrics(EasyScholar 키 필요)
-├─ Methods 서술, 매개변수 찾기 → paper-search run search_semantic_snippets(Semantic Scholar 키 필요)
+├─ Methods 서술, 매개변수 찾기 → paper-search run search_snippets(Sciverse 또는 Semantic Scholar 키 필요)
 ├─ Zotero에 저장, PDF 없는 항목 찾기 → paper-search zotero / run zotero_*(내 컴퓨터의 Zotero)
 │
 └─ 본문, 보충 자료 다운로드 → paper-search download / run download_with_fallback / run download_batch
      같은 다운로드 명령이 차례대로 시도:
-     ├─ ① 오픈 다운로드(기본 제공): 소스 자체 다운로드, PMC, Unpaywall, 출판사 API
+     ├─ ① 오픈 다운로드(기본 제공): 소스 자체 다운로드, PMC, Unpaywall, DOI가 가리키는 레코드 페이지, 출판사 API
      ├─ ② Sci-Hub 대체 경로(기본으로 켜짐, 끌 수 있음; 2021년까지 발표된 논문만)
      ├─ ③ 기관 다운로드(데스크톱 확장): 브라우저가 학교가 속한 학술 인증 연합이나 OpenAthens로 학교에 로그인해 출판사 사이트에서 PDF와 보충 자료를 가져옴
      ├─ ④ arXiv 프리프린트: 앞 단계에서 정식 출판본을 받지 못했을 때만 쓰고, 프리프린트라고 표시
@@ -71,7 +71,7 @@ paper-search run zotero_save --json-args '{"folder":"<다운로드 폴더>","col
 |---|---|---|
 | 바로 쓸 수 있나 | 설치하면 바로 사용 | 따로 설치 필요: `paper-search school install` |
 | 받을 수 있는 것 | 오픈 액세스 본문 | 학교가 구독하는 본문. 규칙이 있는 출판사는 보충 자료도 |
-| 받는 방법 | 프로그램이 직접 다운로드하며 보통 몇 초, 로그인 불필요: 소스 자체 다운로드, 메타데이터의 PDF 주소, PubMed Central, Unpaywall, 출판사 API(본인의 Elsevier/Springer 키). 마지막은 기본으로 켜진 Sci-Hub 대체 경로(2021년까지 발표된 논문만) | Chrome을 열어 학교가 속한 학술 인증 연합이나 OpenAthens로 학교에 로그인하고, 출판사 사이트에서 PDF를 가져옴 |
+| 받는 방법 | 프로그램이 직접 다운로드하며 보통 몇 초, 로그인 불필요: 소스 자체 다운로드, 메타데이터의 PDF 주소, PubMed Central, Unpaywall, DOI가 가리키는 레코드 페이지(Zenodo, 대학 기관 저장소 등), 출판사 API(본인의 Elsevier/Springer 키). 마지막은 기본으로 켜진 Sci-Hub 대체 경로(2021년까지 발표된 논문만) | Chrome을 열어 학교가 속한 학술 인증 연합이나 OpenAthens로 학교에 로그인하고, 출판사 사이트에서 PDF를 가져옴 |
 | 사용자가 할 일 | 없음 | 브라우저에서 학교에 로그인. 확인은 프로그램이 자동으로 통과하고, 직접 처리해야 할 때 안내에 따라 조작 |
 
 두 방식은 같은 다운로드 명령을 씁니다. 먼저 오픈 다운로드를 시도하고, 받지 못하면 데스크톱 확장이 설치된 경우에만 학교 권한으로 이어서 받습니다.
@@ -91,25 +91,51 @@ paper-search run zotero_save --json-args '{"folder":"<다운로드 폴더>","col
 
 ## 검색 소스
 
+분야별로 검색할 때(`--sources <분야>`, AI 도구는 질문에 맞춰 자동으로 고릅니다) 각 분야는 다음 소스를 검색합니다.
+
+| 분야 | `--sources` | 검색하는 소스 |
+|---|---|---|
+| 의학, 생명과학 | `medicine` | PubMed, Europe PMC, PubMed Central, OpenAlex, Crossref |
+| 컴퓨터 과학, AI | `cs` | OpenAlex, arXiv, OpenReview, ACM, Crossref, Semantic Scholar* |
+| 공학 | `engineering` | OpenAlex, Crossref, OSTI, arXiv, engrXiv, TechRxiv, DOAJ, IEEE Xplore* |
+| 물리학 | `physics` | arXiv, OpenAlex, Crossref, OSTI |
+| 수학 | `math` | arXiv, OpenAlex, Crossref |
+| 화학, 재료 | `chemistry` | OpenAlex, Crossref, ChemRxiv, OSTI, DOAJ |
+| 경제, 금융, 경영 | `economics` | EconBiz, SSRN, NBER, OpenAlex, arXiv, Crossref |
+| 사회과학, 심리학, 법학 | `social` | OpenAlex, Crossref, OSF 프리프린트, SSRN, DOAJ |
+| 교육 | `education` | ERIC, EdArXiv, OpenAlex, Crossref, DOAJ |
+| 인문학(역사, 철학, 예술, 문학) | `humanities` | OpenAlex, Crossref, HAL, DOAJ, CORE |
+| 여러 분야 또는 불확실 | `general` | Crossref, OpenAlex, CORE, OpenAIRE, DOAJ, Semantic Scholar* |
+
+*는 키가 필요하며, 없으면 검색하지 않습니다.
+
 | 분류 | 소스 | 필요한 API key |
 |---|---|---|
-| 종합 학술 메타데이터 | Crossref, OpenAlex, Semantic Scholar, Google Scholar | 불필요(Semantic Scholar 본문 구절 검색은 필요) |
-| 생의학 | PubMed, PubMed Central, Europe PMC | 불필요(PubMed 키가 있으면 한도 상향) |
-| 프리프린트와 학회 논문 | arXiv, bioRxiv, medRxiv, OpenReview, IACR ePrint | 불필요 |
-| 컴퓨터와 공학 | DBLP, ACM, USENIX | 불필요 |
-| 오픈 액세스와 리포지터리 | CORE, OpenAIRE, Unpaywall | Unpaywall은 이메일 입력, CORE와 OpenAIRE는 선택 |
+| 종합 학술 메타데이터 | Crossref, OpenAlex, CORE, OpenAIRE, DOAJ, Semantic Scholar, Google Scholar | 불필요(OpenAlex는 키 없이 하루 약 100회, 무료 키로 그 10배. Semantic Scholar는 키 없이는 거의 검색되지 않고 본문 구절 검색에도 키가 필요) |
+| 생물의학 | PubMed, PubMed Central, Europe PMC | 불필요(PubMed 키로 한도가 늘어남) |
+| 공학·물리·화학 | OSTI, arXiv, engrXiv, TechRxiv, ChemRxiv, IEEE Xplore | 불필요. IEEE는 키 필요 |
+| 컴퓨터 과학 | arXiv, OpenReview, ACM, DBLP, USENIX, IACR ePrint | 불필요 |
+| 경제·금융·경영 | EconBiz, SSRN, NBER | 불필요 |
+| 사회과학·심리학·법학·교육 | ERIC, OSF 프리프린트(SocArXiv, PsyArXiv, EdArXiv, LawArXiv) | 불필요 |
+| 인문학과 오픈 아카이브 | HAL, DOAJ, CORE | 불필요 |
+| 기타 프리프린트 | bioRxiv, medRxiv, Preprints.org, Research Square | 불필요 |
 | 출판사와 인용 데이터베이스 | ScienceDirect, Scopus, Springer Nature, IEEE Xplore, Web of Science | 각자의 키 필요(ScienceDirect와 Scopus는 Elsevier 키 공용) |
-| 저널 지표 | EasyScholar | 필요 |
+| DOI 조회만 | Unpaywall | 이메일 입력 |
+| 학술지 지표 | EasyScholar | 필요 |
 
-- 키가 필요 없는 소스에도 주요 출판사의 논문이 이미 수록되어 있습니다. 키를 설정하면 출판사 자체 검색 창구가 추가됩니다.
+- 분야별 검색: `--sources engineering`은 공학 분야 소스를 검색합니다. 다른 분야는 `general`, `medicine`, `cs`, `physics`, `math`, `chemistry`, `economics`, `social`, `education`, `humanities`입니다. AI 도구로 검색할 때는 질문 내용에 따라 분야를 고릅니다.
+- SSRN, NBER, engrXiv, TechRxiv, ChemRxiv, Preprints.org, Research Square와 ACM은 Crossref를 통해 출판사별로 검색합니다. 제목, 저자, 초록이 있고 관련도 순입니다.
+- 키가 필요 없는 소스만으로도 주요 출판사의 논문이 이미 수록되어 있습니다. 키를 설정하면 출판사 자체 검색 창구가 더해집니다.
 - 소스 하나는 `--platform`, 여러 개는 `--sources a,b,c`를 씁니다. `--sources no-key`는 키가 전혀 필요 없는 조합입니다(Crossref, PubMed, Europe PMC, arXiv, OpenReview).
-- Google Scholar는 웹 페이지를 파싱하므로 확인 페이지가 자주 나와 `--sources all`에 포함되지 않습니다. 필요하면 `--platform googlescholar`를 쓰세요.
-- 여러 소스가 같은 논문을 돌려주면 DOI로 합칩니다. arXiv 프리프린트와 정식 출판본이 DOI로 명확히 연결되어 있으면 정식 출판 기록을 남깁니다.
-- Sci-Hub는 검색 소스가 아니며, 다운로드할 때 DOI로 받는 대체 경로로만 쓰입니다.
+- 검색할 때마다 먼저 중복을 합친 뒤의 전체 수를 알려 주고, 이어서 소스별로 검색된 수와 어떤 논문을 가져왔는지(기본은 관련도 순, OSTI는 최신 순만 가능)를 알려 줍니다. 검색하지 못한 소스는 이유(요청 제한, 시간 초과 등)와 함께 표시하고, 결과가 더 있으면 각 소스에서 먼저 몇 편을 가져왔는지 알려 줍니다. 키가 없는 소스는 보고에 넣지 않습니다.
+- 최신 순이나 피인용 많은 순이 필요하면 `--sort-by date` 또는 `--sort-by citations`를 붙입니다(AI 도구로 검색할 때는 "최신 논문으로"라고 말하면 됩니다). 그 순서를 지원하지 않는 소스는 평소대로 관련도 순으로 가져오며, 보고에 그렇게 적습니다.
+- Google Scholar와 DBLP는 확인 페이지가 자주 나와서(USENIX는 DBLP를 통해 검색) `--sources all`에 포함되지 않습니다. 필요하면 `--platform googlescholar`, `--platform dblp`를 씁니다.
+- 여러 소스가 같은 논문을 반환하면 DOI로 합칩니다. arXiv 프리프린트와 정식 출판본이 DOI로 명확히 연결되어 있으면 정식 출판 기록을 남깁니다.
+- Sci-Hub는 검색 소스가 아니며, 다운로드할 때 DOI로 보완하는 용도로만 씁니다.
 
 ## Agent Skill
 
-Skill은 npm 패키지와 함께 배포되며(`skills/paper-search/`), 전부 영어로 쓰여 있고 첫머리에 전체 흐름도가 있습니다. 필요에 따라 다음 참고 파일을 읽습니다: 기능 라우팅과 오픈 다운로드의 각 경로, 명령 규약, 설정(‘설정을 시작해 주세요’), 관리 명령, 기관 다운로드의 설치와 사용, [출판사 지원표](../skills/paper-search/references/publisher-support.md), [학술 인증 연합 지원표](../skills/paper-search/references/federation-support.md), Zotero, 문제 해결. Skill은 AI에게 `paper-search`를 호출하는 방법만 알려 주며, 키, 쿠키, 계정은 저장하지 않습니다.
+Skill은 npm 패키지와 함께 배포되며(`skills/paper-search/`), 전부 영어로 쓰여 있고 첫머리에 전체 흐름도가 있습니다. 필요에 따라 다음 참고 파일을 읽습니다: 기능 라우팅과 오픈 다운로드의 각 경로, 명령 규약, 검색 소스와 학문 분야 그룹, 설정(‘설정을 시작해 주세요’), 관리 명령, 기관 다운로드의 설치와 사용, [출판사 지원표](../skills/paper-search/references/publisher-support.md), [학술 인증 연합 지원표](../skills/paper-search/references/federation-support.md), Zotero, 문제 해결. Skill은 AI에게 `paper-search`를 호출하는 방법만 알려 주며, 키, 쿠키, 계정은 저장하지 않습니다.
 
 Skill만 따로 설치하려면(Node.js 22 이상 필요) 다음을 실행한 뒤 사용하는 AI 도구를 고르세요:
 
@@ -144,8 +170,10 @@ paper-search skills update
 | `paper-search search` | 논문 메타데이터 검색 |
 | `paper-search journal-metrics` | 저널 지표(EasyScholar) |
 | `paper-search download` | 확인된 논문의 PDF 다운로드 |
+| `paper-search cnki` | CNKI(중국지망)에서 중국어 문헌 검색(`cnki search`)과 다운로드(`cnki download`). 데스크톱 확장 필요 |
 | `paper-search run <도구>` | 특정 도구를 정확히 호출. 매개변수는 `--arg`나 `--json-args` |
 | `paper-search failures` | 다운로드 실패 원인 요약 |
+| `paper-search runs` | 최근 다운로드 실행 목록. `paper-search runs show latest --format text`는 논문마다 각 단계의 결과와 걸린 시간을 보여 주고, 진행 중인 일괄 다운로드는 완료한 편수도 표시 |
 | `paper-search update check` | 새 버전이 있는지 확인 |
 | `paper-search update install` | 새 버전으로 업데이트(설정 창의 ‘PaperSearch 정보’ 페이지에서 업데이트 버튼을 눌러 모든 구성 요소를 한 번에 업데이트할 수도 있음) |
 | `paper-search update notes` | 버전마다 바뀐 점을 한 문장씩 표시(`--since 0.8.2`는 그 버전 이후, `0.8.3 --full`은 그 버전의 전체 설명). 설정 창 ‘PaperSearch 정보’ 페이지에서 업데이트를 확인한 뒤 보이는 ‘업데이트 내용’과 같음 |
@@ -154,14 +182,14 @@ paper-search skills update
 | `paper-search setup` / `config` | 키, Skill, 확장 설정 |
 | `paper-search settings` | 설정 창 열기: 다운로드 폴더, 대기 및 알림, API key, Zotero(데스크톱 확장 필요) |
 | `paper-search uninstall` | 제거: 삭제할 내용(데스크톱 확장과 학교 로그인 상태, 실행 기록, 설정과 API key, 각 AI 도구의 Skill)을 먼저 보여 주고, 확인하면 한 번에 삭제. 받은 논문은 건드리지 않음. `--dry-run`은 목록만 보여 주고 삭제하지 않음 |
-| `paper-search doctor` | 상태 점검: 설정, 사용 가능한 기능, Skill과 확장 상태 |
+| `paper-search doctor` | 상태 점검: 설정, 사용 가능한 기능, Skill과 확장 상태, 연결 방식(직접 연결 또는 프록시 경유) |
 | `paper-search status` | 각 검색 소스를 쓸 수 있는지 확인. `--validate`는 입력한 키를 실제로 테스트 |
 | `paper-search diagnostics` | 기능마다 필요한 키와 설정, 그중 이미 입력된 것 |
 | `paper-search skills` | Skill 상태, 차이, 업데이트 |
 | `paper-search smoke` | 오프라인 또는 실제 자체 점검 |
 | `paper-search tools` | 모든 도구 이름과 매개변수 표시 |
 
-명령은 기본으로 JSON을 출력하고, `--pretty`는 보기 좋게 정리하며, `--format text`는 사람이 읽는 보고서를 출력합니다. 전체 명령은 `paper-search tools --pretty`나 [명령 규약](../skills/paper-search/references/cli-contract.md)을 참고하세요.
+명령은 기본으로 JSON을 출력하고, `--pretty`는 보기 좋게 정리하며, `--format text`는 사람이 읽는 보고서를 출력합니다. 전체 명령은 `paper-search tools --pretty`나 [명령 규약](../skills/paper-search/references/cli-contract.md)을 참고하세요. 명령 하나의 작성법과 모든 매개변수는 `paper-search <명령> --help`(또는 `paper-search help <명령>`)로 볼 수 있습니다.
 
 ## 기타 설정
 
@@ -171,7 +199,7 @@ paper-search skills update
 |---|---|---|
 | `DEFAULT_DOWNLOAD_PATH` | 받은 논문을 기본으로 저장하는 폴더 | 다운로드 폴더의 `PaperSearch`(macOS는 `~/Downloads/PaperSearch`, Windows는 `C:\Users\<사용자 이름>\Downloads\PaperSearch`). 설정 창의 ‘다운로드’ 페이지에서도 바꿀 수 있음 |
 | `PAPER_SEARCH_UNPAYWALL_EMAIL`, `CROSSREF_MAILTO` | Unpaywall에서 DOI로 오픈 액세스 PDF를 찾을 때, Crossref 우선 채널을 쓸 때 필요한 연락처 이메일 | `paper-search setup`에서 비워 두면 자동 생성. 설정 창에서도 입력 가능 |
-| `HTTP_PROXY`, `HTTPS_PROXY` | 검색과 다운로드 요청에 쓰는 프록시 | 설정 안 함 |
+| `HTTP_PROXY`, `HTTPS_PROXY` | 검색과 오픈 다운로드 요청에 쓰는 프록시. 환경 변수 `NO_PROXY`에 적은 사이트는 직접 연결. 학교 구독 다운로드의 브라우저는 시스템 프록시를 사용 | 설정 안 함 |
 | `GOOGLE_SCHOLAR_PROXY_URL` | Google Scholar용 출구 프록시. 직접 연결이 계속 막힐 때 사용 권한이 있는 프록시를 씀 | 설정 안 함 |
 | `PAPER_SEARCH_SKILL_AUTO_UPDATE` | `false`로 설정하면 업그레이드 후 설치된 Skill을 자동으로 업데이트하지 않음 | 켬 |
 | `PAPER_SEARCH_SCHOOL_AUTO_UPDATE` | `false`로 설정하면 업그레이드 후 데스크톱 확장을 자동으로 업데이트하지 않고, `paper-search school update`를 직접 실행 | 켬 |

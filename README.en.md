@@ -5,7 +5,7 @@
 <h1 align="center">PaperSearch</h1>
 
 <p align="center"><b>A lightweight, fully automated all-in-one literature tool for AI</b><br>
-One sentence and your AI searches, verifies and downloads full texts and supplementary files, all in the background.</p>
+From finding papers and checking journals to downloading full texts and saving them to Zotero: one sentence to your AI, done in the background.</p>
 
 <p align="center"><a href="README.md">简体中文</a> | English | <a href="README.zh-Hant.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.fr.md">Français</a></p>
 
@@ -24,15 +24,17 @@ One sentence and your AI searches, verifies and downloads full texts and supplem
 
 PaperSearch provides the `paper-search` command and a bundled Skill. Once installed, Claude Code, Codex, DeepSeek, GLM, Kimi Code, Qwen Code, CodeBuddy and other AI tools that can run local commands can do this for you:
 
-- **Search papers**: query more than 20 sources at once, including PubMed, Crossref, OpenAlex, Semantic Scholar and arXiv, with duplicates merged by DOI and DOIs verified.
-- **Search full-text snippets**: search the paper bodies Semantic Scholar indexes for passages on methods or results, with their sources.
+- **Search papers**: nearly 30 sources that need no key, including PubMed, OpenAlex, Crossref, arXiv, SSRN and ERIC, chosen by subject (medicine, engineering, economics, social sciences, education, humanities and more; see [which sources each subject searches](docs/guide.en.md#search-sources)); the most relevant, the newest or the most cited; duplicates merged by DOI and DOIs verified. For Chinese-language literature it also searches CNKI (combined conditions, a year range, doctoral or master's theses only).
+  <br><img src="assets/images/06-search-flow.en.png" width="800" alt="Searching by subject: your question → the AI picks the subject group → the group's sources are searched at once (every group has OpenAlex and Crossref) → duplicates merged by DOI → the total and each source's hits; for a thorough search, the cross-disciplinary group is added">
+  <details><summary>Show the sources of the 11 subject groups</summary><img src="assets/images/06-search-groups.en.png" width="460" alt="The 11 subject groups and their sources: medicine, computer science, engineering, physics, mathematics, chemistry, economics, social sciences, education, humanities and cross-disciplinary; every group has OpenAlex and Crossref, * marks sources that need a key"></details>
+- **Search full-text snippets**: find passages in paper bodies that answer your question (methods, parameters, results), with their sources, in every field, from Sciverse or Semantic Scholar: either key is enough (Sciverse recommended).
 - **Look up journal IF and quartiles**: through EasyScholar, look up JCR impact factors and JCR quartiles.
 - **Look up citations and references**: from one paper, find the studies that cite it and the works it cites.
-- **Download full texts and supplementary files**:
+- **Download full-text PDFs and supplementary files**:
   - Open-access papers: downloaded directly.
   - Subscription papers: through "[school subscription downloads](#1-desktop-extension)" (recommended) or [API keys](#2-api-keys).
+  - CNKI literature: PDFs downloaded through your school subscription (needs the [desktop extension](#1-desktop-extension)). Please read the [use statement](#use-statement) before using it.
 - **Save to Zotero**: save downloaded papers, with their supplementary files, to the Zotero on your computer, checking the library first so nothing is saved twice; find the items without a PDF and download them, sort tags and collections, export references. No plugin and no account: everything stays on your computer.
-- **Search and download CNKI**: when you name CNKI or ask for Chinese-language literature, it searches CNKI with combined conditions, a year range or doctoral or master's theses only, and downloads the PDFs through your school subscription, which needs the [desktop extension](#1-desktop-extension). Please read the [CNKI use statement](#cnki-use-statement) before using it.
 
 <p align="center"><img src="assets/images/01-overview.en.png" width="840" alt="What PaperSearch does: search papers, full-text snippets, journal metrics, citations and references, full texts and supplementary files, saving to Zotero"></p>
 
@@ -61,10 +63,9 @@ Send your AI tool this sentence (Claude Code, Codex, DeepSeek, GLM, Kimi Code, Q
 
 ```text
 Please install the PaperSearch Skill: npx skills add dr-dumpling/PaperSearch -g -y
+If Node.js 22+ (and Git on Windows) is missing, install it first.
 Once it is installed, remind me to send "/paper-search Start setup" to set it up.
 ```
-
-On Windows the command needs Git; install [Git for Windows](https://git-scm.com/download/win) first if you do not have it.
 
 Once it is installed, mention the Skill and send:
 
@@ -87,13 +88,13 @@ That one question includes the [desktop extension](#1-desktop-extension): school
 Once installed, there are two cases:
 
 - **With the desktop extension**: the settings window that opens lists four pages; apart from API key, they work as they are:
-  - **API key**: your AI suggests filling in all 5 under "Recommended": YesCaptcha (used for website verification), EasyScholar (impact factors and quartiles), Semantic Scholar (full-text snippets), the Unpaywall email (free full texts) and the Crossref email (DOI checks). Every key has a Test button.
+  - **API key**: your AI suggests filling in the 6 recommended ones (the 5 under "Recommended" and Sciverse under "Full-text snippets"): YesCaptcha (used for website verification), EasyScholar (impact factors and quartiles), OpenAlex (search, citing papers and references), Sciverse (full-text snippets), the Unpaywall email (free full texts) and the Crossref email (DOI checks). Every key has a Test button.
   - **Downloads**: where the download folder is, parallel or serial downloads.
   - **Waits & alerts**: how long to wait for your school sign-in, system notifications.
   - **Zotero**: to save papers to Zotero, set it up here.
 
   To change them later, ask your AI to open the settings, or click the gear on the capsule.
-- **Without** (a computer with no graphical interface, or you did not want the extension): your AI suggests EasyScholar, Semantic Scholar and the two contact emails (see also [API keys](#2-api-keys)); you enter them by running `paper-search setup` in a terminal, where the input is hidden; your AI then tests each one and asks for the default download folder.
+- **Without** (a computer with no graphical interface, or you did not want the extension): your AI suggests EasyScholar, Sciverse and the two contact emails (see also [API keys](#2-api-keys)); you enter them by running `paper-search setup` in a terminal, where the input is hidden; your AI then tests each one and asks for the default download folder.
 
 ### 4. Start using it
 
@@ -222,7 +223,7 @@ paper-search school status --format text   # check that it is ready
 
 ### 2. API keys
 
-Keys fall into four groups by what they are for. Get the key you need (an email needs no sign-up) and enter it any of the ways in [Quick start step 3](#3-add-api-keys-when-you-need-them).
+Keys fall into five groups by what they are for. Get the key you need (an email needs no sign-up) and enter it any of the ways in [Quick start step 3](#3-add-api-keys-when-you-need-them).
 
 #### Recommended
 
@@ -230,10 +231,24 @@ Keys fall into four groups by what they are for. Get the key you need (an email 
 |---|---|---|
 | Website verification during school subscription downloads | `YESCAPTCHA_KEY` | [YesCaptcha](https://yescaptcha.com/i/E9n1T5/) ([guide](https://docs.qq.com/aio/DTUhYbkVjektKeHdV)) |
 | Look up impact factors and quartiles | `EASYSCHOLAR_KEY` | [EasyScholar](https://www.easyscholar.cc/) ([guide](https://docs.qq.com/aio/DTUxwZ3hUckVtZVJN)) |
-| Search full-text snippets | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api) ([guide](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)) |
+| Search papers, citing papers and references | `OPENALEX_API_KEY` | [OpenAlex](https://openalex.org/settings/api-key) ([guide](https://docs.qq.com/aio/DTWF3bnV6S1BVSU1m)) |
 | Find free full texts when downloading | `PAPER_SEARCH_UNPAYWALL_EMAIL` | No sign-up ([Unpaywall: about](https://unpaywall.org/products/api)) |
 | Search papers, check that DOIs are real | `CROSSREF_MAILTO` | No sign-up ([Crossref: about](https://www.crossref.org/documentation/retrieve-metadata/rest-api/tips-for-using-the-crossref-rest-api/)) |
 
+
+#### Full-text snippets (recommended)
+
+| Feature | Key | Where to get it |
+|---|---|---|
+| More accurate full-text snippets in every field | `SCIVERSE_API_TOKEN` | [Sciverse](https://sciverse.space/tokens) ([guide](https://docs.qq.com/aio/DTVZXbkFKbmVIR0JS)) |
+| More snippets (slow to get, optional) | `SEMANTIC_SCHOLAR_API_KEY` | [Semantic Scholar](https://www.semanticscholar.org/product/api) ([guide](https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx)) |
+
+#### Faster, steadier search (optional)
+
+| Source | Key | Where to get it |
+|---|---|---|
+| PubMed | `PUBMED_API_KEY` | [NCBI](https://ncbiinsights.ncbi.nlm.nih.gov/2017/11/02/new-api-keys-for-the-e-utilities/) |
+| CORE | `CORE_API_KEY` | [CORE](https://core.ac.uk/services/api) |
 
 #### Subscribed full texts (optional)
 
@@ -250,15 +265,6 @@ Keys fall into four groups by what they are for. Get the key you need (an email 
 | IEEE Xplore | `IEEE_API_KEY` | [IEEE](https://developer.ieee.org/docs/read/Searching_the_IEEE_Xplore_Metadata_API) |
 | ScienceDirect, Scopus | `ELSEVIER_API_KEY` (the same key as above) | [Elsevier](https://dev.elsevier.com/apikey/manage) |
 | Springer | `SPRINGER_API_KEY` (the same key as above) | [Springer Nature](https://dev.springernature.com/) |
-
-#### Faster, steadier search (optional)
-
-| Source | Key | Where to get it |
-|---|---|---|
-| PubMed | `PUBMED_API_KEY` | [NCBI](https://ncbiinsights.ncbi.nlm.nih.gov/2017/11/02/new-api-keys-for-the-e-utilities/) |
-| OpenAlex (all citing papers past 10,000) | `OPENALEX_API_KEY` | [OpenAlex](https://openalex.org/settings/api) |
-| CORE | `CORE_API_KEY` | [CORE](https://core.ac.uk/services/api) |
-| OpenAIRE | `OPENAIRE_API_KEY` | [OpenAIRE](https://develop.openaire.eu/) |
 
 Settings are saved in `~/.config/paper-search-cli/config.json`, readable only by you. The download folder, proxy, automatic updates and other settings are in [Guide · Other settings](docs/guide.en.md#other-settings).
 
@@ -290,7 +296,7 @@ Two things to do in Zotero, once each:
 
 ## More documentation
 
-The [guide](docs/guide.en.md): [command examples](docs/guide.en.md#command-examples), [how it works](docs/guide.en.md#how-it-works), [search sources](docs/guide.en.md#search-sources), [Agent Skill](docs/guide.en.md#agent-skill), [all commands](docs/guide.en.md#all-commands), [troubleshooting](docs/guide.en.md#troubleshooting). `paper-search tools --pretty` lists every tool and its parameters in the terminal.
+The [guide](docs/guide.en.md): [command examples](docs/guide.en.md#command-examples), [how it works](docs/guide.en.md#how-it-works), [search sources](docs/guide.en.md#search-sources), [Agent Skill](docs/guide.en.md#agent-skill), [all commands](docs/guide.en.md#all-commands), [troubleshooting](docs/guide.en.md#troubleshooting). `paper-search tools --pretty` lists every tool and its parameters in the terminal, and `paper-search <command> --help` shows one command's forms and parameters.
 
 The [changelog](CHANGELOG.md) (in Chinese) lists every version under the same seven aspects: setup, search and checks, open download, school subscription download, progress window, download results and documentation.
 
@@ -299,19 +305,18 @@ The [changelog](CHANGELOG.md) (in Chinese) lists every version under the same se
 Next on the list:
 
 1. **A better progress capsule**: better-timed reminders, with no early prompt when the school login page lets you through by itself; less of the browser briefly jumping to the front on Windows when it starts or changes pages; a cleaner look.
-2. **Better paper search and full-text snippets**: learn from similar tools and improve how papers and passages are found.
 
 The full plan is in the [roadmap](docs/ROADMAP.md); how it works inside is in the [architecture](docs/ARCHITECTURE.md). Feature ideas are welcome as [issues](https://github.com/dr-dumpling/PaperSearch/issues/new/choose) and pull requests; for failed downloads or publisher requests use the matching issue template, and to add publisher rules yourself see [school/CONTRIBUTING.md](school/CONTRIBUTING.md).
 
-## CNKI use statement
+## Use statement
 
-PaperSearch only automates the searches and downloads a user would make on CNKI's web pages, accessing CNKI in the user's own browser on their own computer, through the user's own or their institution's lawful subscription. This project neither endorses nor supports bulk downloading from CNKI, and any security verification CNKI asks for is completed by the user. Please follow CNKI's terms of use and your institution's rules, and use downloaded literature for personal study and research only; users bear the consequences of any use that breaks them.
+PaperSearch only automates the searches and downloads you make on publishers' websites and in databases such as CNKI: it visits these sites in the browser on your own computer, through your own or your institution's lawful subscription. It does not get around paywalls, and it provides no subscription access of any kind.
+
+You sign in to your school with your own account. By default the program limits how many papers it downloads from each publisher per hour (CNKI has stricter limits of its own), and this project does not endorse bulk scraping. Please follow the terms of use of each publisher and database (CNKI included) and the rules of your institution, and use downloaded literature for personal study and research only; users bear the consequences of any use that breaks these rules.
 
 ## Acknowledgements
 
 - Thanks to the [LINUX DO community](https://linux.do/): the command-plus-Skill approach and workflow improvements came from discussion and open sharing there.
-- [openags/paper-search-mcp](https://github.com/openags/paper-search-mcp): the project draws on its ideas, reworked into a standalone command.
-- [Rimagination/scansci-pdf](https://github.com/Rimagination/scansci-pdf) (MIT): the institutional download backend (`school/`) draws on its architecture (CARSI and other federation sign-in, publisher site capture, session reuse, PDF capture).
 
 ## License
 

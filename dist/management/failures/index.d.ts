@@ -49,8 +49,17 @@ export interface SupplementShortfallGroup {
     site: string;
     code: string;
     reason: string;
+    /** The code's own cause behind a merged ``reason`` (2026-12-11), e.g. 附录仓储拒绝访问 behind 被网站拦截. */
+    detail?: string;
     count: number;
     items: FailureItem[];
+}
+/** A paper saved with a PDF its first page did not confirm (PDF 待核对): no failure, to be looked over. */
+export interface ReviewItem {
+    doi: string;
+    runId: string;
+    /** The PDF to open: saved as the paper's main text (before 2026-12-11, in the run's diagnostics alone). */
+    path: string;
 }
 export interface FailureSummary {
     root: string;
@@ -59,11 +68,22 @@ export interface FailureSummary {
     failed: number;
     /** Failed items that never reached the institutional download. */
     notAttempted: number;
+    /**
+     * Papers the user's stop left undone (their run record says ``stopped``): no failures, as the batch counts them
+     * (failureClasses) and its last line says them (已终止); 接着下 downloads them again.
+     */
+    stopped: number;
     classes: Record<FailureClass, number>;
     groups: FailureGroup[];
     /** Papers saved without all their supplementary files (not in ``failed``). */
     supplementsMissing: number;
     supplementGroups: SupplementShortfallGroup[];
+    /**
+     * Papers saved with a PDF their first page did not confirm (PDF 待核对, the user 2026-12-11): counted saved, not in
+     * ``failed``, each with its PDF; a record from before said they failed.
+     */
+    pdfToReview: number;
+    reviews: ReviewItem[];
 }
 export interface ExportFailure extends FailureItem {
     publisher: string;
@@ -85,6 +105,8 @@ export declare function selectFailures(root: string, query?: FailureQuery, optio
     runs: string[];
     papers: ExportFailure[];
     notAttempted: number;
+    stopped: number;
+    reviews: ReviewItem[];
 };
 export declare function summarizeFailures(root: string, query?: FailureQuery): FailureSummary;
 /** Run directories are named <yyyymmdd>-<hhmmss>-<id>, so names sort by start time. */

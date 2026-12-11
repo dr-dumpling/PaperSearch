@@ -1,4 +1,4 @@
-"""One rule for "this article's PDF" (batch_pdf_urls.py): the citation PDF bound by
+"""One rule for "this article's PDF" (engine/article/pdf.py): the citation PDF bound by
 its DOI, the page's own PDF links that name the article, the profile's formulas;
 never a sharing, login, password or advertising link (2026-11-02)."""
 import os
@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import MagicMock, Mock, patch
 
 from paper_search_school.browser.watchdog import BrowserUnresponsive
-from paper_search_school.entitlements import UserSkippedArticle, UserStoppedBatch
+from paper_search_school.settings.entitlements import UserSkippedArticle, UserStoppedBatch
 
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
 from paper_search_school.publishers.profiles import get_publisher_profile
@@ -38,7 +38,7 @@ class CandidateTests(unittest.TestCase):
             "https://www.tandfonline.com/doi/pdf/10.1080/00222937500770999",
             "https://www.tandfonline.com/doi/suppl/10.1080/00222937500770001/suppl_file/x.pdf",
         ]}
-        urls = self.d._pdf_candidates(page(**found), DOI)
+        urls = self.d.article.pdf.pdf_candidates(page(**found), DOI)
         self.assertIn(PDF + "?needAccess=true", urls)
         for url in urls:
             self.assertTrue(url.startswith("https://www.tandfonline.com/doi/"), url)
@@ -52,7 +52,7 @@ class CandidateTests(unittest.TestCase):
                                 ({"dois": ["10.1080/other"], "pdfs": [PDF]}, []),
                                 ({"dois": [DOI], "pdfs": [PDF.replace("www.tandfonline.com", "cdn.example.invalid")]}, []),
                                 ({"dois": [DOI], "pdfs": [ARTICLE]}, [])):
-            self.assertEqual(self.d._citation_pdf_urls(page(**found), DOI), expected, found)
+            self.assertEqual(self.d.article.pdf._citation_pdf_urls(page(**found), DOI), expected, found)
 
     def test_extensionless_citation_pdf_uses_existing_adapter_rule(self):
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("dove medical press"))
@@ -60,11 +60,11 @@ class CandidateTests(unittest.TestCase):
         pdf = "https://www.dovepress.com/article/download/90121"
         p = page("https://www.dovepress.com/example-fulltext-article-COPD",
                  dois=[doi], pdfs=[pdf])
-        self.assertEqual(d._citation_pdf_urls(p, doi), [pdf])
-        self.assertEqual(d._metadata_pdf_urls(p, doi), [pdf])
-        self.assertIn(pdf, d._pdf_candidates(p, doi))
+        self.assertEqual(d.article.pdf._citation_pdf_urls(p, doi), [pdf])
+        self.assertEqual(d.article.pdf.metadata_pdf_urls(p, doi), [pdf])
+        self.assertIn(pdf, d.article.pdf.pdf_candidates(p, doi))
         p.evaluate.return_value = {"dois": ["10.2147/copd.s999999"], "pdfs": [pdf]}
-        self.assertEqual(d._citation_pdf_urls(p, doi), [])
+        self.assertEqual(d.article.pdf._citation_pdf_urls(p, doi), [])
 
     def test_an_open_journal_systems_galley_file_is_the_pdf_and_its_view_page_is_not(self):
         # Via Medica's journal on Open Journal Systems, a site without rules: the click on
@@ -75,18 +75,18 @@ class CandidateTests(unittest.TestCase):
         view = article + "/85203"
         download = "https://journals.viamedica.pl/rpor/article/download/107741/85203"
         d = PublisherBatchDownloader({}, profile=site_profile(doi, view))
-        self.assertTrue(d._is_pdf_candidate_url(download))
-        self.assertTrue(d._is_pdf_candidate_url(download + "/1234"))  # newer versions add the file's id
-        self.assertFalse(d._is_pdf_candidate_url(view))
-        self.assertEqual(d._citation_pdf_urls(page(article, dois=[doi], pdfs=[download]), doi), [download])
-        self.assertEqual(d._pdf_candidates(page(article, dois=[doi], pdfs=[download], links=[view, download]), doi),
+        self.assertTrue(d.article.pdf.is_pdf_candidate_url(download))
+        self.assertTrue(d.article.pdf.is_pdf_candidate_url(download + "/1234"))  # newer versions add the file's id
+        self.assertFalse(d.article.pdf.is_pdf_candidate_url(view))
+        self.assertEqual(d.article.pdf._citation_pdf_urls(page(article, dois=[doi], pdfs=[download]), doi), [download])
+        self.assertEqual(d.article.pdf.pdf_candidates(page(article, dois=[doi], pdfs=[download], links=[view, download]), doi),
                          [download])
         # The page around the PDF: its Download link names the article.
-        self.assertEqual(d._pdf_candidates(page(view, dois=[], pdfs=[], links=[download]), doi), [download])
+        self.assertEqual(d.article.pdf.pdf_candidates(page(view, dois=[], pdfs=[], links=[download]), doi), [download])
         # Another article's galley, or the citation PDF of a page naming another DOI, is not.
         other = "https://journals.viamedica.pl/rpor/article/download/109516/86964"
-        self.assertEqual(d._pdf_candidates(page(article, dois=["10.5603/rpor.109516"], pdfs=[other], links=[other]),
-                                           doi), [])
+        self.assertEqual(d.article.pdf.pdf_candidates(page(article, dois=["10.5603/rpor.109516"], pdfs=[other], links=[other]),
+                                                      doi), [])
 
     def test_copernicus_figure_pdf_is_neither_clicked_nor_downloaded_as_article(self):
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("copernicus"))
@@ -94,21 +94,21 @@ class CandidateTests(unittest.TestCase):
         article = "https://acp.copernicus.org/articles/25/5857/2025/"
         pdf = article + "acp-25-5857-2025.pdf"
         figure = article + "acp-25-5857-2025-f01-high-res.pdf"
-        self.assertFalse(d._article_pdf_link(figure, d._article_keys(article, doi), article))
-        self.assertFalse(d._is_pdf_candidate_url(article))
-        self.assertTrue(d._is_pdf_candidate_url(pdf.replace("/articles/", "/")))
-        self.assertEqual(d._pdf_candidates(page(article, dois=[doi], pdfs=[pdf], links=[figure]), doi), [pdf])
+        self.assertFalse(d.article.pdf.article_pdf_link(figure, d.article.identity.article_keys(article, doi), article))
+        self.assertFalse(d.article.pdf.is_pdf_candidate_url(article))
+        self.assertTrue(d.article.pdf.is_pdf_candidate_url(pdf.replace("/articles/", "/")))
+        self.assertEqual(d.article.pdf.pdf_candidates(page(article, dois=[doi], pdfs=[pdf], links=[figure]), doi), [pdf])
 
     def test_the_article_is_named_by_its_doi_its_pii_or_the_pages_own_id(self):
-        keys = self.d._article_keys("https://www.sciencedirect.com/science/article/pii/S0140673675900011", "10.1016/S0140-6736(75)90001-1")
+        keys = self.d.article.identity.article_keys("https://www.sciencedirect.com/science/article/pii/S0140673675900011", "10.1016/S0140-6736(75)90001-1")
         self.assertIn("s0140673675900011", keys)
         self.assertIn("10.1016/s0140-6736(75)90001-1", keys)
-        keys = self.d._article_keys("https://ieeexplore.ieee.org/document/9123456/", "10.1109/x.2020.1")
+        keys = self.d.article.identity.article_keys("https://ieeexplore.ieee.org/document/9123456/", "10.1109/x.2020.1")
         self.assertIn("9123456", keys)
-        self.assertTrue(self.d._article_pdf_link("https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=9123456", keys,
-                                                 "https://ieeexplore.ieee.org/document/9123456/"))
-        self.assertFalse(self.d._article_pdf_link("https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=9000001", keys,
-                                                  "https://ieeexplore.ieee.org/document/9123456/"))
+        self.assertTrue(self.d.article.pdf.article_pdf_link("https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=9123456", keys,
+                                                            "https://ieeexplore.ieee.org/document/9123456/"))
+        self.assertFalse(self.d.article.pdf.article_pdf_link("https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=9000001", keys,
+                                                             "https://ieeexplore.ieee.org/document/9123456/"))
 
 
 class ClickTests(unittest.TestCase):
@@ -132,7 +132,7 @@ class ClickTests(unittest.TestCase):
         return SimpleLocator([])
 
     def evaluate(self, script, *args):
-        if script == self.d._LINKS_JS:
+        if script == self.d.pdf_step._LINKS_JS:
             return self.links
         return {} if "citation_doi" in script else False  # no metadata, no gate
 
@@ -148,7 +148,7 @@ class ClickTests(unittest.TestCase):
         share = self.link("https://www.tandfonline.com/action/showLogin?uri=%2Fdoi%2Fpdf%2F" + DOI.replace("/", "%2F"), "PDF")
         cited = self.link("/doi/pdf/10.1080/00000000000000000", "PDF")  # a reference's PDF outside the list's markup
         own = self.link("/doi/pdf/" + DOI + "?needAccess=true", "Download PDF")
-        self.assertTrue(self.d._click_pdf_entry(self.page, self.result, doi=DOI))
+        self.assertTrue(self.d.pdf_step.click_pdf_entry(self.page, self.result, doi=DOI))
         own.click.assert_called_once()
         share.click.assert_not_called()
         cited.click.assert_not_called()
@@ -163,19 +163,19 @@ class ClickTests(unittest.TestCase):
                 control = self.link("/doi/pdf/" + DOI)
                 control.evaluate.side_effect = error
                 with self.assertRaises(type(error)) as caught:
-                    self.d._click_pdf_entry(self.page, self.result, doi=DOI)
+                    self.d.pdf_step.click_pdf_entry(self.page, self.result, doi=DOI)
                 self.assertIs(caught.exception, error)
                 control.click.assert_not_called()
 
     def test_terminal_error_in_last_script_is_not_a_missing_pdf_button(self):
         error = BrowserUnresponsive("original PDF script stalled")
         self.page.evaluate.side_effect = error
-        with patch.object(self.d, "_bound_pdf_urls", return_value=[]), \
-                patch.object(self.d, "_metadata_pdf_urls", return_value=[]), \
-                patch.object(self.d, "_access_gate_visible", return_value=False), \
-                patch.object(self.d, "_click_article_link", return_value=False):
+        with patch.object(self.d.article.pdf, "bound_pdf_urls", return_value=[]), \
+                patch.object(self.d.article.pdf, "metadata_pdf_urls", return_value=[]), \
+                patch.object(self.d.webpage.access, "access_gate_visible", return_value=False), \
+                patch.object(self.d.pdf_step, "_click_article_link", return_value=False):
             with self.assertRaises(BrowserUnresponsive) as caught:
-                self.d._click_pdf_entry(self.page, self.result, doi=DOI)
+                self.d.pdf_step.click_pdf_entry(self.page, self.result, doi=DOI)
         self.assertIs(caught.exception, error)
         self.page.evaluate.assert_called_once()
 
@@ -211,7 +211,7 @@ class DynamicLinkBrowserTests(unittest.TestCase):
                         return getattr(p, name)
                     def evaluate(self, script, *args):
                         result = p.evaluate(script, *args)
-                        if script == d._LINKS_JS:
+                        if script == d.pdf_step._LINKS_JS:
                             p.evaluate("""() => {
                                 document.body.prepend(document.querySelector('#gateway'));
                                 const duplicate = document.querySelector('#pdf').cloneNode(true);
@@ -220,7 +220,7 @@ class DynamicLinkBrowserTests(unittest.TestCase):
                             }""")
                         return result
                 result = DownloadResult(doi=DOI, status="failed")
-                self.assertTrue(d._click_article_link(ReorderingPage(), result, lambda url: url == PDF,
+                self.assertTrue(d.pdf_step._click_article_link(ReorderingPage(), result, lambda url: url == PDF,
                                                        "current-doi-pdf-link", drop_download=False))
                 self.assertEqual(p.locator("body").get_attribute("data-clicked"), "pdf")
             finally:

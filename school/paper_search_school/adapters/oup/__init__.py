@@ -14,13 +14,29 @@ from __future__ import annotations
 import re
 import time
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urlparse, urlunparse
 
 from ...browser.driver import is_driver_error
 from ...engine.batch_common import AWAY_WAIT_SEC, open_page
-from ...engine.router import _append_oxford_candidates
+from ...engine.router import _append_candidate, _clean
 from ..base import PublisherAdapter, SupplementLink, register
 from ..platforms.silverchair import SILVERCHAIR_FULLTEXT_IMAGES_JS, SILVERCHAIR_FULLTEXT_SHOWN_JS
+
+
+def _append_oxford_candidates(candidates: list[str], doi: str, source_url: str) -> None:
+    parsed = urlparse(_clean(source_url))
+    host = (parsed.hostname or "").lower()
+    source_path = parsed.path.rstrip("/")
+    if parsed.scheme not in {"http", "https"} or not host.endswith("academic.oup.com"):
+        return
+    # An advance article's PDF is under advance-article-pdf.
+    match = re.match(r"^/(?P<journal>[^/]+)/(?P<kind>advance-article|article)/(?P<rest>.+)$", source_path, flags=re.IGNORECASE)
+    if not match:
+        return
+    suffix = doi.rsplit("/", 1)[-1] if "/" in doi else doi
+    pdf_path = f"/{match.group('journal')}/{match.group('kind').lower()}-pdf/{match.group('rest')}/{suffix}.pdf"
+    _append_candidate(candidates, urlunparse((parsed.scheme, parsed.netloc, pdf_path, "", "", "")))
+
 
 HOST = "academic.oup.com"
 CDN_HOST = "watermark02.silverchair.com"
@@ -70,7 +86,7 @@ class OUPAdapter(PublisherAdapter):
         parsed = urlparse(url)
         path = unquote(parsed.path).lower()
         if (parsed.scheme != "https" or parsed.hostname != HOST
-                or not _PDF.match(path) or not path.endswith(".pdf") or self.d._is_supplementary_url(url)):
+                or not _PDF.match(path) or not path.endswith(".pdf") or self.ctx.article.pdf.is_supplementary_url(url)):
             return False
         if not doi:
             return True
@@ -96,7 +112,7 @@ class OUPAdapter(PublisherAdapter):
         return (len(parts) == 3
                 and parsed.scheme == "https" and parsed.hostname == CDN_HOST
                 and unquote(parsed.path).lower().rsplit("/", 1)[-1] == parts[2] + ".pdf"
-                and not self.d._is_supplementary_url(url))
+                and not self.ctx.article.pdf.is_supplementary_url(url))
 
     def supplement_links(self, page: Any, doi: str) -> list[SupplementLink] | None:
         """The "Supplementary data" files on Silverchair's CDN, whose path names the
@@ -117,58 +133,56 @@ class OUPAdapter(PublisherAdapter):
             links.append(SupplementLink(target._replace(fragment="").geturl(), f"{name} {row.get('label') or ''}".strip()))
         return links
 
-    def open_institution_entry(self, page: Any, result: Any) -> bool | None:
+    def open_institution_entry(self, page: Any, result: Any, login: Any) -> bool | None:
         # The generic ancestor-text matcher can click the Oxford logo
         # inside a header containing institution text, sending us home.
         for control in page.locator(_ENTRY).all():
             if control.is_visible(timeout=1_500):
                 control.click(timeout=10_000, no_wait_after=True)
                 if result is not None:
-                    self.d._event(result, "sso_entry_clicked", "oxford-institution-control")
+                    self.ctx.article.events.event(result, "sso_entry_clicked", "oxford-institution-control")
                 return True
         return False
 
     # --- sign-in ----------------------------------------------------------------
 
-    def ensure_login(self, page: Any, result: Any) -> bool | None:
+    def ensure_login(self, page: Any, result: Any, login: Any) -> bool | None:
         """Open the article within ``login_timeout_sec``, then the PDF first or the
         sign-in, whose own deadline starts with its first attempt (``complete_login``)."""
-        d = self.d
-        opened_by = time.monotonic() + d.login_timeout_sec
+        opened_by = time.monotonic() + self.ctx.settings.login_timeout_sec
         try:
             open_page(page, result.article_url,
-                      timeout_ms=max(1, min(60_000, int(d.login_timeout_sec * 1000))))
+                      timeout_ms=max(1, min(60_000, int(self.ctx.settings.login_timeout_sec * 1000))))
         except Exception as exc:
             if not self.retryable_navigation_error(exc):
                 raise
-            d._event(result, "login_navigation_interrupted", type(exc).__name__)
-            return self.complete_login(page, result)
+            self.ctx.article.events.event(result, "login_navigation_interrupted", type(exc).__name__)
+            return self.complete_login(page, result, login)
         time.sleep(min(1, max(0, opened_by - time.monotonic())))
         if time.monotonic() >= opened_by:
             result.reason = "login_timeout"
             return False
-        d._wait_past_redirect_page(page, result)
-        d._raise_on_publisher_content_error(page)
-        if not d._wait_for_challenge(page, result, deadline=time.time() + max(0, opened_by - time.monotonic())):
+        login.wait_past_redirect_page(page, result)
+        self.ctx.webpage.kinds.raise_on_publisher_content_error(page)
+        if not login.wait_for_challenge(page, result, deadline=time.time() + max(0, opened_by - time.monotonic())):
             return False
-        d._note_article_host(page)  # the site the article opened on, as the engine's own flow keeps it
-        d._raise_on_publisher_content_error(page)
-        d._dismiss_cookie_banners(page, result)
-        if d._institution_pdf_entitlement_missing(page):
+        self.ctx.article.places.note_article_host(page)  # the site the article opened on, as the engine's own flow keeps it
+        self.ctx.webpage.kinds.raise_on_publisher_content_error(page)
+        self.ctx.webpage.controls.dismiss_cookie_banners(page, result)
+        if self.ctx.webpage.access.institution_pdf_entitlement_missing(page):
             return False
-        if d._pdf_first_unless_signed_out(page, result):
+        if self.ctx.webpage.access.pdf_first_unless_signed_out(page, result):
             return True
-        return d._complete_login_from_current_page(page, result)
+        return login.complete_login_from_current_page(page, result)
 
     def login_state(self, page: Any, deadline: float | None = None) -> str:
         """Observe once with a bounded read; return only a fixed category."""
-        d = self.d
         if page.is_closed():
             return "login_page_closed"
-        d._raise_on_publisher_access_blocked(page)
+        self.ctx.webpage.kinds.raise_on_publisher_access_blocked(page)
         budget = 750 if deadline is None else max(1, min(750, int((deadline - time.monotonic()) * 1000)))
         text = page.locator("body").inner_text(timeout=budget)[:12_000].lower()
-        title = d._title(page).lower()
+        title = self.ctx.webpage.controls.title(page).lower()
         challenge_selectors = (
             'iframe[src*="challenges.cloudflare.com"]:visible, '
             'iframe[src*="recaptcha"]:visible, iframe[src*="hcaptcha"]:visible, '
@@ -206,13 +220,13 @@ class OUPAdapter(PublisherAdapter):
         if human_form:
             return "human_login"
         host = (urlparse(str(page.url)).hostname or "").lower()
-        if d._is_success_article_url(str(page.url)):
+        if self.ctx.article.identity.is_success_article_url(str(page.url)):
             # After the school's login a denial ends the item as not subscribed
             # (Brain 1968, AJE 1985: the school chosen three times, 2026-11-02).
-            if d._institution_pdf_entitlement_missing(page):
+            if self.ctx.webpage.access.institution_pdf_entitlement_missing(page):
                 return "institution_pdf_entitlement_missing"
             # An empty page retaining an article URL is not a successful return.
-            if not d._looks_logged_out(page) and page.locator("h1.wi-article-title").is_visible():
+            if not self.ctx.webpage.access.looks_logged_out(page) and page.locator("h1.wi-article-title").is_visible():
                 return "article_ready"
         if host != HOST and any(
                 frame.locator('input:not([type="hidden"]):not([type="submit"]):not([type="button"]):visible, select:visible').count()
@@ -254,13 +268,12 @@ class OUPAdapter(PublisherAdapter):
         for control in page.locator(_ENTRY).all():
             if control.is_visible():
                 control.click(timeout=self.action_timeout(deadline), no_wait_after=True)
-                self.d._event(result, "sso_entry_clicked", "oxford-institution-control")
+                self.ctx.article.events.event(result, "sso_entry_clicked", "oxford-institution-control")
                 return True
         return False
 
-    def complete_login(self, page: Any, result: Any) -> bool | None:
+    def complete_login(self, page: Any, result: Any, login: Any) -> bool | None:
         """Initial attempt plus two retries, on one page and one total deadline."""
-        d = self.d
         max_attempts = 3
         if result.reason in _STOP:
             return False
@@ -268,11 +281,11 @@ class OUPAdapter(PublisherAdapter):
         if not hasattr(result, "_oxford_login_deadline"):
             # From the first attempt: set when the article opened, the PDF tried
             # first (40-90 s) took that much of the user's time (review 2026-11-02).
-            result._oxford_login_deadline = time.monotonic() + d.login_timeout_sec
+            result._oxford_login_deadline = time.monotonic() + self.ctx.settings.login_timeout_sec
         if not hasattr(result, "_oxford_login_attempt"):
             result._oxford_login_attempt = 1
-            d._event(result, "sso_start", "oxford")
-            d._event(result, "login_attempt_started", "1/3")
+            self.ctx.article.events.event(result, "sso_start", "oxford")
+            self.ctx.article.events.event(result, "login_attempt_started", "1/3")
         deadline = result._oxford_login_deadline
         attempt = result._oxford_login_attempt
         last_marker = None
@@ -281,17 +294,17 @@ class OUPAdapter(PublisherAdapter):
         pending_retry = ""
         waiting = None  # (since, page marker) while the page is the user's
         clicked_at, reclicks = 0.0, 0  # the control's last click, and its clicks again
-        with d._login_wait_budget(result, "_oxford_login_deadline", deadline, time.monotonic) as wait:
+        with login.login_wait_budget(result, "_oxford_login_deadline", deadline, time.monotonic) as wait:
             while time.monotonic() < wait.deadline:
                 deadline = wait.deadline
                 try:
-                    d._check_user_decision(result, page)
-                    state = self.login_state(page, deadline)
+                    login.check_user_decision(result, page)
+                    state, pending_retry = self.login_state(page, deadline), _after_a_read(pending_retry)
                     deadline = wait.deadline
                     if time.monotonic() >= deadline:
                         break
-                    user_step = state == "human_login" or (state == "institution_chooser" and d._users_login_step(page))
-                    if state == "human_login" and d._school_side_steps(page, result):
+                    user_step = state == "human_login" or (state == "institution_chooser" and self.ctx.webpage.kinds.users_login_step(page))
+                    if state == "human_login" and login.school_side_steps(page, result):
                         # The school's consent agreed to, or its sign-in filled in: as on every
                         # publisher's way (SAMS Sigma for a school tested, 2026-11-19: its 信息释放 waited).
                         last_progress_at = time.monotonic()
@@ -303,11 +316,11 @@ class OUPAdapter(PublisherAdapter):
                     deadline = wait.deadline
                     message = ("请在浏览器窗口选择学校并完成机构登录" if state == "institution_chooser"
                                else "请在浏览器窗口完成机构登录") if user_step else ""
-                    d._set_login_attention(result, message, time.time() + deadline - time.monotonic(), page=page)
+                    login.set_login_attention(result, message, time.time() + deadline - time.monotonic(), page=page)
                     parsed = urlparse(str(page.url))
                     marker = (state, parsed.hostname, parsed.path)
                     if marker != last_marker:
-                        d._event(result, "login_observed", state)
+                        self.ctx.article.events.event(result, "login_observed", state)
                         last_marker = marker
                         last_progress_at = time.monotonic()
                         action_done = False
@@ -318,32 +331,32 @@ class OUPAdapter(PublisherAdapter):
                                  "institution_not_registered", "institution_pdf_entitlement_missing",
                                  "publisher_temporarily_unavailable"}:
                         result.reason = state
-                        d._event(result, "login_stopped", state)
+                        self.ctx.article.events.event(result, "login_stopped", state)
                         return False
                     if state in {"verification", "human_login", "institution_chooser"}:
                         # A stale redirect timer must never reload a human form.
                         pending_retry = ""
                         last_progress_at = time.monotonic()
                         if state == "institution_chooser":
-                            d._select_institution(page, result)
+                            login.select_institution(page, result)
                             if getattr(result, "_institution_not_listed", False):
                                 # The publisher's list has no entry for the school: the login
                                 # ends at once, as everywhere (SAMS Sigma's list, 2026-11-17:
                                 # the finding repeated each second until the wait ran out).
                                 result.reason = "institution_federation_unavailable"
-                                d._event(result, result.reason, "the school is not in the publisher's institution list")
+                                self.ctx.article.events.event(result, result.reason, "the school is not in the publisher's institution list")
                                 return False
                         if wait.paused:
                             waiting = None
-                        if d._user_away and not wait.paused:
+                        if login.user_away and not wait.paused:
                             # The user seems away: as everywhere, a page of theirs on
                             # which nothing moves and nothing is typed ends the article.
                             if waiting is None or waiting[1] != marker:
                                 waiting = (time.monotonic(), marker)
                             elif time.monotonic() - waiting[0] >= AWAY_WAIT_SEC:
-                                d._wait_ran_out(result)
+                                login.wait_ran_out(result)
                                 result.reason = "login_timeout"
-                                d._event(result, "login_stopped", result.reason)
+                                self.ctx.article.events.event(result, "login_stopped", result.reason)
                                 return False
                     else:
                         if state == "transient_error":
@@ -355,9 +368,9 @@ class OUPAdapter(PublisherAdapter):
                         if pending_retry:
                             if attempt >= max_attempts:
                                 result.reason = "login_retries_exhausted"
-                                d._event(result, "login_stopped", result.reason)
+                                self.ctx.article.events.event(result, "login_stopped", result.reason)
                                 return False
-                            d._event(result, "login_retry_wait", f"{attempt + 1}/3")
+                            self.ctx.article.events.event(result, "login_retry_wait", f"{attempt + 1}/3")
                             page.wait_for_timeout(min(3_000 * attempt, max(1, int((deadline - time.monotonic()) * 1000))))
                             if time.monotonic() >= deadline:
                                 break
@@ -371,7 +384,7 @@ class OUPAdapter(PublisherAdapter):
                                 continue
                             attempt += 1
                             result._oxford_login_attempt = attempt
-                            d._event(result, "login_attempt_started", f"{attempt}/3")
+                            self.ctx.article.events.event(result, "login_attempt_started", f"{attempt}/3")
                             pending_retry = ""
                             last_progress_at = time.monotonic()
                             action_done = False
@@ -395,20 +408,27 @@ class OUPAdapter(PublisherAdapter):
                 except Exception as exc:
                     if page.is_closed():
                         result.reason = "login_page_closed"
-                        d._event(result, "login_stopped", result.reason)
+                        self.ctx.article.events.event(result, "login_stopped", result.reason)
                         return False
                     # Only browser navigation/timeouts are retryable. Programming
                     # errors must retain the normal unexpected_error path.
                     if not self.retryable_navigation_error(exc):
                         raise
-                    d._event(result, "login_navigation_interrupted", type(exc).__name__)
+                    self.ctx.article.events.event(result, "login_navigation_interrupted", type(exc).__name__)
                     pending_retry = "navigation_error"
                     remaining = int((deadline - time.monotonic()) * 1000)
                     if remaining > 0:
                         page.wait_for_timeout(min(1_000, remaining))
             result.reason = "login_timeout"
-            d._event(result, "login_stopped", result.reason)
+            self.ctx.article.events.event(result, "login_stopped", result.reason)
             return False
+
+
+def _after_a_read(pending_retry: str) -> str:
+    """The retry still owed once a read of the page answers: a read cut while the page loaded is none, the page is read
+    as it is now (wintest47, BJS's files: each of three openings cut a read or three while it loaded, and each was opened
+    again so, its institution entry never clicked: login_retries_exhausted)."""
+    return "" if pending_retry == "navigation_error" else pending_retry
 
 
 @register

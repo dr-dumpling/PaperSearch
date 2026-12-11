@@ -8,7 +8,9 @@ import pytest
 
 from paper_search_school.adapters.base import SupplementLink
 from paper_search_school.engine.batch import PublisherBatchDownloader
+from tests.support.components import stand_in_article
 from paper_search_school.engine.page_supplements import listed_files
+from paper_search_school.engine.supplements import Supplements
 
 DOI = "10.1084/jem.20260506"
 CDN = "https://cdn.rupress.org/rup/content_public/journal/jem/223/11/10.1084_jem.20260506/1/"
@@ -49,14 +51,14 @@ def test_another_articles_page_lists_nothing():
 
 def downloader(own, figshare):
     d = SimpleNamespace(adapter=SimpleNamespace(supplement_links=lambda *args: own), events=[])
-    d._event = lambda result, state, detail: d.events.append((state, detail))
+    d.article = stand_in_article(event=lambda result, state, detail: d.events.append((state, detail)))
     return d
 
 
 def settled(d, rows, figshare, monkeypatch, result=object()):
     from paper_search_school.adapters.platforms import figshare as module
     monkeypatch.setattr(module, "supplement_links", lambda page, doi: figshare)
-    return PublisherBatchDownloader._settled_supplement_links(d, page(rows), DOI, result)
+    return Supplements._settled_supplement_links(d, page(rows), DOI, result)
 
 
 def test_a_site_without_a_rule_gets_its_listed_files_and_sets_the_unbound_dataset_aside(monkeypatch):
@@ -95,3 +97,25 @@ def test_real_dom_supplementary_parts():
             assert [link.url for link in listed_files(browser_page, DOI)] == [table(1), table(2)]
         finally:
             browser.close()
+
+
+def test_a_shared_resource_that_could_not_be_read_beside_the_pages_own_files_is_no_file_missing(monkeypatch):
+    # PLOS (Windows, 2026-12-10): Figshare's API refused this network (HTTP 403); its own S files all saved, every
+    # paper was said 附录未下全 · 被网站拦截 for the Figshare resource. Recorded, not listed as a file.
+    own = [SupplementLink(table(1), "Table S1")]
+    refused = SupplementLink(FIGSHARE, "Figshare supplementary material", error="figshare_http_403")
+    taken = SupplementLink("https://api.figshare.com/v2/file/download/123", "S2.xlsx")
+    d = downloader(own, None)
+    links = settled(d, [], [refused, taken], monkeypatch)
+    assert [link.url for link in links] == [table(1), taken.url]
+    assert d.events == [("supplements_external_unread", f"figshare_http_403 {FIGSHARE}")]
+
+
+def test_a_shared_resource_that_could_not_be_read_is_said_when_the_page_lists_none_of_its_own(monkeypatch):
+    # The files there alone (AIP's Figshare deposits): missing, the repository's refusal the reason.
+    refused = SupplementLink(FIGSHARE, "Figshare supplementary material", error="figshare_http_403")
+    for own in (None, []):
+        d = downloader(own, None)
+        links = settled(d, [], [refused], monkeypatch)
+        assert [(link.url, link.error) for link in links] == [(FIGSHARE, "figshare_http_403")]
+        assert d.events == []

@@ -1,9 +1,26 @@
 import axios from 'axios';
 import { PaperFactory } from '../models/Paper.js';
-import { PaperSource } from './PaperSource.js';
+import { PaperSource, withSearchInfo, yearRange, fourDigits } from './PaperSource.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
 /** OPENALEX_API_KEY, optional: a larger daily allowance. */
 const openAlexAuth = () => (process.env.OPENALEX_API_KEY ? { api_key: process.env.OPENALEX_API_KEY } : {});
+/**
+ * OpenAlex refuses (429) once the day's allowance is spent: without a key 0.1 USD a day at 0.001 a
+ * search, about 100 searches; a free key gives ten times that (its `x-ratelimit-*` headers and
+ * docs.openalex.org, Authentication, 2026-12-07). Said in words, not as a bare rate limit.
+ */
+export function openAlexAllowanceSpent(error) {
+    const response = error?.response;
+    if (response?.status !== 429)
+        return undefined;
+    const headers = response.headers || {};
+    const left = Number(headers['x-ratelimit-remaining-usd'] ?? headers['x-ratelimit-remaining']);
+    if (!Number.isFinite(left) || left > 0)
+        return undefined;
+    return process.env.OPENALEX_API_KEY
+        ? "openalex: today's allowance of the API key is used up; it starts again at midnight UTC"
+        : "openalex: today's free allowance is used up (about 100 searches a day without a key; a free OPENALEX_API_KEY gives ten times as many); it starts again at midnight UTC";
+}
 export class OpenAlexSearcher extends PaperSource {
     client;
     constructor() {
@@ -24,27 +41,47 @@ export class OpenAlexSearcher extends PaperSource {
             fullText: false,
             citations: true,
             requiresApiKey: false,
-            supportedOptions: ['maxResults', 'year']
+            supportedOptions: ['maxResults', 'year', 'author', 'sortBy']
         };
     }
     async search(query, options = {}) {
         try {
+            // Relevance over the full record unless the newest or the most cited are asked for. Those lists
+            // match the title and abstract only: over the full text, the most cited for "stock return
+            // predictability" were mutual funds, policy uncertainty and political science (2026-12-07).
+            const ordered = options.sortBy === 'date' || options.sortBy === 'citations';
             const params = {
                 ...openAlexAuth(),
-                search: query,
-                per_page: Math.min(options.maxResults || 10, 200)
+                ...(ordered ? {} : { search: query }),
+                per_page: Math.min(options.maxResults || 10, 200),
+                ...(options.sortBy === 'date' ? { sort: 'publication_date:desc' } : {}),
+                ...(options.sortBy === 'citations' ? { sort: 'cited_by_count:desc' } : {})
             };
-            if (options.year) {
-                const year = options.year.match(/^\d{4}$/)?.[0];
-                if (year) {
-                    params.filter = `from_publication_date:${year}-01-01,to_publication_date:${year}-12-31`;
-                }
+            // A comma separates filters and `|` means "or" in a filter's value.
+            const filterText = (text) => text.replace(/[,|]/g, ' ').replace(/\s+/g, ' ').trim();
+            const filters = ordered ? [`title_and_abstract.search:${filterText(query)}`] : [];
+            // The author as the paper names them ("David J. Hunter", "D.J. Hunter"): a surname or a full
+            // name. It was not sent before 2026-12-08, and the papers were anyone's.
+            if (options.author && filterText(options.author))
+                filters.push(`raw_author_name.search:${filterText(options.author)}`);
+            // `2020`, `2018-2022`, or `2018-` (from 2018 on).
+            const years = yearRange(options.year);
+            if (years) {
+                const [from, to] = years;
+                filters.push(`from_publication_date:${fourDigits(from)}-01-01`, ...(to === undefined ? [] : [`to_publication_date:${fourDigits(to)}-12-31`]));
             }
+            if (filters.length)
+                params.filter = filters.join(',');
             const response = await this.client.get('', { params });
             const results = Array.isArray(response.data?.results) ? response.data.results : [];
-            return results.map((item) => this.parseWork(item)).filter(Boolean);
+            const hits = Number(response.data?.meta?.count);
+            const papers = results.map((item) => this.parseWork(item)).filter(Boolean);
+            return withSearchInfo(papers, Number.isFinite(hits) ? { hits } : {});
         }
         catch (error) {
+            const spent = openAlexAllowanceSpent(error);
+            if (spent)
+                throw new Error(spent);
             this.handleHttpError(error, 'search');
         }
     }

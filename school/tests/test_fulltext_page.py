@@ -12,15 +12,17 @@ from paper_search_school.engine import fulltext_page
 from paper_search_school.engine.batch import PublisherBatchDownloader
 from paper_search_school.engine.batch_common import DownloadResult
 from paper_search_school.engine.fulltext_page import read_page, save_page, wait_stable
+from paper_search_school.engine.fulltext_reader import FulltextReader
+from tests.support.components import item_download
 
 
 class FakePage:
     """Answers the module's scripts: the fingerprint, the page's DOI, the adapter's two rules."""
 
     def __init__(self, *, doi="10.1126/science.abc1234", shown=True, images=(), fingerprints=("1:2:0",),
-                 url="https://www.science.org/doi/10.1126/science.abc1234", pdf_only="", mathjax=("",), formulas=()):
+                 url="https://www.science.org/doi/10.1126/science.abc1234", pdf_only="", mathjax=("",), formulas=(), preview=""):
         self.url = url
-        self.doi, self.shown, self.images, self.pdf_only = doi, shown, list(images), pdf_only
+        self.doi, self.shown, self.images, self.pdf_only, self.preview = doi, shown, list(images), pdf_only, preview
         self.formulas = list(formulas)
         self.mathjax = list(mathjax)
         self.scripts = []
@@ -44,6 +46,8 @@ class FakePage:
             return self.doi
         if "open or download the pdf" in script:
             return self.pdf_only
+        if script == fulltext_page.PREVIEW_NOTICE_JS:
+            return self.preview
         if "usual body containers" in script or "sizes.join" in script:
             return "www.science.org #body=-"
         if "outerHTML" in script:
@@ -233,6 +237,25 @@ class ReadPageTests(unittest.TestCase):
         self.assertIsNotNone(read)
         self.assertNotIn("withheld", sample.scripts)
 
+    def test_a_page_asking_this_reader_to_sign_in_to_read_it_is_a_paywall_at_once(self):
+        # A site's preview (wintest33, 2026-12-08): each section cut short under "Access restricted. Please log in or start
+        # a trial to view this content."; its 3000-odd characters passed the general rule. Any site, whatever its scripts.
+        notice = " Access restricted.\n Please log in or start a trial to view this content. "
+        for adapter in (ADAPTER, SimpleNamespace(fulltext_shown_js=None, fulltext_images_js=None)):
+            with self.subTest(own_scripts=bool(adapter.fulltext_shown_js)):
+                page = FakePage(preview=notice)
+                read, why = read_page(page, page.doi, adapter)
+                self.assertIsNone(read)
+                self.assertEqual(why, "fulltext_denied: Access restricted. Please log in or start a trial to view this content. "
+                                      "(www.science.org #body=-)")  # the body's sizes: what the page showed beside it
+                self.assertNotIn("shown", page.scripts)
+        # Without the notice the page is read as before; a maintainer's sample is read whatever it says.
+        self.assertIsNotNone(read_page(FakePage(), "10.1126/science.abc1234", ADAPTER)[0])
+        with mock.patch.object(fulltext_page, "_SAMPLE_SHOWN_JS", "shown"):
+            sample = FakePage(preview=notice)
+            self.assertIsNotNone(read_page(sample, sample.doi, ADAPTER, sample=True)[0])
+        self.assertNotIn(fulltext_page.PREVIEW_NOTICE_JS, sample.scripts)
+
     def test_a_maintainers_sample_is_kept_even_when_the_general_rule_sees_no_full_text(self):
         with mock.patch.object(fulltext_page, "_SAMPLE_SHOWN_JS", "shown"), \
              mock.patch.object(fulltext_page, "_SAMPLE_IMAGES_JS", "images"), \
@@ -330,6 +353,18 @@ class SavePageTests(unittest.TestCase):
                              [("f3.jpg", "http_403"), ("f4.jpg", "not_an_image"), ("f5.jpg", "ConnectionError")])
             self.assertTrue(all(response.disposed for response in answers.values()))
 
+    def test_says_what_the_sites_preparation_did(self):
+        # wintest46: a BMJ page's Markdown said a table was missing, not which or why.
+        class Request:
+            def get(self, url, *, timeout):
+                raise AssertionError("no image to fetch")
+
+        read = {"html": "<!DOCTYPE html>\n<html></html>", "url": "https://x.org/doi/10.1/x", "image_urls": []}
+        with tempfile.TemporaryDirectory() as out:
+            self.assertEqual(save_page({**read, "prepared": "1/2 tables; T2 http 403"}, Path(out), "10.1/x", Request())["prepared"],
+                             "1/2 tables; T2 http 403")
+            self.assertNotIn("prepared", save_page(read, Path(out), "10.1/y", Request()))
+
     def test_fetches_the_formulas_images_after_the_figures_and_lists_them_apart(self):
         asked = []
         answers = {"https://x.org/cms/f1.jpg": Response(), "https://x.org/cms/eq1.gif": Response(content_type="image/gif"),
@@ -384,8 +419,8 @@ class RememberPageTests(unittest.TestCase):
         result = DownloadResult(doi="10.1126/science.abc1234", status="started")
         exhausted = watchdog.BrowserBudgetExhausted("fulltext_page exhausted its page budget")
         with mock.patch.object(fulltext_page, "read_page", side_effect=exhausted):
-            downloader._remember_fulltext_page(SimpleNamespace(url="https://www.science.org/doi/10.1126/science.abc1234"),
-                                               "10.1126/science.abc1234", result)
+            downloader.fulltext_reader.remember_fulltext_page(SimpleNamespace(url="https://www.science.org/doi/10.1126/science.abc1234"),
+                                                              "10.1126/science.abc1234", result)
         self.assertEqual([event.get("detail") for event in result.events if event.get("state") == "fulltext_page_not_saved"],
                          ["time_limit"])
         self.assertIsNone(getattr(result, "_fulltext_read", None))
@@ -404,7 +439,7 @@ class RememberPageTests(unittest.TestCase):
         result = DownloadResult(doi="10.1109/tpami.2026.1", status="started")
         page = self.page()
         with mock.patch.object(fulltext_page, "read_page", return_value=({"html": "x", "url": page.url, "image_urls": []}, "")):
-            downloader._remember_fulltext_page(page, "10.1109/tpami.2026.1", result)
+            downloader.fulltext_reader.remember_fulltext_page(page, "10.1109/tpami.2026.1", result)
         self.assertEqual(result._fulltext_session, {"user_agent": "Fixture Browser", "cookies": page.context.cookies()})
 
     def test_a_read_cut_by_the_page_moving_on_is_read_once_more(self):
@@ -422,7 +457,7 @@ class RememberPageTests(unittest.TestCase):
             downloader = PublisherBatchDownloader({"fulltext": True}, profile=get_publisher_profile("ieee"))
             result = DownloadResult(doi=doi, status="started")
             with mock.patch.object(fulltext_page, "read_page", side_effect=list(answers)) as reading:
-                downloader._remember_fulltext_page(page, doi, result)
+                downloader.fulltext_reader.remember_fulltext_page(page, doi, result)
             return result, reading.call_count
 
         result, reads = remember(cut, read)
@@ -451,13 +486,51 @@ class RememberPageTests(unittest.TestCase):
         page = SimpleNamespace(url="https://www.pnas.org/doi/10.1073/pnas.2608608123")
         for closed, said in (("GET ACCESS", "fulltext_denied: GET ACCESS"), ("", "fulltext_not_shown: www.pnas.org main=4000")):
             downloader = PublisherBatchDownloader({"fulltext": True}, profile=get_publisher_profile("pnas"))
-            downloader._page_closed = mock.Mock(return_value=closed)
+            downloader.webpage.kinds.gateway_error_text = mock.Mock(return_value="")
+            downloader.fulltext_reader._page_closed = mock.Mock(return_value=closed)
             result = DownloadResult(doi="10.1073/pnas.2608608123", status="started")
             with mock.patch.object(fulltext_page, "read_page", return_value=(None, "fulltext_not_shown: www.pnas.org main=4000")):
-                downloader._remember_fulltext_page(page, "10.1073/pnas.2608608123", result)
+                downloader.fulltext_reader.remember_fulltext_page(page, "10.1073/pnas.2608608123", result)
             self.assertEqual([e.get("detail") for e in result.events if e.get("state") == "fulltext_page_not_saved"], [said])
             # Either way the school's login may be what is missing: the page is read again after it.
-            self.assertTrue(downloader._fulltext_hidden(result))
+            self.assertTrue(downloader.fulltext_reader.fulltext_hidden(result))
+
+    def test_the_sites_error_page_in_place_of_the_article_is_the_sites_fault_for_now(self):
+        # Windows, 2026-12-11: a page titled "Error" at the article's address was said 文章页没有正文; the site's fault
+        # for now (publisher_temporarily_unavailable), and no school login can show its text.
+        from paper_search_school.engine.batch import PublisherBatchDownloader
+        from paper_search_school.engine.batch_common import DownloadResult
+        from paper_search_school.publishers.profiles import get_publisher_profile
+
+        page = SimpleNamespace(url="https://www.pnas.org/doi/10.1073/pnas.2608608123")
+        downloader = PublisherBatchDownloader({"fulltext": True}, profile=get_publisher_profile("pnas"))
+        downloader.webpage.kinds.gateway_error_text = mock.Mock(return_value="Error | /doi/10.1073/pnas.2608608123 | An error occurred")
+        downloader.fulltext_reader._page_closed = mock.Mock(return_value="GET ACCESS")
+        result = DownloadResult(doi="10.1073/pnas.2608608123", status="started")
+        with mock.patch.object(fulltext_page, "read_page", return_value=(None, "fulltext_not_shown: www.pnas.org main=-")):
+            downloader.fulltext_reader.remember_fulltext_page(page, "10.1073/pnas.2608608123", result)
+        self.assertEqual([e.get("detail") for e in result.events if e.get("state") == "fulltext_page_not_saved"],
+                         ["publisher_temporarily_unavailable: Error | /doi/10.1073/pnas.2608608123 | An error occurred"])
+        downloader.fulltext_reader._page_closed.assert_not_called()
+        self.assertFalse(downloader.fulltext_reader.fulltext_hidden(result))
+        from paper_search_school.engine.bridge import _page_not_saved
+        self.assertEqual(_page_not_saved(result), "publisher_temporarily_unavailable")
+
+    def test_the_sites_own_signed_out_rule_says_closed_in_a_language_the_shared_rules_do_not_read(self):
+        # A site's page in another language (2026-12-10: 访问受限。请登录或开始试用以查看此内容。 under each section). The shared
+        # rules read English; the site's own rule for its signed-out page (looks_logged_out) says it in any language.
+        from paper_search_school.publishers.profiles import get_publisher_profile
+
+        page = SimpleNamespace(url="https://www.pnas.org/doi/10.1073/pnas.2608608123")
+        snap = SimpleNamespace(lines=["访问受限。请登录或开始试用以查看此内容。"], probe={}, text="访问受限。请登录或开始试用以查看此内容。")
+        downloader = PublisherBatchDownloader({"fulltext": True}, profile=get_publisher_profile("pnas"))
+        reader = downloader.fulltext_reader
+        for says, closed in ((True, f"{type(reader.adapter).__name__}: shown without access"), (None, ""), (False, "")):
+            with self.subTest(says=says):
+                with mock.patch.object(reader.webpage.access, "access_snapshot", return_value=snap), \
+                        mock.patch.object(type(reader.adapter), "looks_logged_out", return_value=says) as rule:
+                    self.assertEqual(reader._page_closed(page), closed)
+                rule.assert_called_once()
 
 
 class SaveAfterTheBrowserStoppedTests(unittest.TestCase):
@@ -482,10 +555,12 @@ class SaveAfterTheBrowserStoppedTests(unittest.TestCase):
                                  "image_urls": [self.IMAGE]}
         if kept:
             result._fulltext_session = kept
-        downloader = mock.MagicMock(config={"fulltext": True}, _context_proxy={})
+        downloader = mock.MagicMock()
+        downloader.browser_session.context_proxy = {}
+        downloader.article.settings.config = {"fulltext": True}
         downloader.fetch_one.return_value = result
-        downloader._event.side_effect = lambda item, state, detail="": item.events.append({"state": state, "detail": detail})
-        context = downloader._launch_context.return_value
+        downloader.article.events.event.side_effect = lambda item, state, detail="": item.events.append({"state": state, "detail": detail})
+        context = downloader.browser_session.launch_context.return_value
         context.new_page.side_effect = watchdog.BrowserOperationTimeout("_capture_pdf exceeded its page budget")
         asked = []
 
@@ -532,9 +607,9 @@ class LoginForThePageTests(unittest.TestCase):
 
     def downloader(self, login_done: bool):
         downloader = PublisherBatchDownloader({"fulltext": True}, profile=SimpleNamespace(name="Wiley", article_url=lambda doi: f"https://onlinelibrary.wiley.com/doi/{doi}"))
-        downloader._school_login_done = mock.Mock(return_value=login_done)
-        downloader._complete_login_from_current_page = mock.Mock(return_value=True)
-        downloader._remember_fulltext_page = mock.Mock()
+        downloader.article.places.school_login_done = mock.Mock(return_value=login_done)
+        downloader.login.complete_login_from_current_page = mock.Mock(return_value=True)
+        downloader.fulltext_reader.remember_fulltext_page = mock.Mock()
         return downloader
 
     def hidden(self) -> DownloadResult:
@@ -545,15 +620,15 @@ class LoginForThePageTests(unittest.TestCase):
     def test_a_visit_for_the_page_alone_signs_in_then_reads_it_again(self):
         page = SimpleNamespace(url="https://onlinelibrary.wiley.com/doi/10.1111/apt.1")
         downloader = self.downloader(False)
-        with mock.patch("paper_search_school.engine.batch_capture.settle"):
-            downloader._fulltext_after_login_only(page, "10.1111/apt.1", self.hidden())
-        downloader._complete_login_from_current_page.assert_called_once()
-        downloader._remember_fulltext_page.assert_called_once_with(page, "10.1111/apt.1", mock.ANY)
+        with mock.patch("paper_search_school.engine.article_download.settle"):
+            item_download(downloader)._fulltext_after_login_only(page, "10.1111/apt.1", self.hidden())
+        downloader.login.complete_login_from_current_page.assert_called_once()
+        downloader.fulltext_reader.remember_fulltext_page.assert_called_once_with(page, "10.1111/apt.1", mock.ANY)
         # Signed in already, read already, or out of time: nothing more.
         for downloader, result in ((self.downloader(True), self.hidden()),
                                    (self.downloader(False), DownloadResult(doi="10.1111/apt.1", status="started"))):
-            downloader._fulltext_after_login_only(page, "10.1111/apt.1", result)
-            downloader._complete_login_from_current_page.assert_not_called()
+            item_download(downloader)._fulltext_after_login_only(page, "10.1111/apt.1", result)
+            downloader.login.complete_login_from_current_page.assert_not_called()
 
     def test_a_page_whose_text_is_in_its_pdf_is_not_read_again_after_a_login(self):
         # A one-page figure article: read, signed in for, read again, a minute for nothing,
@@ -567,20 +642,20 @@ class LoginForThePageTests(unittest.TestCase):
             return result
         page = SimpleNamespace(url="https://onlinelibrary.wiley.com/doi/10.1111/apt.1")
         downloader = self.downloader(False)
-        downloader._fulltext_after_login_only(page, "10.1111/apt.1", pdf_only())
-        downloader._complete_login_from_current_page.assert_not_called()
+        item_download(downloader)._fulltext_after_login_only(page, "10.1111/apt.1", pdf_only())
+        downloader.login.complete_login_from_current_page.assert_not_called()
         downloader = self.downloader(True)
-        downloader._fulltext_after_pdf_login(page, "10.1111/apt.1", pdf_only())
-        downloader._remember_fulltext_page.assert_not_called()
+        item_download(downloader)._fulltext_after_pdf_login(page, "10.1111/apt.1", pdf_only())
+        downloader.fulltext_reader.remember_fulltext_page.assert_not_called()
         self.assertEqual(_page_not_saved(pdf_only()), "fulltext_not_shown")
         self.assertTrue(_page_showed_no_fulltext(pdf_only()))
         # Nor is it looked at for a paywall: the reason stays.
         reader = PublisherBatchDownloader({"fulltext": True}, profile=SimpleNamespace(name="Cell"))
-        reader._page_closed = mock.Mock(return_value="GET ACCESS")
+        reader.fulltext_reader._page_closed = mock.Mock(return_value="GET ACCESS")
         result = DownloadResult(doi="10.1111/apt.1", status="started")
         with mock.patch.object(fulltext_page, "read_page", return_value=(None, pdf_only().events[0]["detail"])):
-            reader._remember_fulltext_page(page, "10.1111/apt.1", result)
-        reader._page_closed.assert_not_called()
+            reader.fulltext_reader.remember_fulltext_page(page, "10.1111/apt.1", result)
+        reader.fulltext_reader._page_closed.assert_not_called()
         self.assertEqual(result.events[-1]["detail"], pdf_only().events[0]["detail"])
 
     def test_a_pdf_visit_says_its_page_showed_no_full_text_only_when_read_so(self):
@@ -612,13 +687,13 @@ class LoginForThePageTests(unittest.TestCase):
         result = self.hidden()
         result.final_url = "https://onlinelibrary.wiley.com/doi/10.1111/apt.1?saml_referrer"
         downloader = self.downloader(True)
-        downloader._fulltext_after_pdf_login(SimpleNamespace(url="https://onlinelibrary.wiley.com/doi/epdf/10.1111/apt.1"),
-                                             "10.1111/apt.1", result)
-        self.assertEqual(downloader._remember_fulltext_page.call_args.kwargs["target"], result.final_url)
+        item_download(downloader)._fulltext_after_pdf_login(
+            SimpleNamespace(url="https://onlinelibrary.wiley.com/doi/epdf/10.1111/apt.1"), "10.1111/apt.1", result)
+        self.assertEqual(downloader.fulltext_reader.remember_fulltext_page.call_args.kwargs["target"], result.final_url)
         # No login in this visit: the page read before stays the answer.
         downloader = self.downloader(False)
-        downloader._fulltext_after_pdf_login(SimpleNamespace(url="x"), "10.1111/apt.1", self.hidden())
-        downloader._remember_fulltext_page.assert_not_called()
+        item_download(downloader)._fulltext_after_pdf_login(SimpleNamespace(url="x"), "10.1111/apt.1", self.hidden())
+        downloader.fulltext_reader.remember_fulltext_page.assert_not_called()
 
     def test_the_read_opens_a_given_address_in_a_tab_of_its_own(self):
         downloader = PublisherBatchDownloader({"fulltext": True}, profile=SimpleNamespace(name="Wiley"))
@@ -627,7 +702,7 @@ class LoginForThePageTests(unittest.TestCase):
         article.context.new_page.return_value = tab
         with mock.patch("paper_search_school.engine.batch_common.open_page") as opened, \
              mock.patch.object(fulltext_page, "read_page", return_value=({"html": "x", "url": tab.url, "image_urls": []}, "")) as read:
-            downloader._remember_fulltext_page(article, "10.1111/apt.1", result, target=tab.url)
+            downloader.fulltext_reader.remember_fulltext_page(article, "10.1111/apt.1", result, target=tab.url)
         self.assertEqual(opened.call_args.args[1], tab.url)
         self.assertIs(read.call_args.args[0], tab)
 
@@ -672,7 +747,7 @@ class FullTextElsewhereTests(unittest.TestCase):
         article.context.new_page.return_value = tab
         with mock.patch("paper_search_school.engine.batch_common.open_page") as opened, \
              mock.patch.object(fulltext_page, "read_page", return_value=({"html": "x", "url": tab.url, "image_urls": []}, "")) as read:
-            downloader._remember_fulltext_page(article, "10.1055/a-1", result)
+            downloader.fulltext_reader.remember_fulltext_page(article, "10.1055/a-1", result)
         opened.assert_called_once()
         self.assertIs(read.call_args.args[0], tab)
         tab.close.assert_called_once()
@@ -696,7 +771,7 @@ class FullTextElsewhereTests(unittest.TestCase):
             article.context.new_page.return_value = tab
             with mock.patch("paper_search_school.engine.batch_common.open_page") as opened, \
                  mock.patch.object(fulltext_page, "read_page", return_value=({"html": "x", "url": address, "image_urls": []}, "")) as read:
-                downloader._remember_fulltext_page(article, doi, result)
+                downloader.fulltext_reader.remember_fulltext_page(article, doi, result)
             return article, tab, opened, read
 
         article, tab, opened, read = remember(lambda script: True)
@@ -777,8 +852,8 @@ class JStageFullTextTests(unittest.TestCase):
         result = DownloadResult(doi="10.9999/abc.25-00001", status="started")
         with mock.patch("paper_search_school.engine.batch_common.open_page", return_value=SimpleNamespace(status=status)) as opened, \
              mock.patch.object(fulltext_page, "read_page", return_value=({"html": "x", "url": tab.url, "image_urls": []}, "")) as read, \
-             mock.patch.object(PublisherBatchDownloader, "_page_closed", return_value="") as closed:
-            downloader._remember_fulltext_page(article, "10.9999/abc.25-00001", result)
+             mock.patch.object(FulltextReader, "_page_closed", return_value="") as closed:
+            downloader.fulltext_reader.remember_fulltext_page(article, "10.9999/abc.25-00001", result)
         self.assertEqual(opened.call_args.args[1], self.FULLTEXT)
         tab.close.assert_called_once()
         return result, read, closed
@@ -879,7 +954,7 @@ class AdapterRuleTests(unittest.TestCase):
         prepare = BMJAdapter.fulltext_prepare_js
         self.assertTrue(prepare.startswith("async () =>"))
         for part in ("a.table-expand-inline[data-table-url]", "credentials: 'include'", "AbortController", "DOMParser",
-                     "Date.now() + 20000", "Math.min(8000", "papersearch-table", ".table-foot"):
+                     "started + 20000", "Math.min(8000", "papersearch-table", ".table-foot", "highwireTablesMarkupProcessor-processed"):
             self.assertIn(part, prepare)
         self.assertNotEqual(prepare, fulltext_page.MATHJAX_SOURCES_JS)
 
@@ -1242,6 +1317,66 @@ class DoveFulltextPageBrowserTests(unittest.TestCase):
         self.assertEqual(self.evaluate(empty), (False, []))
 
 
+# A BMJ (HighWire) article page with one table, only its caption and "View inline" until fetched; the site's own
+# script marks the link a moment after the page loaded, and sets a cookie there as Cloudflare's script does.
+BMJ_PAGE = """<!DOCTYPE html><html><body><div class="article fulltext-view">
+<div class="section"><h2>Results</h2><p>Knees swelled less with the bark.</p>
+<div id="T1" class="table pos-float"><div class="table-caption"><span class="table-label">Table 1</span><p>Doses</p></div>
+<a href="" class="table-expand-inline" data-table-url="/highwire/markup/140491/expansion?table-expand-inline=1">View inline</a></div>
+</div></div>
+<script>setTimeout(() => {
+  document.cookie = 'site_scripts=run; path=/';
+  document.querySelector('a.table-expand-inline').classList.add('highwireTablesMarkupProcessor-processed');
+}, 600);</script>
+</body></html>"""
+BMJ_TABLE = '<div class="table-expansion"><table><tbody><tr><td>Bark</td><td>1 g</td></tr></tbody></table><div class="table-foot">Per kilogram.</div></div>'
+
+
+@unittest.skipUnless(__import__("os").environ.get("SCHOOL_LOCAL_BROWSER_TEST") == "1", "local browser fixture opt-in")
+class BMJTablesBrowserTests(unittest.TestCase):
+    """Windows, 2026-12-10 (wintest43 §3.7): five BMJ papers read before the site's scripts had run got none of their
+    tables, their Markdown not kept (tables_missing)."""
+
+    def prepare(self, answer):
+        """The page read with BMJ's preparation; ``answer(cookie, asked)`` gives each table request's status."""
+        from patchright.sync_api import sync_playwright
+        from paper_search_school.adapters.bmj import FULLTEXT_PREPARE_JS
+
+        asked = []
+
+        def serve(route):
+            if "/highwire/markup/" not in route.request.url:
+                return route.fulfill(status=200, content_type="text/html", body=BMJ_PAGE)
+            asked.append(route.request.url)
+            status = answer(route.request.header_value("cookie") or "", len(asked))
+            route.fulfill(status=status, content_type="text/html", body=BMJ_TABLE if status == 200 else "<html>refused</html>")
+
+        with sync_playwright() as driver:
+            browser = driver.chromium.launch(channel="chrome", headless=True)
+            try:
+                context = browser.new_context()
+                context.route("**/*", serve)
+                page = context.new_page()
+                page.goto("https://bjsm.bmj.com/content/59/23/1670")
+                said = page.evaluate(FULLTEXT_PREPARE_JS)
+                cells = page.evaluate("() => [...document.querySelectorAll('#T1 .papersearch-table td')].map((td) => td.textContent)")
+            finally:
+                browser.close()
+        return said, cells, asked
+
+    def test_a_table_is_asked_for_once_the_sites_scripts_have_run(self):
+        # Refused until the site's script has run, as the tables of the five papers were.
+        said, cells, asked = self.prepare(lambda cookie, _: 200 if "site_scripts=run" in cookie else 403)
+        self.assertEqual((said, cells), ("1/1 tables", ["Bark", "1 g"]))
+        self.assertEqual(len(asked), 1)
+
+    def test_a_table_refused_is_asked_for_again_and_one_still_refused_is_named(self):
+        said, cells, asked = self.prepare(lambda _, n: 200 if n >= 2 else 429)
+        self.assertEqual((said, cells), ("1/1 tables", ["Bark", "1 g"]))
+        said, cells, asked = self.prepare(lambda *_: 429)
+        self.assertEqual((said, cells, len(asked)), ("0/1 tables; T1 http 429", [], 3))
+
+
 # Formulas given only as images, as each site writes them (2026-11-30), beside formulas with a source and a figure.
 FORMULA_PAGE = """<!DOCTYPE html><html><body><article>
 <p>Annual Reviews: <img class="inline-formula" src="/docserver/eq-001.gif"></p>
@@ -1401,6 +1536,29 @@ class AtyponCurrentImagesBrowserTests(unittest.TestCase):
         # The figure, and a table given only as a picture; not the picture beside a table, nor a formula's image in a
         # theorem (ACM's figure.statement).
         self.assertEqual(images, [f"{base}/large/f1.jpg", f"{base}/large/t2.jpg"])
+
+    def test_images_under_asset_images_are_taken(self):
+        """An Atypon site: /cms/<DOI>/asset/images/fig_1.png, one size; the figures panel shows them again outside <figure>
+        (Windows, 2026-12-08: none taken, the Markdown's own fetch met Cloudflare's challenge, http_403)."""
+        from patchright.sync_api import sync_playwright
+        from paper_search_school.adapters.platforms.atypon import CURRENT_TEMPLATE_FULLTEXT_IMAGES_JS
+
+        src = "/cms/10.1000/00M0000001/asset/images/fig_1.png"
+        html = ('<section id="bodymatter"><div class="figure-wrap"><button data-open="viewer">Open in Viewer</button>'
+                f'<figure id="f1" class="graphic"><img src="{src}" data-open="viewer"><figcaption>Fig. 1.</figcaption></figure>'
+                '</div></section><section class="core-collateral"><div class="figure" id="collateral-f1">'
+                f'<button data-open="viewer"><img src="{src}"></button></div></section>')
+        with sync_playwright() as driver:
+            browser = driver.chromium.launch(channel="chrome", headless=True)
+            try:
+                context = browser.new_context()
+                context.route("**/*", lambda route: route.fulfill(status=200, content_type="text/html", body=html))
+                page = context.new_page()
+                page.goto("https://epubs.atypon.example/doi/10.1000/00M0000001")
+                images = page.evaluate(CURRENT_TEMPLATE_FULLTEXT_IMAGES_JS)
+            finally:
+                browser.close()
+        self.assertEqual(images, [f"https://epubs.atypon.example{src}"])
 
 
 @unittest.skipUnless(os.environ.get("SCHOOL_LOCAL_BROWSER_TEST") == "1", "local browser fixture opt-in")

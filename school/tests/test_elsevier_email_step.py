@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
 from paper_search_school.publishers.profiles import get_publisher_profile
+from tests.support.components import set_settings
 
 DOI = "10.1016/j.example.2026.01.001"
 CHOOSER = "https://id.elsevier.com/as/AbCdE/resume/as/authorization.ping"
@@ -46,8 +47,8 @@ class EmailStepTests(unittest.TestCase):
 
     def test_the_email_step_is_left_before_any_school_is_typed(self):
         page = SimpleNamespace(url=CHOOSER, evaluate=Mock(return_value=True))
-        with patch.object(self.d, "_select_from_institution_lists") as lists:
-            self.assertTrue(self.d._select_institution(page, self.result))
+        with patch.object(self.d.login.choose_school, "_select_from_institution_lists") as lists:
+            self.assertTrue(self.d.login.choose_school.select_institution(page, self.result))
         lists.assert_not_called()
         self.assertEqual([e["state"] for e in self.result.events], ["elsevier_email_step_left"])
 
@@ -64,9 +65,10 @@ class EmailStepTests(unittest.TestCase):
         self.assertTrue(self.d.adapter.leave_email_step(page, self.result))
         self.assertEqual([e["state"] for e in self.result.events], ["elsevier_remembered_school_left"])
         # The configured school remembered, or no school configured: nothing is clicked.
-        page = SimpleNamespace(url=CHOOSER, evaluate=Mock(side_effect=[False, {"school": "Synthetic University A (SUA)"}]))
+        # (Its words then read for another organization's page, record 630: none named here.)
+        page = SimpleNamespace(url=CHOOSER, evaluate=Mock(side_effect=[False, {"school": "Synthetic University A (SUA)"}, ""]))
         self.assertFalse(self.d.adapter.leave_email_step(page, self.result))
-        self.d.institution_query = ""
+        set_settings(self.d, institution_query="")
         page = SimpleNamespace(url=CHOOSER, evaluate=Mock(side_effect=[False]))
         self.assertFalse(self.d.adapter.leave_email_step(page, self.result))
         self.assertEqual(len(self.result.events), 1)

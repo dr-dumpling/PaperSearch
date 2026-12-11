@@ -28,23 +28,22 @@ class InstitutionalFailureTests(unittest.TestCase):
         downloader = MagicMock()
         downloader.fetch_one.return_value = result
         downloader.fetch_one.side_effect = exception
-        context = downloader._launch_context.return_value
+        context = downloader.browser_session.launch_context.return_value
         with patch("paper_search_school.browser.backend.is_available", return_value=True), \
              patch("paper_search_school.engine.batch.PublisherBatchDownloader", return_value=downloader):
             actual = bridge._try_browser_batch_download(self.doi, self.output, {}, self.profile)
         context.close.assert_called_once()
         return actual
 
-    def builtin_result(self, broker=None):
+    def builtin_result(self):
         calls = []
         with ExitStack() as stack:
             stack.enter_context(patch.object(bridge, "_resolve_doi", return_value="https://www.sciencedirect.com/science/article/pii/example"))
-            for name, value in [("_try_session_broker", broker),
-                                ("_try_browser_batch_download", self.content_error)]:
-                def run(*args, _name=name, _value=value):
-                    calls.append(_name)
-                    return _value
-                stack.enter_context(patch.object(bridge, name, side_effect=run))
+
+            def run(*args):
+                calls.append("_try_browser_batch_download")
+                return self.content_error
+            stack.enter_context(patch.object(bridge, "_try_browser_batch_download", side_effect=run))
             result = bridge._try_builtin_institutional(self.doi, self.output, {
                 "carsi_enabled": True, "school_name": "Test University",
             }, self.profile)
@@ -105,17 +104,19 @@ class InstitutionalFailureTests(unittest.TestCase):
         self.assertNotIn("secret", json.dumps(result))
 
     def test_all_routes_failed_preserves_content_error(self):
-        result, calls = self.builtin_result(broker={"success": False, "error_type": "not_found"})
+        result, calls = self.builtin_result()
         self.assertFalse(result["success"])
         self.assertEqual(result["error_type"], "publisher_content_error")
         # One driver per publisher: Elsevier's specialized driver ran, so the generic CARSI driver does not.
-        self.assertEqual(calls, ["_try_session_broker", "_try_browser_batch_download"])
+        self.assertEqual(calls, ["_try_browser_batch_download"])
 
-    def test_generic_broker_failure_cannot_hide_specific_browser_failure(self):
+    def test_a_generic_failure_cannot_hide_a_specific_browser_failure(self):
         for code in ["access_blocked", "captcha_required", "source_exception", "download_timeout"]:
             with self.subTest(code=code):
-                self.content_error = {"success": False, "error_type": code, "reason": code}
-                result, _ = self.builtin_result(broker={"success": False, "error_type": "not_found"})
+                failures = [bridge._failure_record({"success": False, "error_type": "not_found"}, "institutional:first"),
+                            bridge._failure_record({"success": False, "error_type": code, "reason": code},
+                                                   "institutional:browser")]
+                result, _ = bridge._failure_result(self.doi, failures)
                 self.assertEqual(result["error_type"], code)
 
     def test_final_download_preserves_explicit_errors_over_generic_paywall(self):

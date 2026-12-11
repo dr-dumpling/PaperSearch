@@ -1,4 +1,5 @@
 import { resolveDownloadPath } from "../../../../config/ConfigService.js";
+import { runWithStageSignal } from "../../../../infrastructure/http/stageSignal.js";
 import { createOutputLayout, lookupOutputMetadata, organizeFiles, removeWorkFolder } from "../../outputLayout.js";
 import { prepareArxiv } from "./arxiv.js";
 import { createPreprintTier } from "./open/tiers/preprint.js";
@@ -6,8 +7,9 @@ import { TIMEOUTS } from "../../../../config/constants.js";
 import { unlinkSync } from "node:fs";
 import { verifyPdfIdentity } from "../../../../infrastructure/pdf/PdfIdentity.js";
 import { sanitizeDoi, withTimeout } from "../../../../infrastructure/security/SecurityUtils.js";
-import { identityRejection } from "./identity.js";
+import { identityRejection, savedToCheck } from "./identity.js";
 import { createDirectPdfUrlTier } from "./open/tiers/directPdfUrl.js";
+import { createDoiLandingTier } from "./open/tiers/doiLanding.js";
 import { createEntitledAccessTier } from "./school.js";
 import { createPrimaryTier } from "./open/tiers/primary.js";
 import { createPublisherApiTier } from "./open/tiers/publisherApi.js";
@@ -21,6 +23,7 @@ export function createDefaultDownloadTiers(schoolBackend) {
         createDirectPdfUrlTier(),
         createRepositoryTier(),
         createUnpaywallTier(),
+        createDoiLandingTier(),
         createPublisherApiTier(),
         createSciHubTier(),
         createEntitledAccessTier(schoolBackend),
@@ -34,15 +37,21 @@ export function insertDownloadTierBefore(tiers, beforeStage, tier) {
     return [...tiers.slice(0, index), tier, ...tiers.slice(index)];
 }
 const STAGE_TIMEOUT = "paper-search-stage-timeout";
-/** A stage that outlives its deadline is recorded and skipped, never awaited. */
+/**
+ * A stage that outlives its deadline is recorded and skipped, never awaited, and cancelled: its requests and PDF
+ * downloads stop and leave no file behind (stageSignal.ts; backlog 27). Entitled access has its own deadline and
+ * cancellation (the school backend).
+ */
 async function runStage(tier, context, timeoutMs) {
     if (tier.stage === "entitled_access")
         return tier.run(context);
+    const controller = new AbortController();
     try {
-        return await withTimeout(tier.run(context), timeoutMs, STAGE_TIMEOUT);
+        return await withTimeout(runWithStageSignal(controller.signal, () => tier.run(context)), timeoutMs, STAGE_TIMEOUT);
     }
     catch (error) {
         if (error instanceof Error && error.message === STAGE_TIMEOUT) {
+            controller.abort();
             return {
                 status: "error",
                 code: "stage_timeout",
@@ -86,7 +95,7 @@ export async function downloadWithFallback(searchers, options, tiers = createDef
     // The main text lies in the download folder; with supplementary files saved, in the paper's folder (user, 2026-11-11).
     const placement = { flat: true, diagnosticsDir: options.diagnosticsDir };
     const layout = createOutputLayout(savePath, context.doi || context.paperId, { ...context.outputMetadata, title: context.title }, !!context.arxivOnly, placement);
-    const paper = {
+    let paper = {
         ...(context.title ? { title: context.title } : {}),
         ...(context.outputMetadata.journal ? { journal: context.outputMetadata.journal } : {}),
     };
@@ -117,10 +126,24 @@ export async function downloadWithFallback(searchers, options, tiers = createDef
             throw error;
         }
         result = await identityGate(result, context, verifyIdentity);
+        // The record the DOI leads to names a paper the indexes knew nothing of (doi_landing: DataCite), not 未知期刊_未知年份.
+        const named = result.status === "ok" && result.naming && !context.outputMetadata.journal
+            ? { ...result.naming, ...known(context.outputMetadata), ...(context.title ? { title: context.title } : {}) } : undefined;
+        if (named) {
+            paper = { ...paper, ...(named.title ? { title: named.title } : {}), ...(named.journal ? { journal: named.journal } : {}) };
+        }
         try {
             const destination = result.version === "preprint"
-                ? createOutputLayout(savePath, `arxiv:${result.arxivId}`, context.arxivPaper || {}, true, placement) : layout;
+                ? createOutputLayout(savePath, `arxiv:${result.arxivId}`, context.arxivPaper || {}, true, placement)
+                : named ? createOutputLayout(savePath, context.doi || context.paperId, named, false, placement) : layout;
+            const savedAt = result.path;
             organizeFiles(result, destination, context.savePath, undefined, options.recordsDir);
+            // A step that told where it saved the file named the paper's working folder, emptied once the file is filed and
+            // named before the paper's record could name it ("未知期刊_未知年份/doi_….pdf" for a Zenodo paper, 2026-12-09); the
+            // file may move again beside its supplementary files. Where it is stays the result's ``path`` alone.
+            if (result.status === "ok" && savedAt && result.message === savedAt && result.path !== savedAt) {
+                result.message = result.format === "jats-xml" ? "Full text (JATS XML) saved." : "PDF saved.";
+            }
         }
         catch (error) {
             // Keep the retrieved file and report a concrete filing failure.
@@ -137,6 +160,7 @@ export async function downloadWithFallback(searchers, options, tiers = createDef
             ...(result.hourlyPublisher ? { hourlyPublisher: result.hourlyPublisher } : {}),
             ...(result.school ? { school: result.school } : {}),
             ...(result.schools ? { schools: result.schools } : {}),
+            ...(typeof result.trace?.challengeType === "string" ? { challengeType: result.trace.challengeType } : {}),
         });
         if (result.review) {
             review = result.review;
@@ -168,15 +192,23 @@ export async function downloadWithFallback(searchers, options, tiers = createDef
         if (["batch_stopped", "user_skipped"].includes(result.code || ""))
             break;
     }
+    // None confirmed: one to check saved all the same, unless the user stopped it or a later lane may confirm one.
+    const stopped = attempts.some((attempt) => ["batch_stopped", "user_skipped"].includes(attempt.code ?? ""));
+    const kept = stopped || options.reviewLater ? undefined : savedToCheck([review, options.reviewSoFar], layout, supplements);
     removeWorkFolder(layout);
     return {
-        status: "error",
+        status: kept ? "ok" : "error",
         ...paper,
+        ...(kept ? { path: kept.path } : {}),
         attempts,
-        ...(review ? { review } : {}),
+        ...(kept ? { review: kept.review } : review ? { review } : {}),
         ...(supplements ? { supplements } : {}),
         ...(fulltextPage ? { fulltextPage } : {}),
     };
+}
+/** The fields of ``metadata`` that have a value. */
+function known(metadata) {
+    return Object.fromEntries(Object.entries(metadata).filter(([, value]) => value !== undefined && value !== ""));
 }
 /** Tiers that verify the PDF's identity themselves (publisher APIs, the browser backend). */
 const SELF_VERIFYING_STAGES = new Set(["publisher_api", "entitled_access"]);

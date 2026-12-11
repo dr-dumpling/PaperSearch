@@ -7,13 +7,13 @@ export declare class PMCSearcher extends PaperSource {
     constructor();
     getCapabilities(): PlatformCapabilities;
     search(query: string, options?: SearchOptions): Promise<Paper[]>;
+    /** One E-utilities request at NCBI's keyless pace, tried again on a 429, a 5xx or a timeout. */
+    private static ncbi;
     downloadPdf(paperId: string, options?: DownloadOptions): Promise<string>;
     readPaper(paperId: string, options?: DownloadOptions): Promise<string>;
     private parseSummary;
     private findArticleId;
-    private resolvePdfUrls;
     private resolveViaEuropePmc;
-    private resolveViaPmcOa;
     private isEuropePmcRenderUrl;
     private normalizePmcId;
 }

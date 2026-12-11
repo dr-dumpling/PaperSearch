@@ -38,8 +38,6 @@ export interface UpdateResult {
     /** What changed: each version after the installed one up to the newest (at most five), or the installed one. */
     changes?: ReleaseSummary[];
 }
-/** A fixed public endpoint (npm's registry or npmmirror), no credentials, bounded response and no redirects. */
-export declare function queryLatestFrom(registry: string, signal: AbortSignal): Promise<string>;
 /**
  * The newest stable version. auto: npm's registry and npmmirror asked at once, the first valid answer (one of them
  * may be slow or unreachable); official: npm's only; china: npmmirror, then npm's.

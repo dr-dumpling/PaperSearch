@@ -4,7 +4,7 @@ import logging
 import re
 from pathlib import Path
 
-from .. import pdf_text
+from ..utils import pdf_text
 
 logger = logging.getLogger(__name__)
 

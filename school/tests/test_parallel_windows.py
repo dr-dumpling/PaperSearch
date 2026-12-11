@@ -12,8 +12,12 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from paper_search_school import progress_reporter, progress_view, server, user_settings
+from paper_search_school.ui import progress_reporter, progress_view
+from paper_search_school.entrypoints import server
+from paper_search_school.settings import user_settings
 from paper_search_school.browser import user_turn, watchdog
+from paper_search_school.engine.article import Article, Settings
+from paper_search_school.publishers.profiles import ACS_PROFILE
 
 
 class TurnTests(unittest.TestCase):
@@ -87,11 +91,14 @@ class TurnTests(unittest.TestCase):
             user_turn.unbind(token)
 
     def test_an_absent_users_wait_run_out_is_known_to_the_window_after_it(self):
-        since = time.monotonic()
-        self.assertFalse(user_turn.expired_since(since))
-        user_turn.note_expired()
-        self.assertTrue(user_turn.expired_since(since))
-        self.assertFalse(user_turn.expired_since(time.monotonic() + 1))
+        # Seen even when the clock has not moved between the two (Windows' monotonic clock moves in steps of about
+        # 16 ms; there the expiry right after the start of the wait was missed every time, 2026-12-09).
+        with patch.object(time, "monotonic", return_value=1_000.0):
+            mark = user_turn.expiry_mark()
+            self.assertFalse(user_turn.expired_since(mark))
+            user_turn.note_expired()
+            self.assertTrue(user_turn.expired_since(mark))
+            self.assertFalse(user_turn.expired_since(user_turn.expiry_mark()))
 
 
 class WatchdogPerWindowTests(unittest.TestCase):
@@ -160,7 +167,7 @@ class WindowJoinTests(unittest.TestCase):
             joined.append((endpoint, driver))
             return driver, context
 
-        downloader = SimpleNamespace(browser=None)
+        downloader = SimpleNamespace(browser_session=SimpleNamespace(browser=None, browser_start=None))
         with patch.object(batch_session, "_backend", return_value=SimpleNamespace(connect_window=connect)), \
                 patch("paper_search_school.browser.challenge.local.interaction.prepare_context"), \
                 patch.object(watchdog, "install"):
@@ -171,6 +178,209 @@ class WindowJoinTests(unittest.TestCase):
         self.assertEqual([endpoint for endpoint, _ in joined], ["http://127.0.0.1:1111", "http://127.0.0.1:2222"])
         joined[0][1].stop.assert_called_once()
         joined[1][1].stop.assert_not_called()
+
+
+class FirstWindowStartTests(unittest.TestCase):
+    """Windows, 2026-12-07: the batch's backend started again (another window's call ran past its time), and its first
+    papers came in windows 1, 2 and 4, none in window 0: each waited 180 s for a first window that had no paper, and
+    failed (the batch's first window has no browser to join). The first window starts its Chrome for them."""
+
+    def setUp(self):
+        from paper_search_school.browser import batch_session
+
+        self.batch_session = batch_session
+        self.first = server._batch_browser
+        fresh = patch.multiple(self.first, id="batch-restarted", parallel=True, context=None, endpoint="", downloads="")
+        fresh.start()
+        self.addCleanup(fresh.stop)
+        self.first.ready.clear()
+        self.addCleanup(self.first.ready.clear)
+        # A first window's thread of its own: the backend's, shared by the whole test run, may still be busy with
+        # another test's work (the start then waits past WINDOW_READY_SEC: failed in a full run, 2026-12-08).
+        worker = batch_session.BatchThread(lambda: time.sleep(0.01), name="test-first-window")
+        self.addCleanup(worker.shutdown)
+        own = patch.object(server, "_batch_worker", worker)
+        own.start()
+        self.addCleanup(own.stop)
+        # The first window's thread counts its calls as a window's from the start on (watchdog.in_window).
+        self.addCleanup(lambda: watchdog._states.pop(worker._thread.ident, None))
+        self.joined = []
+
+        def connect(endpoint, downloads):
+            driver, context = MagicMock(), MagicMock()
+            context.browser.is_connected.return_value = True
+            context.pages = []
+            self.joined.append(endpoint)
+            return driver, context
+
+        for started in (patch.object(batch_session, "_backend", return_value=SimpleNamespace(connect_window=connect)),
+                        patch("paper_search_school.browser.challenge.local.interaction.prepare_context"),
+                        patch.object(watchdog, "install"),
+                        patch.object(batch_session, "WINDOW_READY_SEC", 3)):
+            started.start()
+            self.addCleanup(started.stop)
+
+    def test_a_later_window_with_no_first_window_paper_gets_its_chrome_started_there(self):
+        threads = []
+
+        def launch(downloader, *, relaunch=""):
+            threads.append(threading.get_ident())
+            self.first.context, self.first.endpoint, self.first.downloads = object(), "http://127.0.0.1:3333", "/tmp/dl"
+            self.first.ready.set()
+            return self.first.context
+
+        other = self.batch_session.BatchBrowser(1, first=self.first)
+        with patch.object(self.first, "open", side_effect=launch):
+            other.open(SimpleNamespace(browser_session=SimpleNamespace(browser=None, browser_start=None)))
+            # The next window finds it started: it joins at once, nothing started again.
+            self.batch_session.BatchBrowser(2, first=self.first).open(SimpleNamespace(browser_session=SimpleNamespace(browser=None, browser_start=None)))
+        self.assertEqual(self.joined, ["http://127.0.0.1:3333", "http://127.0.0.1:3333"])
+        self.assertEqual(threads, [server._batch_worker._thread.ident])  # on the first window's own thread, once
+
+    def test_a_start_that_fails_says_why_at_once(self):
+        def no_browser(downloader, *, relaunch=""):
+            raise RuntimeError("no browser backend available")
+
+        other = self.batch_session.BatchBrowser(3, first=self.first)
+        started = time.monotonic()
+        with patch.object(self.first, "open", side_effect=no_browser), \
+                self.assertRaisesRegex(RuntimeError, "no browser backend available"):
+            other.open(SimpleNamespace(browser_session=SimpleNamespace(browser=None, browser_start=None)))
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual(self.joined, [])
+
+
+class StuckPageTests(unittest.TestCase):
+    """Windows, 2026-12-08: two EKB pages hung for 90 s and more, and a window connecting meanwhile waited 30 s twice
+    and failed as 原因不明 (a driver connecting waits for every page in the browser to answer)."""
+
+    def setUp(self):
+        from paper_search_school.browser import batch_session
+
+        self.batch_session = batch_session
+        first = batch_session.BatchBrowser()
+        first.endpoint = "http://127.0.0.1:9222"
+        self.window = batch_session.BatchBrowser(1, first=first)
+        self.window.page, self.window._page_target = MagicMock(), "T1"
+        self.asked = []
+
+    def browser_with(self, *targets):
+        def answer(url, timeout=None):
+            self.asked.append(url if isinstance(url, str) else f"{url.get_method()} {url.full_url}")
+            body = json.dumps([{"id": target, "type": "page"} for target in targets]).encode()
+            response = MagicMock()
+            response.__enter__.return_value = response
+            response.read.return_value = body
+            return response
+        return patch.object(self.batch_session._LOCAL, "open", side_effect=answer)
+
+    def test_its_stuck_tab_is_closed_from_the_browsers_side(self):
+        with self.browser_with("T1", "T2"):
+            self.assertTrue(self.window.drop_stuck_page())
+        self.assertEqual(self.asked, ["http://127.0.0.1:9222/json/list", "http://127.0.0.1:9222/json/close/T1"])
+        self.assertIsNone(self.window.page)  # the next paper opens a tab of its own
+
+    def test_the_browsers_last_tab_gets_a_blank_one_beside_it_first(self):
+        # The first window's stuck tab was the browser's only one: closing it alone would close the browser.
+        with self.browser_with("T1"):
+            self.assertTrue(self.window.drop_stuck_page())
+        self.assertEqual(self.asked, ["http://127.0.0.1:9222/json/list", "PUT http://127.0.0.1:9222/json/new?about:blank",
+                                      "http://127.0.0.1:9222/json/close/T1"])
+
+    def test_a_tab_not_closed_says_why(self):
+        self.window._page_target = ""
+        with self.browser_with("T1", "T2"), self.assertLogs(self.batch_session._log, "INFO") as said:
+            self.assertFalse(self.window.drop_stuck_page())
+        self.assertIn("its target unknown", said.output[0])
+        self.window._page_target = "T9"
+        with self.browser_with("T1", "T2"), self.assertLogs(self.batch_session._log, "INFO") as said:
+            self.assertFalse(self.window.drop_stuck_page())
+        self.assertIn("not among the browser's 2 tabs", said.output[0])
+
+    def test_the_first_window_keeps_its_tabs_target(self):
+        first = self.batch_session.BatchBrowser()
+        first.parallel = True
+        context = MagicMock()
+        context.pages = []
+        downloader = SimpleNamespace(article=Article(Settings({}, ACS_PROFILE)), browser_session=SimpleNamespace(
+            browser=None, browser_start=None, launch_context=lambda relaunch="": context))
+        backend = SimpleNamespace(PARALLEL_DOWNLOADS_KEY="parallel_downloads",
+                                  devtools_endpoint=lambda profile, since: "http://127.0.0.1:9222")
+        with patch.object(self.batch_session, "_backend", return_value=backend), \
+                patch.object(self.batch_session, "shared_downloads"), \
+                patch("paper_search_school.engine.batch_common._resolve_profile_dir", return_value="/tmp/profile"), \
+                patch.object(self.batch_session, "_page_target", return_value="T0"):
+            first.open(downloader)
+        import shutil
+        self.addCleanup(shutil.rmtree, first.downloads, True)
+        self.assertEqual(first._page_target, "T0")
+
+    def test_a_batch_one_paper_after_another_has_no_tab_to_give_up(self):
+        self.window.first.endpoint = ""
+        with self.browser_with("T1", "T2"):
+            self.assertFalse(self.window.drop_stuck_page())
+        self.assertEqual(self.asked, [])
+
+    def test_a_window_whose_call_never_returned_gives_its_tab_up(self):
+        from pathlib import Path
+
+        from paper_search_school.engine import bridge
+        from paper_search_school.engine.batch import DownloadResult
+        from paper_search_school.publishers.profiles import get_publisher_profile
+
+        batch = MagicMock()
+        downloader = MagicMock()
+        downloader.fetch_one.return_value = DownloadResult(doi="10.1/x", status="failed", state="unexpected_error",
+                                                           reason="Error: Connection closed")
+        token = self.batch_session.active_batch.set(batch)
+        self.addCleanup(self.batch_session.active_batch.reset, token)
+        with patch.object(watchdog, "fired", {"call": "Page.goto", "seconds": 90}), \
+                patch("paper_search_school.engine.batch.PublisherBatchDownloader", return_value=downloader), \
+                patch("paper_search_school.browser.backend.is_available", return_value=True), \
+                patch("paper_search_school.browser.backend.supports", return_value=True):
+            bridge._try_browser_batch_download("10.1/x", Path(tempfile.mkdtemp()) / "x.pdf", {},
+                                               get_publisher_profile("elsevier"))
+        batch.drop_stuck_page.assert_called_once_with()
+        batch.finish_item.assert_not_called()
+
+
+class WindowConnectTests(unittest.TestCase):
+    def connect(self, failures):
+        from patchright.sync_api import TimeoutError as Waited
+
+        from paper_search_school.browser import backend
+
+        calls = []
+
+        def connect_over_cdp(endpoint, timeout=None):
+            calls.append(endpoint)
+            if len(calls) <= failures:
+                raise Waited("BrowserType.connect_over_cdp: Timeout 30000ms exceeded.")
+            return SimpleNamespace(contexts=[MagicMock()], new_browser_cdp_session=MagicMock())
+
+        pw = MagicMock()
+        pw.chromium.connect_over_cdp.side_effect = connect_over_cdp
+        with patch("patchright.sync_api.sync_playwright", return_value=SimpleNamespace(start=lambda: pw)), \
+                patch.object(backend, "_scope_to_own_tabs", return_value=set()), \
+                patch.object(backend, "_windows_of_their_own"):
+            try:
+                return backend.connect_window("http://127.0.0.1:9222", "/tmp/dl"), calls, pw
+            except Exception as exc:  # noqa: BLE001 - the test looks at it
+                return exc, calls, pw
+
+    def test_a_connection_held_up_by_a_hung_page_tries_again(self):
+        out, calls, pw = self.connect(failures=2)
+        self.assertIs(out[0], pw)
+        self.assertEqual(len(calls), 3)
+        pw.stop.assert_not_called()
+
+    def test_still_held_up_the_browser_is_unresponsive_not_unexplained(self):
+        from paper_search_school.browser import backend
+
+        out, calls, pw = self.connect(failures=99)
+        self.assertIsInstance(out, watchdog.BrowserUnresponsive)
+        self.assertEqual(len(calls), backend.WINDOW_CONNECT_TRIES)
+        pw.stop.assert_called_once()
 
 
 class ProgressPerWindowTests(unittest.TestCase):
@@ -383,6 +593,32 @@ class SettingsTests(unittest.TestCase):
                 patch.multiple(server._batch_browser, id="batch-1", parallel=False):
             said = json.loads(server.school_switch_state())["parallel"]
         self.assertEqual((said["publishers"], said["per_publisher"]), (1, 1))
+
+    def test_the_running_batch_says_how_it_runs_for_the_settings_window(self):
+        # 2026-12-10: the settings' home line said 并行 3 家 × 2 篇 while an attach browser's batch ran one at a time.
+        from paper_search_school.ui.progress_capsule import Api
+
+        on = {"browser_backend": "attach", "batch_parallel": True, "batch_parallel_publishers": 3,
+              "batch_parallel_per_publisher": 2}
+        written = []
+        with patch.dict(progress_reporter._STATE, {"batch_id": "batch-1", "status": "running"}, clear=True), \
+                patch.object(progress_reporter, "_PARALLEL", None), \
+                patch.object(progress_reporter, "_write_state", side_effect=lambda: written.append(dict(progress_reporter._STATE))), \
+                patch.object(server, "load_config", return_value=on), \
+                patch.object(user_settings._config, "load_config", return_value=on), \
+                patch("paper_search_school.browser.backend.resolve_backend", return_value="attach"):
+            server.school_switch_state()
+            self.assertEqual(written[-1]["parallel"], {"publishers": 1, "per_publisher": 1})
+            # The batch's next report keeps it; the window reads it while the batch runs, and none once it is over.
+            with patch("paper_search_school.ui.progress_capsule.read_state", return_value=written[-1]):
+                self.assertEqual(Api._parallel_running(), {"publishers": 1, "per_publisher": 1})
+            with patch("paper_search_school.ui.progress_capsule.read_state", return_value={**written[-1], "status": "done"}):
+                self.assertIsNone(Api._parallel_running())
+            # A batch the caller starts after it was told: its report starts with it.
+            progress_reporter._STATE.clear()
+            with patch.object(progress_reporter, "ensure_progress_bar"), patch.object(progress_reporter, "_batch_state", return_value=None):
+                progress_reporter.sync_batch("batch-2", 4, 0, 0, 0, phase="开放下载")
+            self.assertEqual(written[-1]["parallel"], {"publishers": 1, "per_publisher": 1})
 
     def test_a_batchs_first_paper_in_a_window_opens_the_browser_as_the_settings_say(self):
         """The client sends the batch's first paper in window 0 before it knows the setting: the backend decides."""

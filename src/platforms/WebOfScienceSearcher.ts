@@ -493,7 +493,7 @@ export class WebOfScienceSearcher extends PaperSource {
       
       // 提取出版信息
       const year = record.source?.publishYear;
-      const publishedDate = year ? new Date(year, 0, 1) : null;
+      const publishedDate = year ? new Date(Date.UTC(year, 0, 1)) : null;
       const journal = record.source?.sourceTitle || '';
       
       // 提取DOI

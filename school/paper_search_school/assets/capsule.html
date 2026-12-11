@@ -300,6 +300,8 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .mini-wrap.info { position: static; margin-left: 4px; color: var(--faint); cursor: default; }
 .mini-wrap.info svg.i { width: 14px; height: 14px; }
 .mini-tip.left { right: auto; left: 0; top: calc(100% - 4px); }
+/* Above its row (同时下载): under it, the short 下载 page (no Pro, 串行) cut its last line off (user, 2026-12-08). */
+.mini-tip.left.up { top: auto; bottom: calc(100% - 4px); }
 .foot { display: flex; align-items: center; justify-content: space-between; padding-top: 12px; border-top: 0.5px solid var(--line); }
 /* Settings: a home list of three pages, each row with its current values; then the page itself. */
 .nav-row, .key-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 0; border: none; border-top: 0.5px solid var(--line);
@@ -712,8 +714,11 @@ let lang = "zh";
 const commaLang = () => ["en", "ko", "fr"].includes(lang);
 const BRACKETS = /^(.+?)（(.+)）$/;
 const LISTED = /^([^：]+)：(.+)$/;
+// A list in a text the table names ("缺表 T1、T2（网站答 429）"), its names alone: with a comma in the languages that list so
+// (user, 2026-12-11: "Tables missing: T1, T2").
+const listedAsHere = (text) => (commaLang() && text.includes("、") ? text.replace(/、/g, ", ") : text);
 function trOne(core, table = TABLES[lang]) {
-  if (!HAN.test(core)) return core;
+  if (!HAN.test(core)) return listedAsHere(core);
   let said = Object.hasOwn(table.exact, core) ? table.exact[core] : null;
   if (said === null) {
     const found = table.patterns.find(([pattern]) => pattern.test(core));
@@ -1122,7 +1127,9 @@ function paperBlock() {
 
 function actionsBlock() {
   if (panel === "confirm") {
-    return '<div class="confirm">终止整个下载任务？这一篇立即结束' + (V.stop_left ? "，剩下的 " + V.stop_left + " 篇不再下载。" : "。")
+    // Nothing downloading (the batch waits for the user or for publishers' hourly limits): no paper to end, only those left.
+    return '<div class="confirm">' + (V.actions ? "终止整个下载任务？这一篇立即结束" + (V.stop_left ? "，剩下的 " + V.stop_left + " 篇不再下载。" : "。")
+      : "终止整个下载任务？剩下的 " + (V.left || 0) + " 篇不再下载。")
       + '<div class="row"><button class="btn" data-act="cancel">取消</button><button class="btn danger" data-act="stop">终止</button></div></div>';
   }
   let html = '<div class="actions">'
@@ -1135,8 +1142,9 @@ function actionsBlock() {
       // Only the problem report is left behind it: whether the school has access the download
       // finds itself, the "no access" marks are gone (user, 2026-11-16).
       + '<button class="btn" data-act="report" aria-label="报告问题" title="报告问题">' + icon("dots") + "</button>";
-  } else if ((V.held || []).length) {
-    // Waiting for the user with held publishers: they go on (登录并继续 above) or the batch ends here.
+  } else if ((V.held || []).length || V.hold) {
+    // Waiting for the user with held publishers: they go on (登录并继续 above) or the batch ends here. So does a batch
+    // waiting for publishers' hourly limits (Windows, 2026-12-10: no 终止 for the hour it waited).
     html += '<button class="btn" data-act="confirm">' + icon("stop") + "终止</button>";
   }
   html += "</div>";
@@ -1192,7 +1200,7 @@ const retryCount = () => (holding() && V.later && V.later.total) || 0;
 function retryCounts() {
   const later = V.later || {};
   const kinds = [["换学校再试 · 没权限", later.no_access], ["最后再试一次 · 原因不明", later.unexplained],
-    [(later.blocked_at ? later.blocked_at + " 再试 · " : "") + "被网站拦截", later.blocked], ["登录后继续 · 学校登录中途失效", later.login]];
+    [(later.blocked_at ? later.blocked_at + " 再试 · " : "") + "被网站拦截", later.blocked], ["登录后继续 · 学校登录已过期", later.login]];
   return { count: retryCount(), groups: kinds.filter((kind) => kind[1] > 0).map(([label, count]) => ({ label, count, papers: [], counted: true })) };
 }
 
@@ -1251,6 +1259,17 @@ function chooseCard() {
   return html + "</div></div>";
 }
 
+// The prompt's second line (2026-12-10): on a school's sign-in page, why it is not filled in this time though accounts
+// are saved (PaperSearch says why: server._login_off); a batch short of the user (a paper's wait on them ran out), how
+// long it waits, which a press here ends (Api._user_here); else what a press does.
+const LOGIN_OFF = { markdown_pro_required: "未安装 Pro", markdown_pro_offline: "Pro 离线太久", markdown_pro_key_required: "Pro 需要激活",
+  markdown_pro_unavailable: "Pro 暂不可用", school_login_api: "Pro 需要更新" };
+function attentionNote(a) {
+  if (a.login && V.login_off) return LOGIN_OFF[V.login_off] ? "这次不自动填写：" + LOGIN_OFF[V.login_off] : "这次不自动填写学校账号";
+  if (V.away) return "每篇只等 " + V.away + " 秒，点击后照常等你";
+  return "点击打开浏览器，查看并继续";
+}
+
 function attentionCard() {
   const a = V.attention;
   if (a.ways) return chooseCard();
@@ -1260,7 +1279,7 @@ function attentionCard() {
     + '<button class="iconbtn" data-act="minimize" aria-label="最小化">' + icon("minimize") + '</button>'
     + '<button class="iconbtn" data-act="close" aria-label="关闭">' + icon("close") + '</button></div></div>'
     + '<button type="button" class="prompt attention-target" data-act="show_browser" aria-label="打开下载浏览器">' + icon(a.login ? "lock" : "alert")
-    + '<div class="attention-copy"><div class="t">' + esc(title) + '</div><div class="s">点击打开浏览器，查看并继续</div></div><span class="attention-arrow" aria-hidden="true">›</span></button>';
+    + '<div class="attention-copy"><div class="t">' + esc(title) + '</div><div class="s">' + esc(attentionNote(a)) + '</div></div><span class="attention-arrow" aria-hidden="true">›</span></button>';
   if (panel === "confirm") return html + actionsBlock() + "</div>";
   html += '<div class="actions"><button class="iconbtn' + (newerVersion() ? " has-dot" : "") + '" data-act="settings" aria-label="设置">' + icon("gear")
     + '</button><span class="grow"></span>';
@@ -1277,7 +1296,10 @@ const CLASS_TAGS = { no_access: "没权限", user_side: "要你处理", external
   unexplained: "原因不明", other: "其他", doubt: "待核对" };
 let openGroups = null, groupsRun = "";  // null: each reason row as the view opens it
 // Main-text rows first, then the supplementary files' rows, numbered on.
-function allGroups() { return V.summary.groups.concat(V.summary.supplement_groups || [], V.summary.markdown_groups || [], V.summary.doubt_groups || []); }
+function allGroups() {
+  return V.summary.groups.concat(V.summary.supplement_groups || [], V.summary.markdown_groups || [], V.summary.doubt_groups || [],
+    V.summary.review_groups || []);
+}
 function groupOpen(i) {
   if (groupsRun !== V.run_id) { openGroups = null; groupsRun = V.run_id; }
   return openGroups ? openGroups.has(i) : !!(allGroups()[i] || {}).open;
@@ -1339,6 +1361,12 @@ function doneCard() {
     const before = s.groups.length + (s.supplement_groups || []).length + (s.markdown_groups || []).length;
     html += '<div class="sec"><div class="sec-h"><b>Markdown 可能不全 ' + s.markdown_doubtful + " 篇</b></div>"
       + s.doubt_groups.map((g, i) => reasonRow(g, before + i, true)).join("") + "</div>";
+  }
+  // Saved with a PDF its first page did not confirm: counted saved, to look over (user, 2026-12-11).
+  if (s && s.review_groups && s.review_groups.length) {
+    const before = s.groups.length + (s.supplement_groups || []).length + (s.markdown_groups || []).length + (s.doubt_groups || []).length;
+    html += '<div class="sec"><div class="sec-h"><b>PDF 待核对 ' + s.pdf_to_review + " 篇</b></div>"
+      + s.review_groups.map((g, i) => reasonRow(g, before + i, true)).join("") + "</div>";
   }
   if (s && v.ok) {
     html += '<div class="sec"><div class="sec-h"><b>已完成 ' + v.ok + " 篇</b></div>"
@@ -1565,9 +1593,16 @@ function settingsDownload() {
 // not on the page. Saved with 保存, like the page's other values.
 const parallelDraft = () => ("parallel" in settingsDraft ? settingsDraft.parallel : settings.parallel === true);
 const fieldDraft = (name) => { const f = field(name); return f ? String(name in settingsDraft ? settingsDraft[name] : f.value) : "1"; };
-// The home page's line: 串行, or the publishers at once.
-const parallelLine = () => !field("pubs") ? "" : settings.parallel === true
-  ? "并行，" + field("pubs").value + " 家 × " + (field("each") ? field("each").value : 1) + " 篇" : "串行";
+// The home page's line: 串行, or the publishers at once. While a batch runs otherwise than set (the browser cannot have
+// windows, ego or attach; or set since the batch began), how it runs, said to be this batch's (2026-12-10).
+const parallelText = (pubs, each) => pubs * each > 1 ? "并行，" + pubs + " 家 × " + each + " 篇" : "串行";
+const parallelLine = () => {
+  if (!field("pubs")) return "";
+  const set = settings.parallel === true ? "并行，" + field("pubs").value + " 家 × " + (field("each") ? field("each").value : 1) + " 篇" : "串行";
+  const run = settings.parallel_running;
+  const now = run ? parallelText(run.publishers, run.per_publisher) : set;
+  return now === set ? set : now + "（本批）";
+};
 function stepper(name) {
   const value = fieldDraft(name), f = field(name);
   return '<span class="stepper"><button type="button" data-act="step" data-field-step="' + esc(name) + '" data-delta="-1"'
@@ -1584,7 +1619,7 @@ function concurrencyRows() {
     + "<span>" + esc(unit(name)) + "</span></div>";
   const errors = ["pubs", "each"].filter((name) => settingsErrors[name]).map((name) => '<div class="err">' + esc(settingsErrors[name]) + "</div>").join("");
   return '<div class="row tip-row"><span class="tip-label">同时下载<span class="mini-wrap info" tabindex="0" aria-label="说明">' + icon("info")
-    + '<span class="mini-tip left wide" role="tooltip"><div class="tip-grid">'
+    + '<span class="mini-tip left wide up" role="tooltip"><div class="tip-grid">'
     + '<span class="k">串行</span><span>逐篇下载</span>'
     + '<span class="k">并行</span><span>同时下载 = 出版社数 × 每家篇数</span>'
     + "<span></span><span>例：2 家 × 1 篇 = 同时下载 2 篇</span></div>"
@@ -2004,6 +2039,8 @@ function loginTesting(t) {
       '<li class="' + (i < t.step ? "done" : i === t.step ? "now" : "") + '">' + (i < t.step ? icon("check") : '<span class="mark"></span>')
       + "<span>" + esc(label) + "</span></li>").join("") + "</ol>"
     + '<div class="test-phase">' + esc(t.stopping ? "正在停止…" : t.phase || "") + "</div>"
+    // 自动登录 off: the test opens the school's sign-in page and fills nothing in (2026-12-10: it ended 没有完成学校登录).
+    + (t.off ? '<div class="test-phase">' + esc("自动登录已关，这次不填写账号") + "</div>" : "")
     + '<div class="key-actions"><span class="grow"></span><button class="btn" data-act="school_test_stop"' + (t.stopping ? " disabled" : "")
     + ">" + esc("停止测试") + "</button></div></div>";
 }
@@ -2035,14 +2072,18 @@ function loginTest(s) {
       : '<button type="button" class="link-btn" data-act="test_article_edit">' + esc("填写") + "</button>") + test + "</div>";
 }
 
-function loginSchool(s, index) {
+function loginSchool(s) {
   const shown = loginOpen === s.key, items = loginMenuItems(s);
-  // Their order, where there is more than one (user, 2026-11-21: 没权限时换下一所学校 goes down it; 1 the default).
-  const many = ((schoolLogin && schoolLogin.schools) || []).length > 1;
+  // Their order, where there is more than one (user, 2026-11-21: 没权限时换下一所学校 goes down it; 1 the default). A school
+  // it skips (its account not saved, its 自动登录 off: school_switch.schools) has no number and says so (2026-12-10: all
+  // were numbered, as if each were tried).
+  const listed = (schoolLogin && schoolLogin.schools) || [], many = listed.length > 1;
+  const skipped = s.switching === false, order = listed.filter((x) => x.switching !== false).indexOf(s) + 1;
   const row = '<button type="button" class="login-row ls-head' + (shown && items.length ? " with-menu" : "") + '" data-act="login_open" data-key="'
     + esc(s.key) + '" aria-expanded="' + shown + '">'
-    + (many ? '<span class="ls-n">' + (index + 1) + "</span>" : "") + '<span class="ls-name">' + esc(schoolName(s)) + "</span>"
+    + (many ? '<span class="ls-n">' + (skipped ? "" : order) + "</span>" : "") + '<span class="ls-name">' + esc(schoolName(s)) + "</span>"
     + (s.current ? '<span class="tag default">' + esc("默认") + "</span>" : "") + tagHtml(s.status) + entryTagHtml(s)
+    + (many && skipped ? '<span class="tag none">' + esc("不参与换校") + "</span>" : "")
     + (shown ? "" : '<span class="ls-acct">' + esc(s.saved ? (s.enabled ? s.username : "已关闭") : "未填账号") + "</span>")
     + icon(shown ? "down" : "right") + "</button>";
   if (!shown) return '<div class="login-school">' + row + "</div>";
@@ -2343,7 +2384,9 @@ let zotero = null, zoteroWatch = 0, zoteroNote = "";
 // A journal's metrics written into its items (user, 2026-12-01): off by default; each into a field the user picks, among
 // those a journal article has and seldom uses, by Zotero's own names; Zotero One's places by default. The zone of one of
 // EasyScholar's tables, JCR's first (users abroad know no other); 新锐分区 is the one Zotero One writes. A Chinese
-// window starts on 中科院升级版, the others on JCR's quartiles; the choice is saved as the switch is turned on.
+// window starts on 中科院升级版, the others on JCR's quartiles; the choice is saved as the switch is turned on. On with no
+// zone saved (`config set PAPER_SEARCH_ZOTERO_METRICS true`): JCR's, what the command then writes (metrics.ts, the guide),
+// and the page says so (2026-12-10: it showed 中科院升级版 while JCR's was written).
 const ZOTERO_FIELDS = [["libraryCatalog", "文库编目"], ["callNumber", "索书号"], ["archive", "档案"], ["archiveLocation", "档案编号"],
   ["rights", "版权"], ["extra", "其他"]];
 // 其他 is also a group's name on the schools' page (Other): the Extra field's name, Zotero's own in each language, is said here.
@@ -2354,7 +2397,8 @@ const ZOTERO_METRICS = { on: false, fields: { impact: "libraryCatalog", zone: "c
 let zoteroPick = "";  // the metrics' menu that is open: impact, zone, citations, or table
 const zoteroMetrics = () => {
   const m = (zotero && zotero.metrics) || {};
-  return { ...ZOTERO_METRICS, zone: String(lang).startsWith("zh") ? "cas_upgraded" : "jcr", ...m, fields: { ...ZOTERO_METRICS.fields, ...(m.fields || {}) } };
+  const zone = m.zone || (m.on ? "jcr" : String(lang).startsWith("zh") ? "cas_upgraded" : "jcr");
+  return { ...ZOTERO_METRICS, ...m, zone, fields: { ...ZOTERO_METRICS.fields, ...(m.fields || {}) } };
 };
 function zoteroPickButton(which, options, value) {
   const open = zoteroPick === which, name = (options.find(([id]) => id === value) || options[0])[1];
@@ -2544,6 +2588,16 @@ function updateStrip() {
   root.style.removeProperty("--content-max-height");
   holdSettingsHeight();
   fit(previous);
+}
+
+// The settings as saved now: read again as each page is entered, so that the page shows, and its 保存 compares with,
+// what was changed meanwhile elsewhere (`config set`, another window; 2026-12-10). Not read: the page keeps what it had.
+async function readSettings() {
+  try {
+    const now = await api().settings();
+    if (!now || !Array.isArray(now.fields)) return;
+    settings = now; notifyOn = now.notify; hourlyNow = now.hourly_now === true; retryOn = now.retry === true;
+  } catch (error) { /* as it was */ }
 }
 
 async function loadSettings() {
@@ -2880,6 +2934,7 @@ async function act(action, target) {
     }
     case "settings_page":
       settingsPage = pageNamed(target.dataset.page); settingsErrors = {}; settingsDraft = {}; settingsNote = ""; editing = ""; editValues = {};
+      await readSettings();
       loginError = ""; loginDone = ""; confirmClear = ""; loginShown = false; languageOpen = false;
       if (settingsPage === "login") {
         // The default school open first; 添加学校 starts empty.
@@ -2904,6 +2959,7 @@ async function act(action, target) {
       }
       if (settingsPage === "home") return leaveSettings();
       settingsPage = parentPage(settingsPage); editing = ""; editValues = {}; settingsErrors = {}; settingsDraft = {};
+      await readSettings();
       loginError = ""; confirmClear = ""; return render(true);
     case "progress": case "close_settings": return leaveSettings();
     case "edit_key":
@@ -2965,7 +3021,8 @@ async function act(action, target) {
       const school = ((schoolLogin && schoolLogin.schools) || []).find((s) => s.key === loginOpen) || {};
       const result = action === "clear_login" ? await api().clear_school_login(loginOpen)
         : action === "login_switch" ? await api().save_school_login("", "", !school.enabled, loginOpen)
-        : await api().save_school_login(loginValues.username || "", loginValues.password || "", true, loginOpen);
+        // 保存 leaves 自动登录 as the switch stands (null: the backend's say; wintest48: switched off, then saved, it was on).
+        : await api().save_school_login(loginValues.username || "", loginValues.password || "", null, loginOpen);
       confirmClear = "";
       if (!result.ok) { loginError = result.error || "保存失败"; loginDone = ""; return render(true); }
       schoolLogin = result; loginError = ""; loginDone = "";
@@ -2979,13 +3036,16 @@ async function act(action, target) {
           if (button) button.textContent = tr("保存");
         }, 2000);
       }
-      await loadLoginValues(); return render(true);
+      // 自动登录 alone changed: what is typed in the fields stays (2026-12-10: a password typed and not saved went back to
+      // the saved one as the switch was turned).
+      if (action !== "login_switch") await loadLoginValues();
+      return render(true);
     }
     case "school_test": {
       // The test uses the account as saved: fields changed since are saved first.
       loginError = ""; loginDone = "";
       if ((loginValues.username || "") !== (loginSavedValues.username || "") || (loginValues.password || "") !== (loginSavedValues.password || "")) {
-        const saved = await api().save_school_login(loginValues.username || "", loginValues.password || "", true, loginOpen);
+        const saved = await api().save_school_login(loginValues.username || "", loginValues.password || "", null, loginOpen);
         if (!saved.ok) { loginError = saved.error || "保存失败"; return render(true); }
         schoolLogin = saved; loginSavedValues = { ...loginValues };
       }
@@ -3260,12 +3320,20 @@ async function act(action, target) {
       return;
     }
     case "save": {
-      // Only this page's fields; the notification switch has saved itself.
-      const values = {};
-      root.querySelectorAll("input[data-field]").forEach((input) => { values[input.dataset.field] = input.value; });
+      // Only what was changed on this page since it was read (2026-12-10): a value left alone is not sent, so a change
+      // made meanwhile elsewhere stays, and a folder never set is not written as the default one. Hidden ones too: 恢复默认
+      // sets 同时下载's two numbers with the panel closed. The notification switch has saved itself.
+      root.querySelectorAll("input[data-field]").forEach((input) => { settingsDraft[input.dataset.field] = input.value; });
       const folder = root.querySelector('#download-dir');
-      const result = await api().save_settings(values, folder ? folder.value : null,
-        settingsPage === "download" && field("pubs") ? parallelDraft() : null);
+      if (folder) settingsDraft.download_dir = folder.value;
+      const parallelHere = settingsPage === "download" && !!field("pubs");
+      const values = {};
+      for (const f of [...fieldsOn(settingsPage), ...(parallelHere ? fieldsOn("parallel") : [])]) {
+        if (f.name in settingsDraft && String(settingsDraft[f.name]).trim() !== String(f.value)) values[f.name] = settingsDraft[f.name];
+      }
+      const dir = folder && settingsDraft.download_dir.trim() !== String(settings.download_dir || "") ? settingsDraft.download_dir : null;
+      const result = await api().save_settings(values, dir,
+        parallelHere && parallelDraft() !== (settings.parallel === true) ? parallelDraft() : null);
       if (!result.ok) {
         settingsErrors = result.errors || {};  // what was typed stays in settingsDraft
         return render(true);

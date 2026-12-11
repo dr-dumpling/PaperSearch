@@ -68,7 +68,7 @@ class AddressEndingWithTheDoiTests(unittest.TestCase):
                     "https://www.thieme-connect.de/products/ejournals/fulltext/10.1160/TH12-05-0346",
                     "https://thieme-connect.com/products/ejournals/abstract/10.1160%2Fth12-05-0346"):
             with self.subTest(url=url):
-                self.assertTrue(self.d._is_success_article_url(url))
+                self.assertTrue(self.d.article.identity.is_success_article_url(url))
 
     def test_not_its_pdf_files_login_another_site_or_another_article(self):
         for url in ("https://www.thieme-connect.de/products/ejournals/pdf/10.1160/th12-05-0346.pdf",
@@ -81,17 +81,17 @@ class AddressEndingWithTheDoiTests(unittest.TestCase):
                     "https://www.thieme-connect.de/products/ejournals/issue/10.1160/th12-05-0346x",
                     "", "about:blank"):
             with self.subTest(url=url):
-                self.assertFalse(self.d._is_success_article_url(url))
+                self.assertFalse(self.d.article.identity.is_success_article_url(url))
 
     def test_only_the_item_being_downloaded(self):
         self.d._track_article_for_adapter(Mock(url=ARTICLE), "10.1160/TH12-05-9999")
-        self.assertFalse(self.d._is_success_article_url(ARTICLE))
+        self.assertFalse(self.d.article.identity.is_success_article_url(ARTICLE))
         self.d._track_article_for_adapter(Mock(url=ARTICLE), "")
-        self.assertFalse(self.d._is_success_article_url(ARTICLE))
+        self.assertFalse(self.d.article.identity.is_success_article_url(ARTICLE))
 
     def test_a_rule_that_takes_the_page_is_unchanged(self):
         own = "https://www.thieme-connect.de/products/ejournals/pdf/10.1055/s-0038-1677497.pdf"
-        self.assertTrue(self.d._is_success_article_url(own))
+        self.assertTrue(self.d.article.identity.is_success_article_url(own))
 
 
 if __name__ == "__main__":

@@ -262,6 +262,21 @@ def solve_tiles(images: list[bytes], question: str, config: dict | None, *,
     return sorted(set(objects))
 
 
+def solve_single(image: bytes, question: str, config: dict | None, *, timeout: float,
+                 post: Callable[..., Any] | None = None, checkpoint: Any = None) -> bool | None:
+    """reCAPTCHA's 1x1 tile (a picture put in after a click in a 3 x 3 grid, sent at 100 x 100): whether it shows the
+    question's object. ``ReCaptchaV2Classification`` answers it with ``hasObject`` (type ``single``, 2 points against
+    6 for a grid; docs.yescaptcha.com, 2026-12-08). None is failure."""
+    if not image or not question.startswith("/m/"):
+        return None
+    task = {"type": TASKS["recaptcha"], "image": base64.b64encode(image).decode("ascii"), "question": question}
+    solution = _solve_task(task, config, timeout=timeout, post=post, checkpoint=checkpoint)
+    if not isinstance(solution, dict) or solution.get("type", "single") != "single":
+        return None
+    has = solution.get("hasObject")
+    return has if type(has) is bool else None
+
+
 def _points(solution: Any) -> list[tuple[float, float]]:
     """The answer's points: ``clicks`` (pixels of the picture), ``objects`` (nine
     tile booleans, in reading order) or ``box`` (pixel pairs), whichever it gives."""

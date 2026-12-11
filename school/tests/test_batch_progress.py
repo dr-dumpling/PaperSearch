@@ -1,13 +1,15 @@
 """Serial batches: the progress window shows k / N and stays open between items."""
 import json
 import os
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from datetime import datetime, timedelta
 from unittest.mock import patch
 
-from paper_search_school import progress_reporter as pr
-from paper_search_school import server
+from paper_search_school.ui import progress_reporter as pr
+from paper_search_school.entrypoints import server
 
 DEAD_PID = 999_999
 
@@ -58,11 +60,27 @@ class BatchProgressTests(unittest.TestCase):
         data = self.state(); data["owner_pid"] = DEAD_PID
         pr.progress_path().write_text(json.dumps(data), encoding="utf-8")
 
+    def test_the_stop_s_count_reaches_the_finished_card(self):
+        """Papers the user's stop left undone reach the card apart, not as failed (Windows 2026-12-10, the hourly limit's
+        wait stopped: the batch's last line said 已终止 3, the card 0 成功 3 失败 without its 已终止 cell; the results
+        dropped ``stopped_count``)."""
+        from paper_search_school.ui import progress_view as pv
+
+        self.item(1, 3, True, done=0, succeeded=0, failed=0)
+        self.new_process()
+        self.assertTrue(pr.sync_batch("b1", 3, 3, 1, 0, finished=True,
+                                      results={"content": "main", "stopped": True, "stopped_count": 2, "main": 1}))
+        state = self.state()
+        self.assertEqual((state["status"], state["failed"], state["results"]["stopped_count"]), ("cancelled", 0, 2))
+        view = pv.view(state, datetime.now().timestamp())
+        self.assertEqual((view["headline"], view["ok"], view["bad"], view["stopped"]), ("已终止任务", 1, 0, 2))
+
     def test_logging_in_to_go_on_while_another_paper_downloads(self):
         """登录并继续 pressed while the batch's other papers still download: the next report,
         sent beside the running download, carries it, and the paper keeps running (user, 2026-11-15)."""
         from unittest.mock import MagicMock
-        from paper_search_school import entitlements, progress_capsule
+        from paper_search_school.settings import entitlements
+        from paper_search_school.ui import progress_capsule
 
         entitlements.resume_path().unlink(missing_ok=True)
         held = [{"key": "Science", "name": "Science", "count": 1}]
@@ -84,7 +102,8 @@ class BatchProgressTests(unittest.TestCase):
         # batch keys it (batch.ts heldList): by its name, else, not named yet, by its DOI prefix. Keys of
         # DOI prefixes alone were kept until 2026-11-23, and the window dropped every publisher the batch held.
         import time
-        from paper_search_school import entitlements, progress_view
+        from paper_search_school.settings import entitlements
+        from paper_search_school.ui import progress_view
 
         entitlements.resume_path().unlink(missing_ok=True)
         entitlements.control_path().with_name("stop.json").unlink(missing_ok=True)
@@ -130,7 +149,7 @@ class BatchProgressTests(unittest.TestCase):
         the batch's downloads and its reports that do not say them, changed by those that do, dropped at its end; the
         next school named for a moment."""
         import time
-        from paper_search_school import progress_view
+        from paper_search_school.ui import progress_view
 
         later = {"no_access": 2, "unexplained": 1, "blocked": 1, "blocked_at": 1_800_000_000, "login": 0, "other": 9}
         self.assertTrue(json.loads(server.school_batch_progress("b11", 67, 32, 30, 2, later=later))["updated"])
@@ -192,20 +211,68 @@ class BatchProgressTests(unittest.TestCase):
         # items 2 and 3 were open access in the caller; item 4 reaches the backend
         self.item(4, 4, False, done=3, succeeded=3, failed=0)
         snap, _ = pr.read_snapshot()
+        self.assertEqual((snap["status"], snap["done"], snap["success"], snap["failed"]), ("running", 3, 3, 0))
+        # The caller's end, with its results, is the window's only end.
+        self.new_process()
+        self.assertTrue(pr.sync_batch("b1", 4, 4, 3, 1, finished=True, results={"content": "main", "main": 3}))
+        snap, _ = pr.read_snapshot()
         self.assertEqual((snap["status"], snap["done"], snap["success"], snap["failed"]), ("done", 4, 3, 1))
 
+    def test_the_last_paper_of_a_callers_batch_leaves_the_end_to_it(self):
+        """D4, Windows 2026-12-10: the last paper of 接着下's last batch (7 of 7) ended the window by itself, 下载完成 with
+        its own line 补充材料已保存 2 个; the batch's report took it back to 等待下一篇 and its end came again, with the
+        results. D2 ended twice the same way. A paper that came with the caller's counts never ends the window."""
+        statuses = []
+        self.item(7, 7, True, done=6, succeeded=6, failed=0)
+        statuses.append(self.state()["status"])
+        self.assertTrue(self.state()["awaiting_next"])
+        self.new_process()
+        self.assertTrue(pr.sync_batch("b1", 7, 7, 7, 0, finished=True, results={"content": "supplements", "supplements": 13}))
+        statuses.append(self.state()["status"])
+        self.assertEqual(statuses, ["running", "done"])
+        # An older caller, without its counts, still has the backend end it.
+        self.new_process()
+        self.item(1, 1, True)
+        self.assertEqual(self.state()["status"], "done")
+
     def test_a_saved_pdf_is_counted_by_the_caller_after_its_identity_check(self):
-        """RSC's PDF awaiting review showed as a success, then a failure (Windows 2026-11-08)."""
+        """RSC's PDF awaiting review showed as a success, then a failure (Windows 2026-11-08): a paper that came with
+        the caller's counts is the caller's to count (its next report or the next paper's position)."""
         self.item(1, 3, True, done=0, succeeded=0, failed=0)
         snap, _ = pr.read_snapshot()
-        self.assertEqual((snap["done"], snap["success"], snap["failed"]), (1, 0, 0))
+        self.assertEqual((snap["done"], snap["success"], snap["failed"], snap["awaiting_next"]), (0, 0, 0, True))
         # The caller's identity check failed: its totals come with the next item.
         self.item(2, 3, True, done=1, succeeded=0, failed=1)
         snap, _ = pr.read_snapshot()
-        self.assertEqual((snap["done"], snap["success"], snap["failed"]), (2, 0, 1))
-        self.item(3, 3, True, done=2, succeeded=1, failed=1)  # the last item counts itself
+        self.assertEqual((snap["done"], snap["success"], snap["failed"]), (1, 0, 1))
+        self.item(3, 3, True, done=2, succeeded=1, failed=1)  # the last one too: the caller's end counts it
         snap, _ = pr.read_snapshot()
-        self.assertEqual((snap["status"], snap["done"], snap["success"], snap["failed"]), ("done", 3, 2, 1))
+        self.assertEqual((snap["status"], snap["done"], snap["success"], snap["failed"]), ("running", 2, 1, 1))
+
+    def test_a_paper_the_caller_holds_for_later_never_takes_the_counts_back(self):
+        """A1, Windows 2026-12-10: the 5th of 18 had no access and waited for another school; the backend counted its
+        visit (5/18), the caller's next report did not (4/18), its Markdown's visit with the same position counted it
+        again, then the next paper's position took it back: done went 5, 4, 5, 4, 5 and 成功 5 to 4."""
+        seen = []
+
+        def look():
+            snap = pr.read_snapshot()[0]
+            seen.append((snap["done"], snap["success"]))
+
+        self.item(5, 18, False, done=4, succeeded=4, failed=0)  # without access: held for another school
+        look()
+        self.new_process()
+        self.assertTrue(pr.sync_batch("b1", 18, 4, 4, 0, later={"no_access": 1}))
+        look()
+        self.item(5, 18, True, done=4, succeeded=4, failed=0)  # its Markdown, from the page, same position
+        look()
+        self.item(6, 18, True, done=4, succeeded=4, failed=0)  # the next paper
+        look()
+        self.new_process()
+        self.assertTrue(pr.sync_batch("b1", 18, 5, 5, 0, later={"no_access": 1}))  # the caller counts it
+        look()
+        self.assertEqual(seen, [(4, 4), (4, 4), (4, 4), (4, 4), (5, 5)])
+        self.assertEqual(seen, sorted(seen))
 
     def test_a_resumed_batch_starts_at_its_index(self):
         self.item(5, 10, True)
@@ -267,7 +334,7 @@ class BatchProgressTests(unittest.TestCase):
         """User, 2026-11-21 (Windows, 1551 papers): the card kept one paper's title and its publisher while the open-access
         lane reported other DOIs (.031, .033, .052, .053 under one title), and a paper through the school showed the last
         one's until its page opened. Another paper drops the last one's title, journal, publisher and notice."""
-        from paper_search_school import progress_view
+        from paper_search_school.ui import progress_view
 
         self.new_process()
         with pr.tracked_download("10.1016/j.jare.2025.09.031", None, pr.BatchContext.from_args("b9", 1, 40, 0, 0, 0)) as outcome:
@@ -300,7 +367,7 @@ class BatchProgressTests(unittest.TestCase):
             outcome["result"] = {"success": True}
 
     def test_open_access_stretch_shows_its_phase_and_channel(self):
-        from paper_search_school import progress_view
+        from paper_search_school.ui import progress_view
 
         self.assertTrue(pr.sync_batch("b5", 40, 3, 3, 0, current="10.1000/3",
                                       phase="开放获取：已查 5/40 篇，\n找到 3 篇", channel="开放获取"))
@@ -323,7 +390,7 @@ class BatchProgressTests(unittest.TestCase):
             self.assertEqual((snap["channel"], snap["phase"]), ("", "第 4/40 篇：进入机构访问"))
             self.assertEqual(progress_view.view(snap, 0)["publisher"], "")
             outcome["result"] = {"success": True}
-        self.assertEqual(pr.read_snapshot()[0]["done"], 4)
+        self.assertEqual(pr.read_snapshot()[0]["done"], 3)  # the caller counts it (its counts came with it)
 
         self.new_process()
         self.assertTrue(pr.sync_batch("b5", 40, 40, 39, 1, finished=True, channel="开放获取"))
@@ -334,7 +401,7 @@ class BatchProgressTests(unittest.TestCase):
         """Open access checked while the school's lane downloads (2026-11-09): the running
         paper keeps its stage, line and prompt; the counts and the lanes line follow. The card
         does not show the lanes line (the user, 2026-11-11: too much while downloading)."""
-        from paper_search_school import progress_view
+        from paper_search_school.ui import progress_view
 
         self.assertTrue(pr.sync_batch("b7", 40, 3, 3, 0, current="10.1000/3", phase="开放获取：已查 5/40 篇，找到 3 篇",
                                       channel="开放获取", lanes="开放下载 3 篇 · 机构下载 0 篇"))
@@ -365,8 +432,12 @@ class BatchProgressTests(unittest.TestCase):
         self.assertNotIn("lanes", progress_view.view(pr.read_snapshot()[0], 0))
 
     def test_the_lane_never_writes_over_a_download_in_another_process(self):
+        # The other process is a child of the test's own: the test's parent is gone when it runs detached (nohup).
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
         pr._atomic_write({"batch_id": "b8", "status": "running", "awaiting_next": False, "current": "10.1000/1",
-                          "owner_pid": os.getppid(), "total": 9, "done": 1, "success": 1, "failed": 0, "revision": 4})
+                          "owner_pid": other.pid, "total": 9, "done": 1, "success": 1, "failed": 0, "revision": 4})
         self.new_process()
         self.assertFalse(pr.sync_batch("b8", 9, 3, 3, 0, current="10.1000/3", lanes="开放下载 3 篇 · 机构下载 0 篇"))
         snap = pr.read_snapshot()[0]
@@ -407,7 +478,8 @@ class BatchProgressTests(unittest.TestCase):
             "content": "both", "main": 1, "supplements": 3, "no_supplements": 0, "sources": [["机构下载", 1]],
             "source_details": {"开放下载": "出版社 API 1"},
             "failures": [
-                {"cls": "no_access", "reason": "学校没有订阅", "title": "A paper", "journal": "Arthritis & Rheumatology",
+                # An older PaperSearch's wording, as it is said since 2026-12-11.
+                {"cls": "no_access", "reason": "学校没有权限", "title": "A paper", "journal": "Arthritis & Rheumatology",
                  "doi": "10.1000/2", "note": ""},
                 {"cls": "unexplained", "reason": "下载时程序出错", "title": "", "journal": "", "doi": "", "note": ""},
             ],
@@ -417,6 +489,28 @@ class BatchProgressTests(unittest.TestCase):
         # A next item of the same batch starts without the old summary.
         self.item(3, 3, True, done=2, succeeded=1, failed=1)
         self.assertNotIn("results", self.state())
+
+    def test_the_papers_to_look_over_and_old_wordings_reach_the_finished_window(self):
+        """Saved papers to look over (a Markdown found short, a PDF its first page did not confirm: PDF 待核对, user
+        2026-12-11) reach the card, which dropped the first until then; a reason in a wording merged on 2026-12-11 is
+        said as now."""
+        self.item(1, 3, True)
+        results = {
+            "content": "both", "main": 3,
+            "failures": [{"cls": "external", "reason": "学校登录系统出错", "doi": "10.1000/1"}],
+            "supplement_failures": [{"cls": "external", "reason": "附录仓储拒绝访问", "doi": "10.1000/2"}],
+            "markdown_failures": [{"cls": "external", "reason": "网页只有摘要", "doi": "10.1000/3"}],
+            "markdown_doubts": [{"reason": "参考文献可能不全", "note": "可能缺：参考文献少 2 条", "doi": "10.1000/4", "extra": "x"}],
+            "pdf_reviews": [{"reason": "首页没认出这篇", "title": "C", "doi": "10.1000/5"}, {"reason": ""}, "x"],
+        }
+        self.new_process()
+        self.assertTrue(pr.sync_batch("b1", 3, 3, 3, 0, finished=True, results=results))
+        got = pr.read_snapshot()[0]["results"]
+        self.assertEqual([got["failures"][0]["reason"], got["supplement_failures"][0]["reason"], got["markdown_failures"][0]["reason"]],
+                         ["网站出错", "被网站拦截", "网页没有全文"])
+        self.assertEqual(got["markdown_doubts"], [{"reason": "参考文献可能不全", "note": "可能缺：参考文献少 2 条", "title": "",
+                                                   "journal": "", "doi": "10.1000/4"}])
+        self.assertEqual(got["pdf_reviews"], [{"reason": "首页没认出这篇", "note": "", "title": "C", "journal": "", "doi": "10.1000/5"}])
 
     def test_a_relative_folder_is_not_trusted(self):
         self.item(1, 1, True)
@@ -455,7 +549,7 @@ class BatchProgressTests(unittest.TestCase):
         """An article held by the hourly limit the user set keeps the capsule saying so,
         whatever the other lane reports, until its time or the next article (2026-11-12)."""
         import time
-        from paper_search_school import progress_view
+        from paper_search_school.ui import progress_view
 
         self.item(1, 3, True)
         batch = pr.BatchContext.from_args("b1", 2, 3, 1, 1, 0)
@@ -505,6 +599,80 @@ class BatchProgressTests(unittest.TestCase):
         data.pop("hourly_wait")
         pr.progress_path().write_text(json.dumps(data), encoding="utf-8")
         self.assertEqual(pr.read_snapshot()[0]["status"], "interrupted")
+
+    def test_a_batch_waiting_for_hourly_limits_says_so_and_hears_the_stop(self):
+        """The batch's papers all held by their publishers' hourly limits, nothing downloading (并行下载): the window names
+        the publishers and when the batch goes on, not the last paper downloaded; 终止 there comes back in the next
+        report's answer. Windows, 2026-12-10: "已完成 1/3 篇，等待下一篇" and nothing else, and a stop unread for minutes."""
+        import time
+        from paper_search_school.engine import rate_limit
+        from paper_search_school.settings import entitlements
+        from paper_search_school.ui import progress_view
+
+        entitlements.control_path().with_name("stop.json").unlink(missing_ok=True)
+        with pr.tracked_download("10.1111/ele.70227", None, pr.BatchContext.from_args("b10", 1, 3, 0, 0, 0)) as outcome:
+            outcome["result"] = {"success": True}
+        server.school_batch_progress("b10", 3, 1, 1, 0)
+        now = time.time()
+        ieee, wiley = now + 672, now + 3600
+        at = lambda when: time.strftime("%H:%M", time.localtime(when))
+        held = [{"publisher": "Wiley", "until": wiley}, {"publisher": "IEEE", "until": ieee}]
+        with patch.object(rate_limit, "limit_for", return_value=1):
+            reply = json.loads(server.school_batch_progress("b10", 3, 1, 1, 0, hourly=held))
+        self.assertEqual(reply, {"updated": True, "resume": [], "stop": False})
+        shown = progress_view.view(self.state(), now)
+        self.assertEqual((shown["mode"], shown["hold"], shown["part"], shown["publisher"]),
+                         ("running", True, "已达每小时上限", f"{at(ieee)} 继续"))
+        # The publishers in the paper's place, the first to go on named with its time, the other's time on the line.
+        self.assertEqual((shown["title"], shown["current"], shown["browser"]), ("IEEE、Wiley", "", False))
+        self.assertEqual(shown["notice"], f"IEEE 已达设置的每小时 1 篇，{at(ieee)} 重新计数")
+        self.assertEqual(shown["line"], f"Wiley {at(wiley)} 继续")
+        self.assertNotIn("等待下一篇", json.dumps(shown, ensure_ascii=False))
+        # IEEE's hour over and Wiley's still held: the batch says Wiley alone.
+        with patch.object(rate_limit, "limit_for", return_value=1):
+            server.school_batch_progress("b10", 3, 1, 1, 0, hourly=held[:1])
+        shown = progress_view.view(self.state(), ieee + 1)
+        self.assertEqual((shown["title"], shown["line"], shown["publisher"]), ("Wiley", "", f"{at(wiley)} 继续"))
+        # 终止 in the window: the next report brings it.
+        entitlements.request_action("", entitlements.STOP_BATCH, self.state()["run_id"])
+        with patch.object(rate_limit, "limit_for", return_value=1):
+            self.assertTrue(json.loads(server.school_batch_progress("b10", 3, 1, 1, 0, hourly=held[:1]))["stop"])
+        entitlements.control_path().with_name("stop.json").unlink(missing_ok=True)
+        # The batch's end: no hold.
+        server.school_batch_progress("b10", 3, 3, 1, 2, finished=True, results={"stopped": True})
+        self.assertFalse(progress_view.view(self.state(), now)["hold"])
+
+    def test_a_paper_waiting_in_place_for_its_hour_keeps_its_card(self):
+        """One after another, the paper waits for its publisher's hour where its download left it: the batch's report
+        each second keeps the card as that download said it (its paper, the notice, no line repeating it)."""
+        import time
+        from paper_search_school.engine import rate_limit
+        from paper_search_school.ui import progress_view
+
+        self.item(1, 3, True)
+        until = time.time() + 600
+        resume = time.strftime("%H:%M", time.localtime(until))
+        self.new_process()
+        with pr.tracked_download("10.1000/2", None, pr.BatchContext.from_args("b1", 2, 3, 1, 1, 0)) as outcome:
+            outcome["paused"] = f"Wiley 一小时内已打开 100 篇（每小时上限），{resume} 继续这一篇"
+            outcome["hourly_wait"] = {"publisher": "Wiley", "limit": 100, "until": until, "phase": outcome["paused"]}
+        before = progress_view.view(self.state(), time.time())
+        with patch.object(rate_limit, "limit_for", return_value=100):
+            server.school_batch_progress("b1", 3, 1, 1, 0, current="10.1000/2", hourly=[{"publisher": "Wiley", "until": until}])
+        shown = progress_view.view(self.state(), time.time())
+        for key in ("current", "notice", "line", "part", "publisher", "hold"):
+            self.assertEqual(shown[key], before[key], key)
+        self.assertEqual((shown["current"], shown["line"], shown["hold"]), ("10.1000/2", "", True))
+        # A paper waiting in place whose download left no hold (a page read for its Markdown): the batch's own.
+        state = self.state()
+        state.pop("hourly_wait")
+        pr.progress_path().write_text(json.dumps(state), encoding="utf-8")
+        self.new_process()
+        with patch.object(rate_limit, "limit_for", return_value=100):
+            server.school_batch_progress("b1", 3, 1, 1, 0, current="10.1000/2", hourly=[{"publisher": "Wiley", "until": until}])
+        shown = progress_view.view(self.state(), time.time())
+        self.assertEqual((shown["current"], shown["notice"], shown["hold"]),
+                         ("10.1000/2", f"Wiley 已达设置的每小时 100 篇，{resume} 重新计数", True))
 
     def test_a_stopped_batch_ends_as_stopped(self):
         self.item(1, 3, False)
@@ -595,7 +763,7 @@ class CnkiCardTests(unittest.TestCase):
     def test_a_cnki_paper_says_its_kind_and_journal_not_the_site_and_its_id(self):
         """User, 2026-12-06: "CNKI · cnki:eQD7…" on the card; its kind and journal (or university) instead."""
         import time as clock
-        from paper_search_school import progress_view as pv
+        from paper_search_school.ui import progress_view as pv
 
         base = {"status": "running", "total": 3, "done": 1, "title": "基于软骨细胞铁死亡探讨电针治疗膝骨关节炎的疗效及机制"}
         cnki = pv.view({**base, "current": "cnki:eQD7iSfLfq3gVvjewcWhV4dDpABOkPy0aETAVZfz", "publisher": "CNKI",
@@ -603,7 +771,7 @@ class CnkiCardTests(unittest.TestCase):
         self.assertEqual(cnki["where"], "博士论文 · 青木兰大学")
         doi = pv.view({**base, "current": "10.1000/x", "publisher": "Springer", "journal": "Nature"}, clock.time())
         self.assertEqual(doi["where"], "Nature · Springer")
-        page = (Path(pv.__file__).parent / "assets/capsule.html").read_text(encoding="utf-8")
+        page = (Path(pv.__file__).parent.parent / "assets/capsule.html").read_text(encoding="utf-8")
         self.assertIn("const shownId = (id) => !!id && !/^cnki:/i.test(String(id));", page)
 
 

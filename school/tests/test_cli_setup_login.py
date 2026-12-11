@@ -17,7 +17,7 @@ SCHOOL_LIST = ROOT / "tests" / "fixtures" / "carsi_school_list.js"
 def run_cli(data_dir: str, *args: str) -> tuple[int, str, str]:
     env = {**os.environ, "SCHOOL_DATA_DIR": data_dir, "PYTHONPATH": str(ROOT), "SCHOOL_PROGRESS_BAR": "0"}
     proc = subprocess.run(
-        [sys.executable, "-m", "paper_search_school.cli", *args],
+        [sys.executable, "-m", "paper_search_school.entrypoints.cli", *args],
         # The CLI writes UTF-8 whatever the system's code page (GBK on a Chinese Windows).
         capture_output=True, text=True, encoding="utf-8", env=env, timeout=120,
     )
@@ -64,7 +64,7 @@ class SetupLoginCliTests(unittest.TestCase):
         env = {**os.environ, "SCHOOL_DATA_DIR": self.data_dir, "PYTHONPATH": str(ROOT), "SCHOOL_PROGRESS_BAR": "0",
                "PYTHONIOENCODING": "cp1252"}
         proc = subprocess.run(
-            [sys.executable, "-m", "paper_search_school.cli", "setup", "--carsi", "--institution", "Example University"],
+            [sys.executable, "-m", "paper_search_school.entrypoints.cli", "setup", "--carsi", "--institution", "Example University"],
             capture_output=True, env=env, timeout=120,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", "replace"))
@@ -74,7 +74,7 @@ class SetupLoginCliTests(unittest.TestCase):
         # pythonw starts the backend without standard streams.
         from unittest import mock
 
-        from paper_search_school import cli
+        from paper_search_school.entrypoints import cli
 
         with mock.patch.object(sys, "stdin", None), mock.patch.object(sys, "stdout", None):
             cli._utf8_stdio()
@@ -154,10 +154,10 @@ class SetupLoginCliTests(unittest.TestCase):
         code, out, _ = run_cli(self.data_dir, "setup", "--check")
         payload = json.loads(out)
         self.assertEqual(payload["browser"], {"browser": "Google Chrome", "path": str(program), "version": "155.0.7000.1",
-                                              "tested": "156.0.8078.80", "outdated": True,
+                                              "tested": "157.0.8103.81", "outdated": True,
                                               "driver": payload["browser"]["driver"]})
         self.assertTrue(payload["browser"]["driver"].startswith("patchright "))
-        self.assertIn("155.0.7000.1 低于测试过的 156.0.8078.80", payload["warnings"][0])
+        self.assertIn("155.0.7000.1 低于测试过的 157.0.8103.81", payload["warnings"][0])
         items = {c["item"]: c for c in payload["checks"]}
         self.assertEqual(items["browser_backend"]["status"], "ok")
         self.assertIn(str(program), items["browser_backend"]["detail"])

@@ -1,6 +1,5 @@
 import { resolve } from "node:path";
-import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
-import type { JsonSchemaType } from "@modelcontextprotocol/sdk/validation";
+import { Ajv } from "ajv";
 import type {
   SchoolBatchPosition,
   SchoolReadiness,
@@ -34,7 +33,8 @@ export const ACCEPTED_SERVER_NAMES = new Set([
   "paper-search-school",
 ]);
 
-const SCHEMA_VALIDATOR = new AjvJsonSchemaValidator();
+// The backend's own schemas, compiled as the MCP SDK compiled them (strict off, no format checks needed).
+const SCHEMA_VALIDATOR = new Ajv({ strict: false, validateFormats: false, validateSchema: false, allErrors: true });
 const COMPATIBILITY_DOI = "10.1000/paper-search-compatibility";
 
 /** Request policy sent to the backend. legal_only is the baseline every backend must accept. */
@@ -120,6 +120,8 @@ export interface SchoolBatchSupport {
   progressHeldWait?: boolean;
   /** school_batch_progress declares ``later`` and ``switch_to`` (the papers held for a later try, the next school). */
   progressLater?: boolean;
+  /** school_batch_progress declares ``hourly`` (the batch waits for publishers' hourly limits, with 终止). */
+  progressHourly?: boolean;
   /** school_batch_papers exists (the papers behind the window's 成功, 失败 and 剩余). */
   papersTool?: boolean;
   /** school_keep_session exists (a batch's wait keeps the publisher's session alive). */
@@ -220,6 +222,8 @@ export function selectSchoolBatchSupport(
     ...(progress.length === 1 && ["later", "switch_to"].every((name) =>
       Object.hasOwn(progress[0].inputSchema.properties ?? {}, name))
       ? { progressLater: true } : {}),
+    ...(progress.length === 1 && Object.hasOwn(progress[0].inputSchema.properties ?? {}, "hourly")
+      ? { progressHourly: true } : {}),
     ...(papers.length === 1 && ["batch_id", "folder", "papers"].every((name) =>
       Object.hasOwn(papers[0].inputSchema.properties ?? {}, name)) ? { papersTool: true } : {}),
     ...(keep.length === 1 && acceptsDeclaredArguments(keep[0].inputSchema, {}) ? { keepSessionTool: true } : {}),
@@ -420,10 +424,7 @@ function schemaAccepts(
   value: Record<string, unknown>,
 ): boolean {
   try {
-    const validate = SCHEMA_VALIDATOR.getValidator(
-      schema as unknown as JsonSchemaType,
-    );
-    return validate(value).valid;
+    return SCHEMA_VALIDATOR.validate(schema as Record<string, unknown>, value) === true;
   } catch {
     return false;
   }

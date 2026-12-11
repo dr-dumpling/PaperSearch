@@ -1,4 +1,4 @@
-"""The progress window's buttons act while the article runs (batch_user.py, watchdog.py)."""
+"""The progress window's buttons act while the article runs (engine/waits/user_requests.py, watchdog.py)."""
 import os
 import tempfile
 import time
@@ -6,11 +6,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from paper_search_school import entitlements, issues, progress_reporter
+from paper_search_school.settings import entitlements
+from paper_search_school.diagnostics import issues
+from paper_search_school.ui import progress_reporter
 from paper_search_school.browser import watchdog
-from paper_search_school.entitlements import UserSkippedArticle
+from paper_search_school.settings.entitlements import UserSkippedArticle
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
-from paper_search_school.engine.batch_user import UserProvidedPdf
+from paper_search_school.engine.batch_common import UserProvidedPdf
+from paper_search_school.engine.waits.user_requests import UserRequests
 from paper_search_school.publishers.profiles import ELSEVIER_PROFILE
 
 DOI = "10.1016/j.example.2026.000001"
@@ -129,8 +132,8 @@ class SkipThisPaperTests(DataDirTest):
         page.is_closed.return_value = False
         entitlements.request_action(DOI, entitlements.SHOW_BROWSER)
         with patch('paper_search_school.browser.foreground.show') as show:
-            d._check_user_decision(result, page)
-            show.assert_called_once_with(page, d.config)
+            d.waits.user_requests.check_user_decision(result, page)
+            show.assert_called_once_with(page, d.article.settings.config)
         self.assertEqual(entitlements.load(), {})
         self.assertIn('browser_shown', [e['state'] for e in result.events])
 
@@ -139,12 +142,12 @@ class SkipThisPaperTests(DataDirTest):
         result = DownloadResult(doi=DOI, status="failed")
         page = Mock()
         page.is_closed.return_value = True
-        d._show_download_browser(page, result)
+        d.waits.user_requests._show_download_browser(page, result)
         page.bring_to_front.assert_not_called()
         page.is_closed.return_value = False
         result._verification_wait = Mock()
         with patch('paper_search_school.browser.foreground.show', side_effect=RuntimeError('fixture focus failure')):
-            d._show_download_browser(page, result)
+            d.waits.user_requests._show_download_browser(page, result)
         result._verification_wait.take_over.assert_not_called()
         self.assertIn('browser_focus_failed', [e['state'] for e in result.events])
 
@@ -155,8 +158,8 @@ class SkipThisPaperTests(DataDirTest):
         login.is_closed.return_value = False
         result._attention_page = login
         with patch('paper_search_school.browser.foreground.show') as show:
-            d._show_download_browser(article, result)
-            show.assert_called_once_with(login, d.config)
+            d.waits.user_requests._show_download_browser(article, result)
+            show.assert_called_once_with(login, d.article.settings.config)
         article.bring_to_front.assert_not_called()
 
     def test_skip_this_paper_ends_it_and_remembers_nothing(self):
@@ -176,13 +179,13 @@ class ReportTests(DataDirTest):
     def report(self, kind, page=None, act=True):
         folder = issues.report(DOI, kind, {})
         page = page or FakePage()
-        self.d._capture_reported_issues(page, self.result, act=act)
+        self.d.waits.user_requests.capture_reported_issues(page, self.result, act=act)
         return issues._load(folder), page
 
     def test_each_report_is_captured_and_acted_on(self):
         data, page = self.report("wrong_school")
-        self.assertTrue(self.d._manual_school)
-        self.assertIs(self.d._select_institution(page, self.result), False)
+        self.assertTrue(self.d.article.paper.manual_school)
+        self.assertIs(self.d.login.choose_school.select_institution(page, self.result), False)
         self.assertEqual(data["handled"]["action"], "manual_school")
         self.assertEqual(data["page"]["tabs"][0]["title"], "Some page")
         self.assertEqual(progress_reporter.read_state()["notice"]["text"], "已停止自动选校，请在浏览器里选择学校")
@@ -202,8 +205,8 @@ class ReportTests(DataDirTest):
         data, page = self.report("wrong_redirect", FakePage(login))
         self.assertEqual(page.calls, [])
         self.assertEqual(data["handled"]["action"], "login_page_kept")
-        self.assertEqual(progress_reporter.read_state()["notice"]["text"], self.d.LOGIN_PAGE_NOTICE)
-        self.assertIn("当前是学校登录页", self.d.LOGIN_PAGE_NOTICE)
+        self.assertEqual(progress_reporter.read_state()["notice"]["text"], UserRequests.LOGIN_PAGE_NOTICE)
+        self.assertIn("当前是学校登录页", UserRequests.LOGIN_PAGE_NOTICE)
         self.assertIn(login, self.result.events[-1]["detail"])
         data, page = self.report("wrong_redirect", FakePage(login + "?retry=1"))  # the same page, again
         self.assertEqual(page.calls, [("goto", ARTICLE)])
@@ -220,7 +223,7 @@ class ReportTests(DataDirTest):
         self.assertEqual(page.calls, [("goto", ARTICLE)])
 
     def test_an_open_pdf_of_this_article_ends_the_article_with_it(self):
-        self.d._open_pdf_for_record = lambda page, doi: (b"%PDF-1.7 body", "https://host/article.pdf")
+        self.d.waits.user_requests._open_pdf_for_record = lambda page, doi: (b"%PDF-1.7 body", "https://host/article.pdf")
         with self.assertRaises(UserProvidedPdf) as raised:
             self.report("pdf_not_captured")
         self.assertEqual(raised.exception.url, "https://host/article.pdf")
@@ -230,7 +233,7 @@ class ReportTests(DataDirTest):
         real_attach = issues.attach_page
 
         def attach(folder, page, events=None):
-            self.d._capture_reported_issues(page, self.result)  # what a queued run_soon would do
+            self.d.waits.user_requests.capture_reported_issues(page, self.result)  # what a queued run_soon would do
             real_attach(folder, page, events)
 
         with patch.object(issues, "attach_page", attach):
@@ -262,13 +265,13 @@ class WatchReportsTests(DataDirTest):
 class WatchTests(DataDirTest):
     def test_a_click_reaches_the_article_within_seconds(self):
         d = PublisherBatchDownloader(config={}, profile=ELSEVIER_PROFILE, login_timeout_sec=300)
-        d._item_started = time.time() - 1
+        d.article.paper.item_started = time.time() - 1
         result = DownloadResult(doi=DOI, status="failed", article_url=ARTICLE)
         seen = []
         identity = {"journal": "Example Journal", "issn": ["0000-0000"]}
         with patch.object(watchdog, "interrupt", seen.append), \
                 patch.object(entitlements, "journal_identity", return_value=identity):
-            stop = d._start_user_watch(FakePage(), result)
+            stop = d.waits.user_requests.start_user_watch(FakePage(), result)
             self.addCleanup(stop.set)
             entitlements.request_action(DOI, "skip_journal")
             deadline = time.time() + 5
@@ -276,6 +279,55 @@ class WatchTests(DataDirTest):
                 time.sleep(0.1)
         self.assertEqual([type(e).__name__ for e in seen], ["UserMarkedNoEntitlement"])
         self.assertEqual(next(iter(entitlements.load().values()))["decision"], "skip")
+
+    def test_a_report_queued_as_the_article_ends_does_nothing_after_it(self):
+        # Its capture is queued for the browser thread's next call; one that came after the article's end ran in the
+        # next paper's first call, a report's action (an open PDF, the article's end with it) on that paper.
+        d = PublisherBatchDownloader(config={}, profile=ELSEVIER_PROFILE, login_timeout_sec=300)
+        result = DownloadResult(doi=DOI, status="failed", article_url=ARTICLE)
+        handled = []
+
+        def queued_for(seconds=5):
+            deadline = time.time() + seconds
+            while not watchdog._soon and time.time() < deadline:
+                time.sleep(0.05)
+            return bool(watchdog._soon)
+
+        with patch.object(d.waits.user_requests, "_handle_report",
+                          lambda folder, page, result, act=True: handled.append(folder.name)):
+            stop = d.waits.user_requests.start_user_watch(FakePage(), result)
+            self.addCleanup(stop.set)
+            first = issues.report(DOI, "other", {})
+            self.assertTrue(queued_for())
+            watchdog._run_soon_calls()  # the browser thread's next call, while the article runs
+            self.assertEqual(handled, [first.name])
+            issues.report(DOI, "pdf_not_captured", {})
+            self.assertTrue(queued_for())
+            stop.set()  # the article ends first
+            watchdog._run_soon_calls()  # the next paper's first call
+        self.assertEqual(handled, [first.name])
+
+    def test_a_report_left_by_an_article_that_ended_skipped_does_not_end_the_next(self):
+        # "PDF 没抓到" pressed with the PDF open as the article ended skipped (no capture at its end): its handling,
+        # queued, took that PDF as the next article's and ended the next one with it (UserProvidedPdf).
+        d = PublisherBatchDownloader(config={}, profile=ELSEVIER_PROFILE, login_timeout_sec=300)
+        d.waits.user_requests._open_pdf_for_record = lambda page, doi: (b"%PDF-1.7 body", "https://host/article.pdf")
+        skipped = DownloadResult(doi=DOI, status="failed", article_url=ARTICLE)
+        stop = d.waits.user_requests.start_user_watch(FakePage(), skipped)
+        self.addCleanup(stop.set)
+        issues.report(DOI, "pdf_not_captured", {})
+        deadline = time.time() + 5
+        while not watchdog._soon and time.time() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(watchdog._soon)
+        stop.set()  # ItemDownload.end(): the watch stopped, the interrupt cleared
+        watchdog.clear_interrupt()
+        following = DownloadResult(doi="10.1016/j.example.2026.000002", status="failed", article_url=ARTICLE)
+        watch = d.waits.user_requests.start_user_watch(FakePage(), following)
+        self.addCleanup(watch.set)
+        watchdog._run_soon_calls()  # the next article's first browser call
+        self.assertIsNone(watchdog.interrupted)
+        self.assertEqual([e for e in skipped.events + following.events if e["state"] == "user_issue_report"], [])
 
 
 if __name__ == "__main__":

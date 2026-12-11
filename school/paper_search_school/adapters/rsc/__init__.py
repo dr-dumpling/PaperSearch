@@ -55,7 +55,7 @@ class RSCAdapter(SilverchairAdapter):
             return True
         return bool(super().is_article_page_url(url))  # any other address: not an article page
 
-    def open_institution_entry(self, page: Any, result: Any) -> bool | None:
+    def open_institution_entry(self, page: Any, result: Any, login: Any) -> bool | None:
         """The explicit "/institutional-login" link, which avoids generic ancestor
         matching and the unrelated personal OIDC login. It is opened directly: a
         click on it in the header timed out once and failed the article (2026-11-01)."""
@@ -66,7 +66,7 @@ class RSCAdapter(SilverchairAdapter):
             if (target.scheme == "https" and target.hostname == "pubs.rsc.org"
                     and target.path == "/institutional-login" and control.is_visible()):
                 open_page(page, target.geturl(), timeout_ms=30_000)
-                self.d._event(result, "sso_entry_clicked", "rsc-official-institution-control")
+                self.ctx.article.events.event(result, "sso_entry_clicked", "rsc-official-institution-control")
                 return True
         return False
 

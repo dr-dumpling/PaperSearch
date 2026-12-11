@@ -31,24 +31,24 @@ def http_pdf(body,status=200,headers=None):
 class TaylorWholeFileTests(unittest.TestCase):
     def setUp(self):
         self.downloader=PublisherBatchDownloader({},profile=PROFILE)
-        self.downloader._capture_doi=DOI  # set by _capture_pdf; direct helper calls need it
+        self.downloader.article.paper.capture.doi=DOI  # set by PdfStep.capture_pdf; direct helper calls need it
         self.data=article_pdf()
 
     def test_complete_pdf_is_accepted_but_prefix_and_fake_tail_are_rejected(self):
-        self.assertTrue(self.downloader._accept_pdf_body(self.data,PDF))
+        self.assertTrue(self.downloader.article.pdf.accept_pdf_body(self.data,PDF))
         self.assertGreater(len(self.data),12000)
         prefix=self.data[:6000]
-        self.assertFalse(self.downloader._accept_pdf_body(prefix,PDF))
-        self.assertFalse(self.downloader._accept_pdf_body(prefix+b'\n%%EOF\n',PDF))
+        self.assertFalse(self.downloader.article.pdf.accept_pdf_body(prefix,PDF))
+        self.assertFalse(self.downloader.article.pdf.accept_pdf_body(prefix+b'\n%%EOF\n',PDF))
 
     def test_http_range_is_not_saved_even_if_it_contains_a_parseable_pdf(self):
         for response in (http_pdf(self.data,206),http_pdf(self.data,200,{'Content-Range':'bytes 0-5999/24000'})):
-            with patch('paper_search_school.engine.batch.requests.get',return_value=response):
-                self.assertEqual(self.downloader._fetch_pdf_url(PDF),(None,PDF,None))
+            with patch('requests.get',return_value=response):
+                self.assertEqual(self.downloader.pdf_fetcher._fetch_pdf_url(PDF),(None,PDF,None))
 
     def test_full_http_pdf_remains_available_without_range_headers(self):
-        with patch('paper_search_school.engine.batch.requests.get',return_value=http_pdf(self.data)):
-            self.assertEqual(self.downloader._fetch_pdf_url(PDF),(self.data,PDF,None))
+        with patch('requests.get',return_value=http_pdf(self.data)):
+            self.assertEqual(self.downloader.pdf_fetcher._fetch_pdf_url(PDF),(self.data,PDF,None))
 
 
 @unittest.skipUnless(os.environ.get('SCHOOL_LOCAL_BROWSER_TEST')=='1','local Chrome fixture opt-in')
@@ -83,11 +83,11 @@ class TaylorRangeBrowserTests(unittest.TestCase):
         def click(*args,**kwargs):
             page.evaluate('url=>fetch(url).then(r=>r.arrayBuffer()).then(()=>true)',PDF)
             return True
-        downloader._click_pdf_entry=Mock(side_effect=click)
-        downloader._pdf_candidates=Mock(return_value=[])
+        downloader.pdf_step.click_pdf_entry=Mock(side_effect=click)
+        downloader.article.pdf.pdf_candidates=Mock(return_value=[])
         result=DownloadResult(doi=DOI,status='failed')
-        with patch('paper_search_school.engine.batch.requests.get',return_value=http_pdf(data,http_status)) as request:
-            captured=downloader._capture_pdf(page,DOI,result)
+        with patch('requests.get',return_value=http_pdf(data,http_status)) as request:
+            captured=downloader.pdf_step.capture_pdf(page,DOI,result)
         self.assertEqual(request.call_count,1)
         self.assertIn('partial_pdf_response',[e['state'] for e in result.events])
         return captured,data

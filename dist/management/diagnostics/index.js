@@ -191,14 +191,13 @@ export const API_REQUIREMENTS = [
         capability: 'OpenAIRE discovery',
         tools: ['search_papers'],
         keyGroups: [],
-        optionalKeyGroups: [['OPENAIRE_API_KEY']],
+        optionalKeyGroups: [],
         commonFailures: [
             'OpenAIRE can return sparse metadata for broad or ambiguous terms',
             'Rate limits or temporary service blocks may affect unauthenticated requests',
             'Direct PDF download is not supported by this CLI'
         ],
         actions: [
-            'Configure `OPENAIRE_API_KEY` if your OpenAIRE account requires it.',
             'Use OpenAlex, Crossref, Europe PMC, or CORE as companion sources.',
             'Use returned DOI or URL with `download_with_fallback` for retrieval.'
         ]

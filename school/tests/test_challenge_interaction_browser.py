@@ -100,8 +100,8 @@ class InteractionFixture:
                 self.open_widget()
                 d = PublisherBatchDownloader({}, profile=SPRINGER_PROFILE, require_interactive_browser=True)
                 result = DownloadResult(doi=DOI, status="failed", state="article_loaded")
-                with patch("paper_search_school.progress_reporter.set_attention") as attention:
-                    self.assertTrue(d._wait_for_challenge(self.page, result))
+                with patch("paper_search_school.ui.progress_reporter.set_attention") as attention:
+                    self.assertTrue(d.waits.verification.wait_for_challenge(self.page, result))
                 attention.assert_not_called()
                 self.assertEqual(self.page.title(), "Article")
                 self.assertEqual(result.state, "article_loaded")
@@ -133,8 +133,8 @@ class InteractionFixture:
         d = PublisherBatchDownloader({"browser_page_wait_timeout": 40},
                                      profile=SPRINGER_PROFILE, require_interactive_browser=True)
         result = DownloadResult(doi=DOI, status="failed", state="article_loaded")
-        with patch("paper_search_school.progress_reporter.set_attention") as attention:
-            self.assertTrue(d._wait_for_challenge(self.page, result),
+        with patch("paper_search_school.ui.progress_reporter.set_attention") as attention:
+            self.assertTrue(d.waits.verification.wait_for_challenge(self.page, result),
                             [(e["state"], e["detail"]) for e in result.events])
         clicks = [e for e in result.events if e["state"] == "challenge_interaction"]
         self.assertEqual(len(clicks), 1)
@@ -214,8 +214,8 @@ class InteractionFixture:
         d = PublisherBatchDownloader({}, profile=SPRINGER_PROFILE, require_interactive_browser=True)
         result = DownloadResult(doi=DOI, status="failed", state="article_loaded")
         with patch("paper_search_school.browser.challenge.local.interaction.click_checkbox", side_effect=tracked_click), \
-                patch("paper_search_school.progress_reporter.set_attention") as attention:
-            self.assertTrue(d._wait_for_challenge(self.page, result))
+                patch("paper_search_school.ui.progress_reporter.set_attention") as attention:
+            self.assertTrue(d.waits.verification.wait_for_challenge(self.page, result))
         self.assertEqual(len(times), 2)
         self.assertEqual(len(set(positions)), 2)
         self.assertTrue(all(b - a >= 3 for a, b in zip(times, times[1:])))
@@ -229,10 +229,10 @@ class InteractionFixture:
         self.page.goto(ARTICLE)
         d = PublisherBatchDownloader({}, profile=SPRINGER_PROFILE, require_interactive_browser=True,
                                      login_timeout_sec=15, pdf_timeout_sec=15)
-        d._fetch_pdf_url = Mock(return_value=(None, "", None))
+        d.pdf_fetcher._fetch_pdf_url = Mock(return_value=(None, "", None))
         result = DownloadResult(doi=DOI, status="failed", article_url=ARTICLE)
-        with patch("paper_search_school.progress_reporter.set_attention") as attention:
-            body, url, blocked = d._capture_pdf(self.page, DOI, result)
+        with patch("paper_search_school.ui.progress_reporter.set_attention") as attention:
+            body, url, blocked = d.pdf_step.capture_pdf(self.page, DOI, result)
         self.assertEqual(self.pdf_answers[:2], [403, 200])
         self.assertEqual((body, url, blocked), (self.pdf_body, PDF, None))
         self.assertTrue(any("checkbox clicked" in e["detail"] for e in result.events))

@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "profile": {
+    "name": "American Accounting Association",
+    "article_url_template": "https://doi.org/{doi}",
+    "pdf_url_templates": [],
+    "success_url_markers": [
+      "publications.aaahq.org/"
+    ],
+    "auth_url_markers": [
+      "/login",
+      "/sign-in"
+    ],
+    "sso_text_markers": [],
+    "aliases": [
+      "aaahq",
+      "american-accounting-association"
+    ],
+    "doi_prefixes": [
+      "10.2308"
+    ],
+    "sample_dois": [
+      "10.2308/bria-2023-039"
+    ],
+    "base_domains": [
+      "aaahq.org"
+    ],
+    "pdf_url_markers": [
+      "pdf"
+    ],
+    "pdf_link_text_markers": [
+      "pdf"
+    ],
+    "no_school_login": "its institution sign-in lists no federation; institutions by network address (2026-12-08)"
+  }
+}

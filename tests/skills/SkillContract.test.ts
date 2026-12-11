@@ -233,7 +233,7 @@ describe("paper-search bundled skill contract", () => {
     expect(bundledText).toContain("do not dig through the source code for another way to sign in");
     expect(bundledText).toContain("useEntitledAccess");
     expect(bundledText).toContain(
-      "primary -> direct_pdf_url -> repositories -> unpaywall -> publisher_api -> scihub -> entitled_access",
+      "primary -> direct_pdf_url -> repositories -> unpaywall -> doi_landing -> publisher_api -> scihub -> entitled_access",
     );
     expect(bundledText).toContain("disabled");
     expect(bundledText).toContain("absent");

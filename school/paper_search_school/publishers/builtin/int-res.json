@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "profile": {
+    "name": "Inter-Research",
+    "article_url_template": "https://doi.org/{doi}",
+    "pdf_url_templates": [],
+    "success_url_markers": [
+      "int-res.com/abstracts/",
+      "int-res.com/articles/"
+    ],
+    "auth_url_markers": [
+      "/login"
+    ],
+    "sso_text_markers": [],
+    "aliases": [
+      "int-res",
+      "inter-research"
+    ],
+    "doi_prefixes": [
+      "10.3354"
+    ],
+    "sample_dois": [
+      "10.3354/meps14121"
+    ],
+    "base_domains": [
+      "int-res.com"
+    ],
+    "pdf_url_markers": [
+      "pdf"
+    ],
+    "pdf_link_text_markers": [
+      "pdf"
+    ],
+    "no_school_login": "personal accounts only; institutions by network address (2026-12-08)"
+  }
+}

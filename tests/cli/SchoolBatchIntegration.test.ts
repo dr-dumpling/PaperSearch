@@ -23,7 +23,8 @@ describe("School backend serial batch through the CLI", () => {
     rmSync(tempDir, { recursive: true, force: true });
   });
 
-  function run(scenario: string, tool: string, args: Record<string, unknown>, extraEnv: NodeJS.ProcessEnv = {}) {
+  function run(scenario: string, tool: string, args: Record<string, unknown>, extraEnv: NodeJS.ProcessEnv = {},
+    timeoutMs = 150_000) {
     const binDir = join(tempDir, "bin");
     const logPath = join(tempDir, "fake.log");
     const pdfPath = join(tempDir, "fake.pdf");
@@ -58,7 +59,7 @@ describe("School backend serial batch through the CLI", () => {
       ["--import", "tsx", "--import", pathToFileURL(join(process.cwd(), "tests/fixtures/school/fake/empty-pmc.mjs")).href,
         "src/cli.ts", "run", tool, "--json-args", JSON.stringify(args)],
       // 150 s: a batch's papers failed for a reason not known go once more at its end (2026-11-22).
-      { cwd: process.cwd(), env, encoding: "utf8", timeout: 150_000 },
+      { cwd: process.cwd(), env, encoding: "utf8", timeout: timeoutMs },
     );
     if (!existsSync(logPath)) {
       throw new Error(`Fake school backend did not start (exit ${result.status}): ${result.error || result.stderr || result.stdout}`);
@@ -97,14 +98,13 @@ describe("School backend serial batch through the CLI", () => {
       expect.objectContaining({ batch_index: 2, batch_total: 2, batch_done: 1, batch_succeeded: oneFirst ? 1 : 0 }),
     ]);
     expect(downloads[0].batch_id).toBe(downloads[1].batch_id);
-    // The stretch's end, then the whole batch for the finished window; this
-    // backend declares no ``results`` field, so it gets the totals only.
+    // The whole batch's end, once, for the finished window (the last paper's own end showed the card twice, Windows
+    // 2026-12-10); this backend declares no ``results`` field, so it gets the totals only.
     const progress = calls.filter((call) => call.tool === "school_batch_progress").map((call) => call.arguments);
     expect(progress).toEqual([
       expect.objectContaining({ batch_id: downloads[0].batch_id, total: 2, done: 2, succeeded: 1, failed: 1, finished: true }),
-      expect.objectContaining({ batch_id: downloads[0].batch_id, total: 2, done: 2, succeeded: 1, failed: 1, finished: true }),
     ]);
-    expect(progress[1]).not.toHaveProperty("results");
+    expect(progress[0]).not.toHaveProperty("results");
     // Item two's open-access check may still run when item one's download starts.
     expect(result.stderr).toMatch(/\[批量\] 机构下载( 2\/2|第 2 篇（开放来源还在查）)：10\.1000\/(one|two)/);
   });
@@ -192,6 +192,37 @@ describe("School backend serial batch through the CLI", () => {
     // One backend for the downloads and the reports beside them.
     expect(starts).toBe(1);
   }, 180_000);
+
+  it("a publisher's maintenance page: the paper again after 15 s, then once more at the batch's end, its reason kept", () => {
+    // IEEE Xplore's "temporarily unavailable" page (Windows, 2026-12-08; record 535). The fake backend serves /one's
+    // PDF from its third try on, /two never. 失败后自动重试 on (the fake's switch state).
+    const { result, calls } = run("batch_browser_site_down", "download_batch", {
+      items: [
+        { source: "no_searcher", paperId: "10.1000/one" },
+        { source: "no_searcher", paperId: "10.1000/two" },
+      ],
+      savePath: join(tempDir, "out"),
+      useSciHub: false,
+    }, {}, 240_000);  // three 15 s waits besides the batch's own time (97 s on the Mac)
+    expect(result.status).toBe(0);
+    const data = JSON.parse(result.stdout).data;
+    expect(data).toEqual(expect.objectContaining({ total: 2, succeeded: 1, failed: 1 }));
+    // Each: a try, the try after 15 s; at the end /one once (its PDF), /two once and again after 15 s.
+    const downloads = calls.filter((call) => call.tool === "school_download").map((call) => call.arguments.identifier);
+    expect(downloads.filter((id) => id === "10.1000/one")).toHaveLength(3);
+    expect(downloads.filter((id) => id === "10.1000/two")).toHaveLength(4);
+    const lines = result.stderr.split("\n");
+    expect(lines.filter((line) => line.includes("[批量] 出版社网站暂时停止服务（它自己的维护或故障页面）：15 秒后重下这一篇")))
+      .toHaveLength(3);
+    expect(result.stderr).toContain("[批量] 出版社暂时停止服务的 2 篇再试一次");
+    // /two ends on the publisher's outage, as the backend said it (出版社网站出错, an outside cause), not as 原因不明.
+    expect(data.failureClasses).toEqual({ external: 1 });
+    // The list's rows by the items' order (these synthetic DOIs have no metadata, their doi cells empty).
+    const rows = readFileSync(data.index, "utf8").split("\r\n");
+    expect(rows[1]).toMatch(/^1,.*,成功,/);
+    // The merged wording, its own cause after it (2026-12-11).
+    expect(rows[2]).toMatch(/^2,.*,失败,.*,网站出错（出版社网站出错）,/);
+  });
 
   it("a backend without batch support gets the plain contract", () => {
     const { result, calls } = run("success", "download_with_fallback", {

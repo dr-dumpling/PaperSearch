@@ -12,6 +12,9 @@ import sys
 import types
 import unittest
 from unittest.mock import Mock, patch
+from tests.support.components import set_settings
+import time
+from tests.thread_clock import SleepOnThisThread
 
 
 SOURCE = Path(__file__).resolve().parents[1] / "paper_search_school"
@@ -22,6 +25,9 @@ CHOOSER = "https://onlinelibrary.wiley.com/action/ssostart"
 SUBMITTED = "https://onlinelibrary.wiley.com/fixture/submitted"
 PERSONAL = "https://onlinelibrary.wiley.com/fixture/personal"
 OPENATHENS = "https://openathens.fixture.invalid/fixture/login"
+# The test's own steps as the reader, not the product's: with several test processes (-n 6) Chrome took longer than
+# the page's 2 s default to call the chooser's Continue stable for the test's click (2026-12-10).
+OWN_STEP_MS = 15_000
 # Wiley's own SSO start for the current article: the fallback when an article
 # page shows no trustworthy institution control.
 SSOSTART = CHOOSER + "?redirectUri=%2Fdoi%2F" + DOI.replace("/", "%2F")
@@ -52,7 +58,7 @@ class WileyInstitutionTests(unittest.TestCase):
         package = types.ModuleType(PACKAGE)
         package.__path__ = [str(SOURCE)]
         sys.modules[PACKAGE] = package
-        for _sub in ("browser", "engine", "publishers", "extractors", "_core"):
+        for _sub in ("browser", "engine", "publishers", "extractors"):
             _m = types.ModuleType(PACKAGE + "." + _sub)
             _m.__path__ = [str(SOURCE / _sub)]
             sys.modules[_m.__name__] = _m
@@ -63,10 +69,10 @@ class WileyInstitutionTests(unittest.TestCase):
             sys.modules[value.__name__] = value
             return value
 
-        module("config", load_config=Mock(side_effect=AssertionError("config forbidden")),
+        module("settings.config", load_config=Mock(side_effect=AssertionError("config forbidden")),
                parse_proxy_pool=lambda *a, **k: [],
                DEFAULT_CONFIG={"browser_stall_notify_after": 30, "browser_page_wait_timeout": 60})
-        module("progress_reporter", update=Mock(), report_stage=Mock(), read_state=Mock(return_value={}),
+        module("ui.progress_reporter", update=Mock(), report_stage=Mock(), read_state=Mock(return_value={}),
                has_attention=Mock(return_value=False), set_attention=Mock(),
                update_attention_deadline=Mock(), clear_attention=Mock(), batch_id=Mock(return_value=""))
         extractor = module("extractors.pdf_extractor", extract_from_bytes=Mock())
@@ -77,7 +83,7 @@ class WileyInstitutionTests(unittest.TestCase):
             {"publisher_institution_federation": "carsi"}, profile=profiles.WILEY_PROFILE,
             institution_query="Synthetic University A", login_timeout_sec=10,
         )
-        self.d._save_publisher_session = Mock(side_effect=AssertionError("credential I/O forbidden"))
+        self.d.browser_session.save_publisher_session = Mock(side_effect=AssertionError("credential I/O forbidden"))
         self.result = self.batch.DownloadResult(doi=DOI, status="failed", article_url=ARTICLE)
         self.context = self.browser.new_context(service_workers="block")
         self.addCleanup(self.context.close)
@@ -109,6 +115,8 @@ class WileyInstitutionTests(unittest.TestCase):
 
         self.context.route("**/*", respond)
         self.page = self.context.new_page()
+        # The product's steps that wait on the page's default wait 2 s at most here; the test's own (opening a page,
+        # waiting for the one the product opened, typing, a click as the reader) say OWN_STEP_MS.
         self.page.set_default_timeout(2000)
 
     def tearDown(self):
@@ -128,9 +136,9 @@ class WileyInstitutionTests(unittest.TestCase):
                 article = "https://" + host + "/doi/" + DOI
                 self.article_urls.add(article)
                 self.requests.clear()
-                self.page.goto(article)
-                self.assertTrue(self.d._click_sso_entry(self.page, self.result))
-                self.page.wait_for_url(CHOOSER)
+                self.page.goto(article, timeout=OWN_STEP_MS)
+                self.assertTrue(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
+                self.page.wait_for_url(CHOOSER, timeout=OWN_STEP_MS)
                 self.assertEqual(self.requests, [article, CHOOSER])
                 self.assertEqual(self.page.get_by_placeholder("Institution").input_value(), "")
 
@@ -145,10 +153,10 @@ class WileyInstitutionTests(unittest.TestCase):
             with self.subTest(html=html):
                 self.article_html = "<title>Target article</title>" + html
                 self.requests.clear()
-                self.page.goto(ARTICLE)
+                self.page.goto(ARTICLE, timeout=OWN_STEP_MS)
                 # Never the standalone/personal/forged link: only Wiley's own
                 # SSO start for this article.
-                self.assertTrue(self.d._click_sso_entry(self.page, self.result))
+                self.assertTrue(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
                 self.page.wait_for_timeout(50)
                 self.assertEqual(self.page.url, SSOSTART)
                 self.assertEqual(self.requests, [ARTICLE, SSOSTART])
@@ -157,9 +165,9 @@ class WileyInstitutionTests(unittest.TestCase):
         self.article_html += '''<input type="checkbox"><input type="radio">
           <input type="submit" value="Search"><input type="button" value="Go">
           <input readonly value="Fixed article text">'''
-        self.page.goto(ARTICLE)
-        self.assertTrue(self.d._click_sso_entry(self.page,self.result))
-        self.page.wait_for_url(CHOOSER)
+        self.page.goto(ARTICLE, timeout=OWN_STEP_MS)
+        self.assertTrue(self.d.login.entry_finder.click_sso_entry(self.page,self.result))
+        self.page.wait_for_url(CHOOSER, timeout=OWN_STEP_MS)
         self.assertEqual(self.requests,[ARTICLE,CHOOSER])
 
     def test_official_href_accepts_base_and_journal_hosts_and_relative_paths(self):
@@ -175,9 +183,9 @@ class WileyInstitutionTests(unittest.TestCase):
                 self.chooser_urls.add(destination)
                 self.article_html = f'<a href="{href}">Institutional Login</a>'
                 self.requests.clear()
-                self.page.goto(article)
-                self.assertTrue(self.d._click_sso_entry(self.page, self.result))
-                self.page.wait_for_url(destination)
+                self.page.goto(article, timeout=OWN_STEP_MS)
+                self.assertTrue(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
+                self.page.wait_for_url(destination, timeout=OWN_STEP_MS)
                 self.assertEqual(self.requests, [article, destination])
                 self.assertEqual(self.page.get_by_placeholder("Institution").input_value(), "")
 
@@ -194,11 +202,11 @@ class WileyInstitutionTests(unittest.TestCase):
                 self.article_urls.add(article)
                 self.article_html = f'<a href="{CHOOSER}">Institutional Login</a>'
                 self.requests.clear()
-                self.page.goto(article)
+                self.page.goto(article, timeout=OWN_STEP_MS)
                 # Exercise the helper itself as well as its public dispatcher;
                 # an off-host human-login guard must not conceal helper defects.
-                self.assertFalse(self.d.adapter.open_institution_entry(self.page, self.result))
-                self.assertFalse(self.d._click_sso_entry(self.page, self.result))
+                self.assertFalse(self.d.adapter.open_institution_entry(self.page, self.result, self.d.login.for_adapters))
+                self.assertFalse(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
                 self.page.wait_for_timeout(50)
                 self.assertEqual(self.page.url, article)
                 self.assertEqual(self.requests, [article])
@@ -217,10 +225,10 @@ class WileyInstitutionTests(unittest.TestCase):
             with self.subTest(href=href):
                 self.article_html = f'<a href="{href}">Institutional Login</a>'
                 self.requests.clear()
-                self.page.goto(ARTICLE)
+                self.page.goto(ARTICLE, timeout=OWN_STEP_MS)
                 # Never the standalone/personal/forged link: only Wiley's own
                 # SSO start for this article.
-                self.assertTrue(self.d._click_sso_entry(self.page, self.result))
+                self.assertTrue(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
                 self.page.wait_for_timeout(50)
                 self.assertEqual(self.page.url, SSOSTART)
                 self.assertEqual(self.requests, [ARTICLE, SSOSTART])
@@ -228,9 +236,9 @@ class WileyInstitutionTests(unittest.TestCase):
     def test_external_institutional_label_does_not_preempt_official_entry(self):
         self.article_html = (f'<a href="{OPENATHENS}">Institutional Login</a>'
                              f'<a href="{CHOOSER}">Institutional Login</a>')
-        self.page.goto(ARTICLE)
-        self.assertTrue(self.d._click_sso_entry(self.page, self.result))
-        self.page.wait_for_url(CHOOSER)
+        self.page.goto(ARTICLE, timeout=OWN_STEP_MS)
+        self.assertTrue(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
+        self.page.wait_for_url(CHOOSER, timeout=OWN_STEP_MS)
         self.assertEqual(self.requests, [ARTICLE, CHOOSER])
 
     def test_school_page_keeps_user_input_despite_institutional_login_links(self):
@@ -238,23 +246,23 @@ class WileyInstitutionTests(unittest.TestCase):
         self.chooser_urls.add(school_page)
         self.chooser_html += (f'<a href="{CHOOSER}">Institutional Login</a>'
                               f'<a href="{OPENATHENS}">Institutional Login</a>')
-        self.page.goto(school_page)
+        self.page.goto(school_page, timeout=OWN_STEP_MS)
         field = self.page.get_by_placeholder("Institution")
-        field.fill("User-selected institution")
+        field.fill("User-selected institution", timeout=OWN_STEP_MS)
         for _ in range(2):
-            self.assertFalse(self.d._click_sso_entry(self.page, self.result))
-            self.assertFalse(self.d._select_institution(self.page, self.result))
-            self.d._click_optional_continue(self.page, self.result)
-            self.assertFalse(self.d._click_openathens_entry(self.page, self.result))
+            self.assertFalse(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
+            self.assertFalse(self.d.login.choose_school.select_institution(self.page, self.result))
+            self.d.login.school_search.click_optional_continue(self.page, self.result)
+            self.assertFalse(self.d.login.entry_finder.click_openathens_entry(self.page, self.result))
         self.assertEqual(field.input_value(), "User-selected institution")
         self.assertEqual(self.page.url, school_page)
         self.assertEqual(self.requests, [school_page])
 
     def test_official_school_form_is_not_submitted_as_an_institution_entry(self):
         self.chooser_html = self.chooser_html.replace('>Continue</button>', '>Institutional Login</button>')
-        self.page.goto(CHOOSER)
+        self.page.goto(CHOOSER, timeout=OWN_STEP_MS)
         field = self.page.get_by_placeholder("Institution")
-        field.fill("User-selected institution")
+        field.fill("User-selected institution", timeout=OWN_STEP_MS)
         # Count submission before any navigation; suppress it solely to retain
         # the input for the assertions, not to hide an automatic click.
         self.page.evaluate("""() => {
@@ -264,7 +272,7 @@ class WileyInstitutionTests(unittest.TestCase):
             event.preventDefault();
           });
         }""")
-        clicked = self.d._click_sso_entry(self.page, self.result)
+        clicked = self.d.login.entry_finder.click_sso_entry(self.page, self.result)
         self.assertEqual(self.page.evaluate('window.fixtureSubmissions'), 0,
                          "An institution entry must not submit the user's school form")
         self.assertFalse(clicked)
@@ -273,8 +281,8 @@ class WileyInstitutionTests(unittest.TestCase):
 
     def test_hidden_institution_control_does_not_fall_back_to_openathens(self):
         self.article_html = self.article_controls().replace('id="institution"', 'id="institution" hidden')
-        self.page.goto(ARTICLE)
-        self.assertTrue(self.d._click_sso_entry(self.page, self.result))
+        self.page.goto(ARTICLE, timeout=OWN_STEP_MS)
+        self.assertTrue(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
         self.page.wait_for_timeout(50)
         self.assertEqual(self.page.url, SSOSTART)
         self.assertEqual(self.requests, [ARTICLE, SSOSTART])
@@ -284,60 +292,60 @@ class WileyInstitutionTests(unittest.TestCase):
         self.article_html = f'''<title>Target article</title>
           <h2>Institutional Login</h2><a href="{CHOOSER}">Access through your institution</a>
           <h2>Log in to Wiley Online Library</h2><a href="{PERSONAL}">Log in with CONNECT</a>'''
-        self.page.goto(ARTICLE)
-        self.assertTrue(self.d._click_sso_entry(self.page, self.result))
-        self.page.wait_for_url(CHOOSER)
+        self.page.goto(ARTICLE, timeout=OWN_STEP_MS)
+        self.assertTrue(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
+        self.page.wait_for_url(CHOOSER, timeout=OWN_STEP_MS)
         self.assertEqual(self.requests, [ARTICLE, CHOOSER])
 
     def test_unentitled_abstract_page_is_unknown_and_full_text_is_access(self):
         # Wiley shows "PDF" and "Read the full text" to everyone and no offer
         # without access: nothing either way, the PDF is tried first (batch.py).
         self.article_html = "<title>Target article</title>Abstract only <a href='/doi/pdf/x'>PDF</a> Read the full text"
-        self.page.goto(ARTICLE)
-        self.assertEqual(self.d._access_verdict(self.page), "unknown")
+        self.page.goto(ARTICLE, timeout=OWN_STEP_MS)
+        self.assertEqual(self.d.webpage.access.access_verdict(self.page), "unknown")
         self.article_html = FULL_TEXT
-        self.page.goto(ARTICLE)
-        self.assertEqual(self.d._access_verdict(self.page), "in")
+        self.page.goto(ARTICLE, timeout=OWN_STEP_MS)
+        self.assertEqual(self.d.webpage.access.access_verdict(self.page), "in")
         # Signed in, an old scanned article has no full-text sections, only the
         # "Full Access" badge by its title (J Physiol 1965, 2026-11-02).
         self.article_html = ("<title>Target article</title><div class='doi-access'>Full Access</div>"
                              "<h1>Target article</h1><a href='/doi/pdf/x'>PDF</a>")
-        self.page.goto(ARTICLE)
-        self.assertEqual(self.d._access_verdict(self.page), "in")
+        self.page.goto(ARTICLE, timeout=OWN_STEP_MS)
+        self.assertEqual(self.d.webpage.access.access_verdict(self.page), "in")
         # The school next to the logo in the page header.
         self.article_html = ("<title>Target article</title><header><div class='institution-wrapper'>"
                              "Synthetic University A</div></header><h1>Target article</h1>")
-        self.page.goto(ARTICLE)
-        self.assertTrue(self.d._has_publisher_institution_session(self.page))
+        self.page.goto(ARTICLE, timeout=OWN_STEP_MS)
+        self.assertTrue(self.d.webpage.access.has_publisher_institution_session(self.page))
 
     def test_school_preserves_user_school_input_and_never_submits_or_switches_provider(self):
         self.chooser_html += f'<a href="{OPENATHENS}">Sign in with OpenAthens</a>'
         for school in ("Synthetic University A", "Synthetic College B", ""):
             with self.subTest(school=school):
-                self.d.institution_query = school
+                set_settings(self.d, institution_query=school)
                 self.requests.clear()
-                self.page.goto(CHOOSER)
+                self.page.goto(CHOOSER, timeout=OWN_STEP_MS)
                 field = self.page.get_by_placeholder("Institution")
-                field.fill("User-selected institution")
+                field.fill("User-selected institution", timeout=OWN_STEP_MS)
                 for _ in range(2):
-                    self.assertFalse(self.d._select_institution(self.page, self.result))
-                    self.d._click_optional_continue(self.page, self.result)
-                    self.assertFalse(self.d._click_openathens_entry(self.page, self.result))
+                    self.assertFalse(self.d.login.choose_school.select_institution(self.page, self.result))
+                    self.d.login.school_search.click_optional_continue(self.page, self.result)
+                    self.assertFalse(self.d.login.entry_finder.click_openathens_entry(self.page, self.result))
                 self.assertEqual(field.input_value(), "User-selected institution")
                 self.assertEqual(self.page.url, CHOOSER)
                 self.assertEqual(self.requests, [CHOOSER])
                 # A test-driven user click still works: the fixture is not a
                 # disabled form that would conceal an automatic-submit bug.
-                self.page.get_by_role("button", name="Continue", exact=True).click()
-                self.page.wait_for_url(SUBMITTED + "**")
+                self.page.get_by_role("button", name="Continue", exact=True).click(timeout=OWN_STEP_MS)
+                self.page.wait_for_url(SUBMITTED + "**", timeout=OWN_STEP_MS)
                 self.assertEqual(len(self.requests), 2)
                 self.assertTrue(self.requests[-1].startswith(SUBMITTED + "?"))
 
     def test_login_wait_keeps_selection_manual_until_user_returns_to_article(self):
         # No configured school: the user picks one. (A configured school missing
         # from the list ends the login at once, 2026-11-01.)
-        self.d.institution_query = ""
-        self.page.goto(ARTICLE)
+        set_settings(self.d, institution_query="")
+        self.page.goto(ARTICLE, timeout=OWN_STEP_MS)
         loops = 0
         def user_action(seconds):
             nonlocal loops
@@ -348,17 +356,17 @@ class WileyInstitutionTests(unittest.TestCase):
             self.assertEqual(self.page.url, CHOOSER)
             field = self.page.get_by_placeholder("Institution")
             if loops == 1:
-                field.fill("User-selected institution")
+                field.fill("User-selected institution", timeout=OWN_STEP_MS)
             else:
                 self.assertEqual(field.input_value(), "User-selected institution")
                 self.assertEqual(self.requests, [ARTICLE, CHOOSER])
                 self.article_html = FULL_TEXT
-                self.page.goto(ARTICLE)
-        with patch.object(self.batch.time, "sleep", side_effect=user_action):
-            self.assertTrue(self.d._complete_login_from_current_page(self.page, self.result))
+                self.page.goto(ARTICLE, timeout=OWN_STEP_MS)
+        with patch.object(time, "sleep", new=SleepOnThisThread(side_effect=user_action)):
+            self.assertTrue(self.d.login.complete_login_from_current_page(self.page, self.result))
         self.assertEqual(loops, 2)
         self.assertEqual(self.requests, [ARTICLE, CHOOSER, ARTICLE])
-        self.d._save_publisher_session.assert_not_called()
+        self.d.browser_session.save_publisher_session.assert_not_called()
 
 
 if __name__ == "__main__":

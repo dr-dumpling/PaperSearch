@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
-from paper_search_school import progress_reporter as pr
+from paper_search_school.ui import progress_reporter as pr
 
 
 class ProgressWindowSpawnTests(unittest.TestCase):
@@ -27,7 +27,7 @@ class ProgressWindowSpawnTests(unittest.TestCase):
         popen = self.spawn(config={"progress_bar_auto": True})
         popen.assert_called_once()
         args, kwargs = popen.call_args
-        self.assertEqual(args[0][1:], ["-m", "paper_search_school.progress_capsule"])
+        self.assertEqual(args[0][1:], ["-m", "paper_search_school.ui.progress_capsule"])
         self.assertEqual(kwargs["env"]["SCHOOL_PROGRESS_BAR_CHILD"], "1")
 
     def test_disabled_by_env_config_child_and_pytest(self):
@@ -100,7 +100,7 @@ class ProgressWindowSpawnTests(unittest.TestCase):
 
     def test_window_module_imports_without_opening_a_window(self):
         import importlib
-        module = importlib.import_module("paper_search_school.progress_capsule")
+        module = importlib.import_module("paper_search_school.ui.progress_capsule")
         self.assertTrue(callable(module.main))
 
 
@@ -141,7 +141,7 @@ class WindowsProcessLivenessTests(unittest.TestCase):
 
 class AutoCloseTests(unittest.TestCase):
     def ac(self, enabled=True, linger=8.0):
-        from paper_search_school.progress_view import AutoClose
+        from paper_search_school.ui.progress_view import AutoClose
         return AutoClose(enabled=enabled, linger=linger)
 
     def test_finished_task_closes_after_the_linger_period(self):
@@ -159,6 +159,15 @@ class AutoCloseTests(unittest.TestCase):
                       {"status": "cancelled", "run_id": "x"}, {"status": "interrupted", "run_id": "x"}):
             self.assertFalse(self.ac(linger=0).should_close(state, 99), state)
 
+    def test_a_task_with_papers_to_look_over_stays_as_one_with_failures(self):
+        # PDFs to check, supplementary files missing: saved, the card stays (user, 2026-12-11); a Markdown found short alone
+        # closes as before.
+        for results in ({"pdf_reviews": [{"reason": "首页没认出这篇", "doi": "10.1/x"}]},
+                        {"supplement_failures": [{"cls": "external", "reason": "被网站拦截", "doi": "10.1/y"}]}):
+            self.assertFalse(self.ac(linger=0).should_close({"status": "done", "run_id": "x", "results": results}, 99), results)
+        for results in ({"pdf_reviews": [], "supplement_failures": []}, {"markdown_doubts": [{"reason": "参考文献可能不全"}]}, "x"):
+            self.assertTrue(self.ac(linger=0).should_close({"status": "done", "run_id": "x", "results": results}, 1), results)
+
     def test_a_new_task_during_the_linger_keeps_the_window(self):
         ac = self.ac()
         self.assertFalse(ac.should_close({"status": "done", "run_id": "a"}, 0))
@@ -172,7 +181,7 @@ class AutoCloseTests(unittest.TestCase):
         self.assertFalse(ac.should_close(None, 99))
 
     def test_from_env_only_enables_for_auto_spawned_windows(self):
-        from paper_search_school.progress_view import AutoClose
+        from paper_search_school.ui.progress_view import AutoClose
         with patch.dict(os.environ, {"SCHOOL_PROGRESS_BAR_CHILD": "1", "SCHOOL_PROGRESS_BAR_LINGER": "3"}):
             ac = AutoClose.from_env()
         self.assertTrue(ac.enabled); self.assertEqual(ac.linger, 3.0)

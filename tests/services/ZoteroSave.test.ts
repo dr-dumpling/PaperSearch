@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { ZoteroClient } from "../../src/capabilities/zotero/ZoteroClient.js";
 import { itemFromPubMed, itemFromWork, type MetadataSource } from "../../src/capabilities/zotero/itemData.js";
-import { papersOfFolder, saveToZotero } from "../../src/capabilities/zotero/save.js";
+import { countsLine, papersOfFolder, saveToZotero } from "../../src/capabilities/zotero/save.js";
 import { startFakeZotero, type FakeZotero } from "../helpers/fakeZotero.js";
 
 let zotero: FakeZotero;
@@ -62,6 +62,8 @@ describe("papers saved into Zotero", () => {
     const before = await saveToZotero(client, { folder, collection: "骨关节炎/运动干预", dryRun: true });
     expect(before.dryRun).toBe(true);
     expect(before.summary).toEqual(["将存进分类“骨关节炎/运动干预”（新建），共 3 篇：", "  新建 2 篇", "  没有下载成功，不存 1 篇", "  补充材料 2 个文件"]);
+    // The tools' line, in English (2026-12-09: it was the Chinese summary followed by English).
+    expect(countsLine(before, false)).toBe('Would save 3 paper(s) into the collection "骨关节炎/运动干预" (to be made): new 2, not_downloaded 1, supplementary file(s) 2.');
     expect(before.rows.map((row) => [row.doi, row.kind, row.supplements])).toEqual([["10.1000/a", "new", 2], ["10.1000/b", "new", 0], ["10.1000/c", "not_downloaded", 0]]);
     // Looking is not writing: no dialog, no collection, no item.
     expect(zotero.prompts).toBe(0);
@@ -70,6 +72,7 @@ describe("papers saved into Zotero", () => {
 
     const done = await saveToZotero(client, { folder, collection: "骨关节炎/运动干预", tags: ["papersearch"], metadata, settleMs: 0 });
     expect(done.written).toEqual({ created: 2, attached: 0, files: 4, failed: 0 });
+    expect(countsLine(done, false)).toBe('Saved 3 paper(s) into the collection "骨关节炎/运动干预" (made): new 2, not_downloaded 1, supplementary file(s) 2.');
     expect(done.collection).toMatchObject({ path: "骨关节炎/运动干预", created: true });
     expect([...zotero.collections.values()].map((each) => each.data.name).sort()).toEqual(["运动干预", "骨关节炎"].sort());
     const target = done.collection!.key!;
@@ -126,6 +129,7 @@ describe("papers saved into Zotero", () => {
     // Asked to add it all the same: beside the one there, which stays.
     const added = await saveToZotero(client, { folder, existingPdf: "add", metadata, settleMs: 0 });
     expect(added.summary).toEqual(["将存进“我的文库”，共 2 篇：".replace("将存进", "已存进"), "  已在库里、已有 PDF，再挂一份 2 篇", "  补充材料 2 个文件"]);
+    expect(countsLine(added, true)).toBe("Saved 2 paper(s) into My Library: has_pdf (another PDF added) 2, supplementary file(s) 2.");
     expect(childrenOf(full).map((child) => child.data.title)).toEqual(["Preprint PDF", "Full Text PDF", "Supplementary – Table for s2.csv"]);
     // The very file an item already holds is not attached again.
     expect(childrenOf(bare)).toHaveLength(2);

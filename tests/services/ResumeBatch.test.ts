@@ -181,6 +181,35 @@ describe("going on with a batch", () => {
       markdown: [{ doi: "10.1126/e", mainPath: "/out/E/E.pdf" }] });
   });
 
+  it("does not download again a paper saved with a PDF to check, also from a record that said it failed (PDF 待核对, 2026-12-11)", () => {
+    const review = (path: string, reason = "pdf_identity_unverified", saved?: true) => ({ review: { path, reason, ...(saved ? { saved } : {}) },
+      stages: [{ stage: "entitled_access", status: "error", code: reason }] });
+    run("20261211-090000-a1b2c3", { savePath: "/out", content: "main" }, [
+      // Saved as its main text, a copy in the run's diagnostics.
+      { index: 1, doi: "10.1/new", paperId: "10.1/new", status: "ok", path: "/out/N.pdf",
+        ...review("/runs/r/diagnostics/new_review.pdf", "pdf_identity_unverified", true) },
+      // Before 2026-12-11 such a paper was recorded failed.
+      { index: 2, doi: "10.1/old", paperId: "10.1/old", status: "error", ...review("/runs/r/diagnostics/old_review.pdf") },
+      // Another paper's PDF, discarded: failed, downloaded again.
+      { index: 3, doi: "10.1/wrong", paperId: "10.1/wrong", status: "error", ...review("/runs/r/diagnostics/wrong_review.pdf", "pdf_identity_mismatch") },
+      // A PDF to check, then the PDF saved after all by the school: saved, nothing left to check.
+      { index: 4, doi: "10.1/later", paperId: "10.1/later", status: "ok", path: "/out/L.pdf", ...review("/runs/r/diagnostics/later_review.pdf") },
+    ]);
+    expect(planResume("latest", env())).toMatchObject({ retry: [{ doi: "10.1/wrong" }], complete: 3 });
+    const papers = latestPapers([join(root, "20261211-090000-a1b2c3")]);
+    expect([...papers.values()].map((paper) => [paper.doi, paper.status, paper.review])).toEqual([
+      ["10.1/new", "ok", "/out/N.pdf"], ["10.1/old", "ok", "/runs/r/diagnostics/old_review.pdf"],
+      ["10.1/wrong", "error", undefined], ["10.1/later", "ok", undefined]]);
+  });
+
+  it("gets again a Markdown whose page the publisher answered with its error page (网站出错, 2026-12-11)", () => {
+    run("20261211-091000-b2c3d4", { savePath: "/out", content: "main", fulltext: true }, [
+      { index: 1, doi: "10.1/a", paperId: "10.1/a", status: "ok", path: "/out/A.pdf",
+        stages: [{ stage: "markdown", status: "error", code: "publisher_temporarily_unavailable" }] },
+    ]);
+    expect(planResume("latest", env())).toMatchObject({ markdown: [{ doi: "10.1/a", mainPath: "/out/A.pdf" }], complete: 0 });
+  });
+
   it("gets the Markdown made without PaperSearch Pro once Pro is there", () => {
     // Installed after the batch (the settings window's 安装, 2026-11-18): 接着下 makes the Markdown left out.
     const md = (code: string) => ({ stages: [{ stage: "markdown", status: "skipped", code }] });

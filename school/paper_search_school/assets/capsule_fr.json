@@ -391,7 +391,6 @@
   "学校登录页的表单不明确（有几个密码框），没有自动填写：请在浏览器窗口完成机构登录": "Formulaire ambigu (plusieurs mots de passe), rien saisi : connectez-vous dans le navigateur",
   "已自动填写并提交，但学校没有说账号是否正确（可能是学校服务器出错或网络问题）：请在浏览器窗口检查，需要的话自己登录": "Saisi et envoyé, mais l'école n'a pas confirmé (serveur ou réseau ?) : vérifiez dans le navigateur",
   "学校登录页的证书有问题（过期或不受信任），没有自动填写：请确认是学校的网站后，在浏览器窗口完成机构登录": "Certificat invalide (expiré ou non reconnu), rien saisi : vérifiez le site, puis connectez-vous",
-  "这所学校一小时内自动填写的次数已满，这次没有填写：请在浏览器窗口完成机构登录": "Limite horaire atteinte pour cette école, rien saisi : connectez-vous dans le navigateur",
   "这所学校已摸底，会自动登录": "Analysé : connexion automatique",
   "学校登录页要输入图片验证码，请在浏览器窗口完成": "Code image requis : terminez dans le navigateur",
   "学校登录页要拖动滑块拼图，请在浏览器窗口完成": "Puzzle à glisser : terminez dans le navigateur",
@@ -822,7 +821,9 @@
   "浏览器被占用": "Navigateur occupé",
   "密码被学校拒绝": "Mot de passe refusé",
   "账号被锁或密码过期": "Compte bloqué ou expiré",
+  "没认出的人机验证": "Vérification inconnue",
   "被网站拦截": "Bloqué par le site",
+  "附录仓储拒绝访问": "Dépôt d'annexes refusé",
   "知网里没检索到": "Absent de CNKI",
   "只有 CAJ 格式": "CAJ seulement",
   "换成中国大陆网络再试": "Réessayez depuis la Chine",
@@ -831,6 +832,7 @@
   "达到每小时下载上限": "Limite horaire atteinte",
   "网站不提供学校登录": "Pas de connexion école",
   "网站没有 PDF": "Pas de PDF sur le site",
+  "网站给的不是 PDF": "Page web, pas un PDF",
   "网站暂未适配": "Site pas encore adapté",
   "附录暂未适配": "Annexes non adaptées",
   "拿错 PDF": "Mauvais PDF",
@@ -949,7 +951,43 @@
   "未开启 · 需把 Zotero 升级到 10": "Inactif · passez à Zotero 10 ou plus",
   "把 Zotero 升级到 10 或更高版本": "Mettez Zotero à jour (version 10 ou plus)",
   "更新内容": "Nouveautés",
-  "完整说明": "Notes complètes"
+  "完整说明": "Notes complètes",
+  "检索论文、查施引和参考文献": "Recherche, citations, références",
+  "搜正文片段（推荐配置）": "Extraits (recommandé)",
+  "更准，覆盖全学科": "Précis, tous domaines",
+  "补充更多正文片段，申请较麻烦，可不填": "+ d'extraits, clé lente, facultatif",
+  "学校没有权限": "École sans accès",
+  "浏览器被关或占用": "Navigateur fermé/occupé",
+  "学校账号有问题": "Problème de compte école",
+  "网站出错": "Erreur du site",
+  "学校登录已过期": "Connexion école expirée",
+  "查不到这篇": "Article introuvable",
+  "没拿到 PDF": "PDF non obtenu",
+  "PDF 待核对": "PDF à vérifier",
+  "中途卡住": "Bloqué en cours",
+  "网页没有全文": "Pas de texte intégral",
+  "图或表没取到": "Figures/tableaux absents",
+  "首页没认出这篇": "1re page non reconnue",
+  "缺密钥": "Clé manquante",
+  "连不上 Pro 的服务器": "Serveur Pro injoignable",
+  "网站没给表格": "pas de tableau reçu",
+  "超时": "délai dépassé",
+  "请求出错": "requête échouée",
+  "页面上没有表格链接": "pas de lien de tableau",
+  "时间用完": "temps écoulé",
+  "无编号的表": "tableau sans numéro",
+  "设置文件读不出来，没有保存": "Fichier illisible, non enregistré",
+  "设置文件正被另一个程序写入": "Réglages en cours d'écriture",
+  "不参与换校": "Exclu du changement",
+  "本批": "ce lot",
+  "这次不自动填写": "Pas de saisie auto",
+  "这次不自动填写学校账号": "Compte non saisi cette fois",
+  "未安装 Pro": "Pro non installé",
+  "Pro 离线太久": "Pro hors ligne (délai)",
+  "Pro 需要激活": "Pro à activer",
+  "Pro 需要更新": "Pro à mettre à jour",
+  "自动登录已关，这次不填写账号": "Auto désactivé : pas de saisie",
+  "自动登录关着，这次没有填写账号；打开自动登录再测": "Connexion auto coupée : rien saisi ; activez-la, retestez"
  },
  "patterns": [
   [
@@ -1455,6 +1493,34 @@
   [
    "^(.+) · 需要升级$",
    "$1 · mise à jour requise"
+  ],
+  [
+   "^(.+) (\\d{1,2}:\\d{2}) 继续$",
+   "$1 : reprise à $2"
+  ],
+  [
+   "^终止整个下载任务？剩下的 (\\d+) 篇不再下载。$",
+   "Tout arrêter ? Les $1 restants sont annulés."
+  ],
+  [
+   "^PDF 待核对 (\\d+) 篇$",
+   "PDF à vérifier : $1"
+  ],
+  [
+   "^缺表 (.+)$",
+   "Tableaux manquants : $1"
+  ],
+  [
+   "^网站答 (\\d{3})$",
+   "réponse du site $1"
+  ],
+  [
+   "^需小于其他页面最多等的 (\\d+) 秒$",
+   "Inférieur à l’attente autres pages ($1 s)"
+  ],
+  [
+   "^每篇只等 (\\d+) 秒，点击后照常等你$",
+   "$1 s par article ; cliquez pour attendre"
   ]
  ]
 }

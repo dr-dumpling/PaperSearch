@@ -6,10 +6,13 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from paper_search_school import progress_reporter as progress
-from paper_search_school import server
+from paper_search_school.ui import progress_reporter as progress
+from paper_search_school.entrypoints import server
+from paper_search_school.engine.article import Events
 from paper_search_school.engine.batch import DownloadResult, PaperRecord, PublisherBatchDownloader
 from paper_search_school.publishers.profiles import ELSEVIER_PROFILE
+from tests.support.components import stand_in_methods
+from tests.thread_clock import SleepOnThisThread
 
 DOI = "10.1000/progress-fixture"
 
@@ -29,21 +32,21 @@ class MachineProgressEventsTests(unittest.TestCase):
         d = PublisherBatchDownloader(config={}, profile=ELSEVIER_PROFILE)
         page = Mock(spec=["url", "close", "wait_for_load_state", "on", "remove_listener"])
         page.url = "https://www.sciencedirect.com/science/article/pii/fixture"
-        d._ensure_login = Mock(return_value=True)
-        d._looks_logged_out = Mock(return_value=False)
-        d._access_decision = Mock(return_value=("in", "session", ""))  # signed in
-        d._title = Mock(return_value="Fixture title")
-        d._hold_after_login = Mock()
-        d._hold_after_run = Mock()
-        d._write_diagnostic = Mock()
-        d._save_publisher_session = Mock()
-        d._capture_pdf = Mock(return_value=(b"%PDF-1.7\nfixture", "https://example.invalid/article.pdf", None))
+        stand_in_methods(d, _ensure_login=Mock(return_value=True))
+        d.webpage.access.looks_logged_out = Mock(return_value=False)
+        d.webpage.access.access_decision = Mock(return_value=("in", "session", ""))  # signed in
+        d.webpage.controls.title = Mock(return_value="Fixture title")
+        d.login.hold_after_login = Mock()
+        d.login.hold_after_run = Mock()
+        d.webpage.access.write_diagnostic = Mock()
+        d.browser_session.save_publisher_session = Mock()
+        d.pdf_step.capture_pdf = Mock(return_value=(b"%PDF-1.7\nfixture", "https://example.invalid/article.pdf", None))
         return d, page
 
     def test_saved_stage_only_follows_successful_file_write(self):
         d, page = self.downloader()
         observed = []
-        real_event = d._event
+        real_event = d.article.events.event
         def event(result, name, detail=""):
             if name == "pdf_saved":
                 files = list((self.root/"run"/"pdfs").glob("*.pdf"))
@@ -51,9 +54,9 @@ class MachineProgressEventsTests(unittest.TestCase):
                 self.assertTrue(files[0].read_bytes().startswith(b"%PDF-"))
             real_event(result, name, detail)
             observed.append(progress.read_state()["stage"])
-        with patch.object(d, "_event", side_effect=event), patch(
-            "paper_search_school.engine.batch.time.sleep"
-        ), patch("paper_search_school.engine.batch.pdf_extractor.extract_from_bytes", return_value="Fixture title"):
+        with patch.object(d.article.events, "event", side_effect=event), patch(
+            "time.sleep", new=SleepOnThisThread()
+        ), patch("paper_search_school.extractors.pdf_extractor.extract_from_bytes", return_value="Fixture title"):
             result = d.fetch_one(page, PaperRecord(doi=DOI), self.root/"run")
         self.assertTrue(result.ok)
         self.assertIn("opening_article", observed)
@@ -63,9 +66,9 @@ class MachineProgressEventsTests(unittest.TestCase):
 
     def test_write_error_after_capture_never_reports_saved(self):
         d, page = self.downloader()
-        PublisherBatchDownloader._event(DownloadResult(doi=DOI, status="failed"), "browser_pdf_response_captured")
+        Events.event(DownloadResult(doi=DOI, status="failed"), "browser_pdf_response_captured")
         self.assertEqual(progress.read_state()["stage"], "pdf_captured")
-        with patch("paper_search_school.engine.batch.time.sleep"), patch.object(Path, "write_bytes", side_effect=OSError("disk full")):
+        with patch("time.sleep", new=SleepOnThisThread()), patch.object(Path, "write_bytes", side_effect=OSError("disk full")):
             result = d.fetch_one(page, PaperRecord(doi=DOI), self.root/"run")
         self.assertFalse(result.ok)
         self.assertEqual(progress.read_state()["stage"], "route_failed")
@@ -79,7 +82,7 @@ class MachineProgressEventsTests(unittest.TestCase):
                                 ("challenge_resolved", "checking_access"),
                                 ("browser_pdf_response_captured", "pdf_captured"),
                                 ("publisher_access_blocked", "route_failed")]:
-            PublisherBatchDownloader._event(result, event, "https://example.invalid/?token=private-fixture")
+            Events.event(result, event, "https://example.invalid/?token=private-fixture")
             state = progress.read_state()
             self.assertEqual(state["stage"], expected)
             self.assertEqual(state["current"], DOI)
@@ -93,17 +96,17 @@ class MachineProgressEventsTests(unittest.TestCase):
                               ("login_state", ""),
                               ("login_attempt_started", "1/3"), ("login_retry_wait", ""),
                               ("login_navigation_interrupted", ""), ("login_observed", "publisher")]:
-            PublisherBatchDownloader._event(result, event, detail)
+            Events.event(result, event, detail)
             self.assertEqual(progress.read_state()["stage"], "checking_access", event)
             self.assertFalse(progress.read_state()["attention"], event)
         d = PublisherBatchDownloader({})
-        d._set_login_attention(result, "请在浏览器里登录学校")
+        d.waits.user_requests.set_login_attention(result, "请在浏览器里登录学校")
         self.assertEqual(progress.read_state()["stage"], "waiting_login")
         self.assertTrue(progress.read_state()["attention"])
-        d._event(result, "login_state", "school account page")
+        d.article.events.event(result, "login_state", "school account page")
         self.assertEqual(progress.read_state()["stage"], "waiting_login")
-        d._set_login_attention(result, "")
-        d._event(result, "login_state", "publisher article")
+        d.waits.user_requests.set_login_attention(result, "")
+        d.article.events.event(result, "login_state", "publisher article")
         self.assertEqual(progress.read_state()["stage"], "checking_access")
 
     def test_mcp_final_result_keeps_identity_pending_and_exception_fails(self):

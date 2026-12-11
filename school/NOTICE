@@ -9,3 +9,8 @@ PaperSearch repository. Provided by Yu Xie "AS IS", without warranty of any kind
 
 It draws on scansci-pdf (https://github.com/Rimagination/scansci-pdf), under the MIT
 License; that copyright and license notice are kept in LICENSE-scansci-pdf.
+
+The progress and settings windows run on pywebview, which needs proxy_tools
+(https://github.com/jtushman/proxy_tools, Jonathan Tushman; MIT, its code from Werkzeug,
+BSD), installed from the prebuilt wheel in vendor/; its license texts are in
+vendor/LICENSE-proxy_tools.

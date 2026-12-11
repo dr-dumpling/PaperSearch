@@ -7,9 +7,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from paper_search_school.failure_export import ExportError, export_report
-from paper_search_school.report_sanitizer import Redactor, sanitize_html, MAX_HTML_BYTES
-from paper_search_school.page_snapshot import capture_structure
+from paper_search_school.diagnostics.failure_export import ExportError, export_report
+from paper_search_school.diagnostics.report_sanitizer import Redactor, sanitize_html, MAX_HTML_BYTES
+from paper_search_school.diagnostics.page_snapshot import capture_structure
+from tests.support.components import item_download
+from paper_search_school.extractors import pdf_extractor
 
 CONFIG = {'school_name': '红木兰大学', 'school_name_en': 'Hong Mu-lan University',
           'idp_entity_id': 'https://idp.hongmulan.example/idp/shibboleth'}
@@ -219,7 +221,7 @@ def test_inline_login_form_excludes_screenshot_even_on_article_url(tmp_path):
 
 
 def test_total_package_limit_is_atomic(tmp_path, monkeypatch):
-    from paper_search_school import failure_export
+    from paper_search_school.diagnostics import failure_export
     request, _ = packet(tmp_path)
     monkeypatch.setattr(failure_export, 'MAX_PACKAGE_BYTES', 1000)
     with pytest.raises(ExportError, match='package_size_limit'):
@@ -232,18 +234,18 @@ def test_total_package_limit_is_atomic(tmp_path, monkeypatch):
 def test_page_evidence_waits_for_identity_and_attachment_completion(tmp_path, monkeypatch, verified, mode, keep):
     from paper_search_school.engine.batch import PublisherBatchDownloader, DownloadResult, PaperRecord
     from paper_search_school.publishers.profiles import ELSEVIER_PROFILE
-    from paper_search_school.engine import pdf_guard, batch
+    from paper_search_school.engine.article import pdf_identity_check as pdf_guard
     from paper_search_school.browser import preview
     d = PublisherBatchDownloader({'supplements': mode}, profile=ELSEVIER_PROFILE)
     monkeypatch.setattr(pdf_guard, 'names_other_article', lambda *a: [])
-    monkeypatch.setattr(batch.pdf_extractor, 'extract_from_bytes', lambda _: DOI)
-    monkeypatch.setattr(d, '_text_matches_record', lambda *a, **kw: verified)
-    monkeypatch.setattr(d, '_save_publisher_session', lambda *a: None)
+    monkeypatch.setattr(pdf_extractor, 'extract_from_bytes', lambda _: DOI)
+    monkeypatch.setattr(d.article.identity, 'text_matches_record', lambda *a, **kw: verified)
+    monkeypatch.setattr(d.browser_session, "save_publisher_session", lambda *a: None)
     monkeypatch.setattr(preview, 'discard_frames', lambda *a: None)
     html = tmp_path / 'page.html'
     html.write_text('<a>PDF</a>')
     result = DownloadResult(doi=DOI, status='failed', snapshots=[{'html': str(html), 'url': 'https://publisher.example/article'}])
-    d._save_captured_pdf(SimpleNamespace(), PaperRecord(doi=DOI), result, tmp_path, b'%PDF-fixture', 'https://publisher.example/article.pdf')
+    item_download(d)._save_captured_pdf(SimpleNamespace(), PaperRecord(doi=DOI), result, tmp_path, b'%PDF-fixture', 'https://publisher.example/article.pdf')
     assert html.exists() is keep
     assert ('html' in result.snapshots[0]) is keep
 

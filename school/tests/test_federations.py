@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from paper_search_school import federations
-from paper_search_school.engine.batch import PublisherBatchDownloader
+from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
 from paper_search_school.schools import lookup as schools
 from paper_search_school.publishers.profiles import ELSEVIER_PROFILE
 
@@ -77,7 +77,7 @@ class PublisherLayersNameNoFederationTests(unittest.TestCase):
 
     def test_engine_and_adapters(self):
         words, texts, codes = self.terms()
-        files = sorted((SRC / "engine").glob("*.py")) + sorted((SRC / "adapters").rglob("*.py"))
+        files = sorted((SRC / "engine").rglob("*.py")) + sorted((SRC / "adapters").rglob("*.py"))
         problems = []
         for path in files:
             tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -163,7 +163,7 @@ class FindSchoolTests(unittest.TestCase):
 
     def test_the_federations_own_list_when_seamlessaccess_cannot_be_read(self):
         # Offline: the other federations' lists are not read from the network here.
-        with patch("paper_search_school.network.fetch", side_effect=OSError("offline")):
+        with patch("paper_search_school.utils.network.fetch", side_effect=OSError("offline")):
             found = self.find("harbour.edu.hk", unavailable=True)
         self.assertEqual((found.school.federation, found.school.login_hosts), ("hkaf", ("login.harbour.edu.hk",)))
         self.assertIn("SeamlessAccess", found.unavailable)
@@ -173,7 +173,7 @@ class FindSchoolTests(unittest.TestCase):
         self.assertEqual(self.find(HARBOUR["entity_id"]).school.entity_id, HARBOUR["entity_id"])
 
     def test_setup_reports_each_outcome(self):
-        from paper_search_school import cli
+        from paper_search_school.entrypoints import cli
 
         with patch.object(cli, "_data_dir", return_value=self.data_dir), \
                 patch.object(schools, "_seamlessaccess", side_effect=lambda text, config: self.rows.get(text, [])):
@@ -196,17 +196,17 @@ class PublisherLayersAskTheFederationTests(unittest.TestCase):
     def test_the_schools_federation_is_chosen_in_a_list(self):
         lists = [{"i": 0, "name": "#federation", "options": [["", "Select"], ["9", "China CERNET Federation (CARSI)"],
                                                               ["14", "Hong Kong Access Federation"]]}]
-        self.assertEqual(self.downloader("hkaf")._federation_option(lists)[1:], ("14", "Hong Kong Access Federation"))
-        self.assertEqual(self.downloader("carsi")._federation_option(lists)[1:], ("9", "China CERNET Federation (CARSI)"))
+        self.assertEqual(self.downloader("hkaf").login.choose_school._federation_option(lists)[1:], ("14", "Hong Kong Access Federation"))
+        self.assertEqual(self.downloader("carsi").login.choose_school._federation_option(lists)[1:], ("9", "China CERNET Federation (CARSI)"))
 
     def test_a_list_without_the_schools_federation_ends_the_login(self):
         d = self.downloader("hkaf")
-        d._page_selects = lambda page: [{"i": 0, "name": "#FederationDropdown", "options": [
+        d.login.choose_school.page_selects = lambda page: [{"i": 0, "name": "#FederationDropdown", "options": [
             ["", "--Select a Federation--"], ["1", "China CERNET Federation (CARSI)"], ["2", "InCommon"]]}]
-        self.assertTrue(d._federation_list_lacks_ours(Mock()))
-        self.assertTrue(d._is_idp_host("login.harbour.edu.hk") is False)  # only hosts saved by setup
-        d.config["idp_login_hosts"] = ["login.harbour.edu.hk"]
-        self.assertTrue(d._is_idp_host("login.harbour.edu.hk"))
+        self.assertTrue(d.login.endings._federation_list_lacks_ours(Mock()))
+        self.assertTrue(d.article.places.is_idp_host("login.harbour.edu.hk") is False)  # only hosts saved by setup
+        d.article.settings.config["idp_login_hosts"] = ["login.harbour.edu.hk"]
+        self.assertTrue(d.article.places.is_idp_host("login.harbour.edu.hk"))
 
 
 class AsiaAndOpenAthensTests(unittest.TestCase):
@@ -392,9 +392,9 @@ class AsiaAndOpenAthensTests(unittest.TestCase):
         self.assertEqual(schools.names(config), ("港湾生物所", "Kita Bay Institute", "Harbour Research ID"))
         d = PublisherBatchDownloader(config, profile=ELSEVIER_PROFILE, institution_query="港湾生物所")
         # Only names in Latin letters are typed when the school has one (user, 2026-11-19).
-        self.assertEqual(d._search_queries(list(d._institution_names())),
+        self.assertEqual(d.article.places.search_queries(list(d.article.places.institution_names())),
                          ["Kita Bay Institute", "Harbour Research ID"])
-        self.assertEqual(d._typed_school_name(), "Kita Bay Institute")
+        self.assertEqual(d.article.places.typed_school_name(), "Kita Bay Institute")
         # Only its domain given: the entry's own name stays.
         self.assertEqual(self.find({"kbi.ac.cn": [shared]}, "kbi.ac.cn").school.name, "Harbour Research ID")
         # The English name is the one given beside the school's own, even when that
@@ -507,17 +507,17 @@ class AsiaAndOpenAthensTests(unittest.TestCase):
         self.assertEqual(config["idp_login_pages"], ["https://login.openathens.net/auth/*/o/"])
         d = PublisherBatchDownloader(config, profile=ELSEVIER_PROFILE, institution_query="Universiti Contoh")
         own = "https://login.openathens.net/auth/contoh.edu.my/o/123?t=x"
-        self.assertTrue(d._on_school_login_page(own))
-        self.assertFalse(d._is_federation_chooser(own))  # the user's own sign-in, not a chooser
-        self.assertTrue(d._is_federation_chooser("https://login.openathens.net/auth?t=find"))
+        self.assertTrue(d.article.places.on_school_login_page(own))
+        self.assertFalse(d.article.places.is_federation_chooser(own))  # the user's own sign-in, not a chooser
+        self.assertTrue(d.article.places.is_federation_chooser("https://login.openathens.net/auth?t=find"))
         # The segment is the organization's OpenAthens name, not always its domain (2026-11-11).
-        self.assertTrue(d._on_school_login_page("https://login.openathens.net/auth/contoh.edu/o/72069892?t=x"))
-        self.assertFalse(d._on_school_login_page("https://login.openathens.net/auth?t=find"))
-        self.assertFalse(d._on_school_login_page("https://login.openathens.net/auth/contoh.edu/?t=x"))
+        self.assertTrue(d.article.places.on_school_login_page("https://login.openathens.net/auth/contoh.edu/o/72069892?t=x"))
+        self.assertFalse(d.article.places.on_school_login_page("https://login.openathens.net/auth?t=find"))
+        self.assertFalse(d.article.places.on_school_login_page("https://login.openathens.net/auth/contoh.edu/?t=x"))
         page = Mock(url=own)
         page.locator.return_value.count.return_value = 0  # "Choose how to sign in": links, no field
         page.evaluate.return_value = False
-        self.assertTrue(d._idp_user_action(page))
+        self.assertTrue(d.webpage.kinds.idp_user_action(page))
 
     def test_openathens_entries_only_on_that_route(self):
         page = Mock(url="https://www.example-publisher.org/doi/10.1/x")
@@ -528,7 +528,7 @@ class AsiaAndOpenAthensTests(unittest.TestCase):
             d.adapter.is_institution_chooser = lambda url: False
             d.adapter.openathens_entry = lambda page, result: None
             page.evaluate.reset_mock()
-            d._click_openathens_entry(page, Mock(events=[]))
+            d.login.entry_finder.click_openathens_entry(page, Mock(events=[]))
             self.assertEqual(page.evaluate.called, asked, code)
 
 
@@ -557,18 +557,18 @@ class SchoolSignInRoutesTests(unittest.TestCase):
         page = Mock(url="https://id.elsevier.com/as/authorization.oauth2")
         page.evaluate.return_value = [self.entry("Harbour University", "null"), self.entry("Harbour University", "null")]
         result = Mock(events=[])
-        d._event = lambda result, state, detail: result.events.append({"state": state, "detail": detail})
+        d.article.events.event = lambda result, state, detail: result.events.append({"state": state, "detail": detail})
         clock = [1000.0]
-        with patch("paper_search_school.engine.batch_institution.time.time", lambda: clock[0]):
+        with patch("paper_search_school.engine.login.choose_school.time.time", lambda: clock[0]):
             # The first sight of the list says nothing yet: the search may still be adding entries.
-            self.assertFalse(d._click_unique_institution_entry(page, result, page.url))
+            self.assertFalse(d.login.school_search.click_unique_institution_entry(page, result, page.url))
             self.assertEqual(result.events, [])
-            clock[0] += d.LIST_SETTLE_SEC
-            self.assertFalse(d._click_unique_institution_entry(page, result, page.url))
+            clock[0] += d.login.school_search.LIST_SETTLE_SEC
+            self.assertFalse(d.login.school_search.click_unique_institution_entry(page, result, page.url))
             self.assertTrue(result._institution_not_listed)
             self.assertEqual([e["state"] for e in result.events], ["auto_institution_not_found"])
             # Recorded once, however often the page is looked at before the login ends.
-            self.assertFalse(d._click_unique_institution_entry(page, result, page.url))
+            self.assertFalse(d.login.school_search.click_unique_institution_entry(page, result, page.url))
             self.assertEqual(len(result.events), 1)
 
     def test_the_entry_with_the_schools_sign_in_is_still_chosen(self):
@@ -577,9 +577,9 @@ class SchoolSignInRoutesTests(unittest.TestCase):
         page.evaluate.side_effect = [[self.entry("Harbour University", "null"),
                                       self.entry("Harbour University", '"https://sso.harbour.ac.kr/sso"')], True]
         result = Mock(events=[])
-        d._event = lambda result, state, detail: result.events.append({"state": state, "detail": detail})
-        d._left_page = lambda page, before: True
-        self.assertTrue(d._click_unique_institution_entry(page, result, page.url))
+        d.article.events.event = lambda result, state, detail: result.events.append({"state": state, "detail": detail})
+        d.webpage.controls.left_page = lambda page, before: True
+        self.assertTrue(d.login.school_search.click_unique_institution_entry(page, result, page.url))
         self.assertIn("(entityID)", next(e["detail"] for e in result.events if e["state"] == "institution_selected"))
 
     def test_an_ip_or_vpn_only_school_ends_the_login(self):
@@ -588,13 +588,61 @@ class SchoolSignInRoutesTests(unittest.TestCase):
         text = "Instructions from your organization Harbour University can grant access through either an IP address or a VPN."
         self.assertEqual(adapter.login_block_reason(page, text), "institution_federation_unavailable")
 
+    HOSPITAL = ("Instructions from your organization The Fifth Affiliated Hospital of Harbour University can grant access "
+                "through either an IP address or a VPN. Try signing in Try another organization")
+    INSTRUCTIONS = "https://id.elsevier.com/as/X/resume/as/authorization.ping?client_id=SDFE-v4"
+
+    def test_another_organizations_ip_or_vpn_page_is_a_wrong_choice_not_the_school_without_a_route(self):
+        # Windows 2026-12-10: a hospital named after the school, chosen with no click of the program's, was recorded as
+        # institution_federation_unavailable (出版社没开通本校) and the batch went on to another school.
+        adapter = self.downloader().adapter
+        page = Mock(url=self.INSTRUCTIONS)
+        self.assertEqual(adapter.login_block_reason(page, self.HOSPITAL), "")
+        own = self.HOSPITAL.replace("The Fifth Affiliated Hospital of ", "")
+        self.assertEqual(adapter.login_block_reason(page, own), "institution_federation_unavailable")
+        self.assertEqual(adapter.login_block_reason(page, own.replace("Harbour University", "Harbour University Library")),
+                         "institution_federation_unavailable")
+
+    @staticmethod
+    def page_of(elsevier, text):
+        """The page's scripts as Elsevier ID's IP-or-VPN page answers them: its words, and "Try another organization"."""
+        return lambda script, *args: (text if script == elsevier._PAGE_TEXT_JS
+                                      else script == elsevier._TRY_ANOTHER_ORGANIZATION_JS or None)
+
+    def test_a_wrong_organization_is_left_once_then_the_choice_is_the_users(self):
+        from paper_search_school.adapters import elsevier
+        d = self.downloader()
+        result = DownloadResult(doi="10.1016/j.example.2026.1", status="failed")
+        d.article.events.event = lambda result, state, detail="": result.events.append({"state": state, "detail": detail})
+        page = Mock(url=self.INSTRUCTIONS)
+        page.evaluate.side_effect = self.page_of(elsevier, self.HOSPITAL)
+        self.assertTrue(d.adapter.leave_email_step(page, result))
+        self.assertEqual(result.events[-1], {"state": "institution_chosen_wrong", "detail":
+                                             "The Fifth Affiliated Hospital of Harbour University: not the configured school"})
+        self.assertIs(result._search_again, True)  # the school's name typed again at the search
+        self.assertIs(d.login.choose_school._search_again(result), True)
+        self.assertIs(d.login.choose_school._search_again(result), False)
+        # Chosen wrong again: not left a second time; the user chooses, as their 选错学校 makes it.
+        self.assertFalse(d.adapter.leave_email_step(page, result))
+        self.assertTrue(d.article.paper.manual_school)
+        self.assertEqual(result.events[-1]["state"], "institution_choice_to_user")
+        clicks = [call for call in page.evaluate.call_args_list if call.args[0] == elsevier._TRY_ANOTHER_ORGANIZATION_JS]
+        self.assertEqual(len(clicks), 1)
+        self.assertFalse(d.login.choose_school.select_institution(page, result))
+        # The school's own page is no wrong choice: nothing clicked there.
+        d = self.downloader()
+        page = Mock(url=self.INSTRUCTIONS)
+        page.evaluate.side_effect = self.page_of(elsevier, self.HOSPITAL.replace("The Fifth Affiliated Hospital of ", ""))
+        self.assertFalse(d.adapter.leave_email_step(page, DownloadResult(doi="10.1016/j.example.2026.1", status="failed")))
+        self.assertFalse(any(call.args[0] == elsevier._TRY_ANOTHER_ORGANIZATION_JS for call in page.evaluate.call_args_list))
+
     def test_nothing_is_chosen_on_the_schools_login_page(self):
         d = self.downloader()
         page = Mock(url="https://sso.harbour.ac.kr/sso/login")
-        d._assist_configured_institution = Mock(return_value=True)
+        d.login.choose_school._assist_configured_institution = Mock(return_value=True)
         d.adapter.leave_email_step = lambda page, result: False
-        self.assertFalse(d._select_institution(page, Mock(events=[])))
-        d._assist_configured_institution.assert_not_called()
+        self.assertFalse(d.login.choose_school.select_institution(page, Mock(events=[])))
+        d.login.choose_school._assist_configured_institution.assert_not_called()
 
 
 class SchoolSideTests(unittest.TestCase):
@@ -608,13 +656,13 @@ class SchoolSideTests(unittest.TestCase):
         self.assertEqual(config["idp_domains"], ["harbour.edu.my"])
         d = PublisherBatchDownloader(config, profile=ELSEVIER_PROFILE, institution_query="Harbour University")
         for host in ("portal-id.harbour.edu.my", "harbour.edu.my", "login.microsoftonline.com", "harbour.okta.com"):
-            self.assertTrue(d._is_idp_host(host), host)
+            self.assertTrue(d.article.places.is_idp_host(host), host)
         for host in ("www.sciencedirect.com", "notharbour.edu.my", "id.elsevier.com"):
-            self.assertFalse(d._is_idp_host(host), host)
+            self.assertFalse(d.article.places.is_idp_host(host), host)
         page = Mock(url="https://portal-id.harbour.edu.my/sso/login")
-        d._assist_configured_institution = Mock(return_value=True)
-        self.assertFalse(d._select_institution(page, Mock(events=[])))
-        d._assist_configured_institution.assert_not_called()
+        d.login.choose_school._assist_configured_institution = Mock(return_value=True)
+        self.assertFalse(d.login.choose_school.select_institution(page, Mock(events=[])))
+        d.login.choose_school._assist_configured_institution.assert_not_called()
 
 
 class LoginRouteTests(unittest.TestCase):
@@ -638,10 +686,10 @@ class LoginRouteTests(unittest.TestCase):
                   "idp_login_pages": ["https://login.openathens.net/auth/*/o/"]}
         self.d = PublisherBatchDownloader(config, profile=ELSEVIER_PROFILE, institution_query="Kita University")
         self.result = Mock(events=[])
-        self.d._event = lambda result, state, detail: result.events.append({"state": state, "detail": detail})
+        self.d.article.events.event = lambda result, state, detail: result.events.append({"state": state, "detail": detail})
         self.page, self.handlers = Mock(), {}
         self.page.on.side_effect = lambda event, handler: self.handlers.__setitem__(event, handler)
-        self.stop = self.d._follow_login_route(self.page, self.result)
+        self.stop = self.d.article.places.follow_login_route(self.page, self.result)
 
     def go(self, *urls):
         for url in urls:
@@ -649,18 +697,18 @@ class LoginRouteTests(unittest.TestCase):
                                           **{"is_navigation_request.return_value": True}))
 
     def test_the_host_after_the_schools_openathens_sign_in_is_the_schools(self):
-        self.assertFalse(self.d._is_idp_host("idm.kita.unisys.edu.tw"))
+        self.assertFalse(self.d.article.places.is_idp_host("idm.kita.unisys.edu.tw"))
         self.go(*self.TO_SCHOOL, self.SYSTEM_LOGIN)
-        self.assertTrue(self.d._is_idp_host("idm.kita.unisys.edu.tw"))
+        self.assertTrue(self.d.article.places.is_idp_host("idm.kita.unisys.edu.tw"))
         self.assertEqual([e["detail"] for e in self.result.events if e["state"] == "school_side_host"],
                          ["idm.kita.unisys.edu.tw after login.openathens.net"])
         # Kept for the batch: their cookies go with a publisher's SAML POST too (browser/profiles.py).
-        self.assertIn("idm.kita.unisys.edu.tw", self.d.login_hosts_reached)
+        self.assertIn("idm.kita.unisys.edu.tw", self.d.article.places.login_hosts_reached)
         page = Mock(url=self.SYSTEM_LOGIN)
-        self.d._assist_configured_institution = Mock(return_value=True)
+        self.d.login.choose_school._assist_configured_institution = Mock(return_value=True)
         self.d.adapter.leave_email_step = lambda page, result: False
-        self.assertFalse(self.d._select_institution(page, self.result))
-        self.d._assist_configured_institution.assert_not_called()
+        self.assertFalse(self.d.login.choose_school.select_institution(page, self.result))
+        self.d.login.choose_school._assist_configured_institution.assert_not_called()
 
     def test_the_way_back_and_the_publishers_other_hosts_are_not(self):
         self.go("https://doi.org/10.1016/j.example.2024.01.001", "https://www.example-society.org/article/1")
@@ -668,9 +716,9 @@ class LoginRouteTests(unittest.TestCase):
                 "https://www.sciencedirect.com/science/article/pii/S0000000000000000",
                 "https://pdf.sciencedirectassets.com/271/1-s2.0-S0000/main.pdf")
         for host in ("doi.org", "www.example-society.org", "pdf.sciencedirectassets.com"):
-            self.assertFalse(self.d._is_idp_host(host), host)
+            self.assertFalse(self.d.article.places.is_idp_host(host), host)
         self.assertFalse({"doi.org", "www.example-society.org", "www.sciencedirect.com", "pdf.sciencedirectassets.com"}
-                         & getattr(self.d, "login_hosts_reached", set()))
+                         & self.d.article.places.login_hosts_reached)
         self.assertFalse(any(e["state"] == "school_side_host" for e in self.result.events))
 
     def test_a_sign_in_hub_asking_for_the_school_is_not(self):
@@ -678,9 +726,9 @@ class LoginRouteTests(unittest.TestCase):
         self.go("https://www.example-society.org" + asking, "https://iam.hub.example" + asking,
                 "https://iam.hub.example/sso/landing", "https://login.openathens.net/auth/kita.edu.tw/o/12345678",
                 self.SYSTEM_LOGIN)
-        self.assertFalse(self.d._is_idp_host("iam.hub.example"))
-        self.assertTrue(self.d._is_idp_host("idm.kita.unisys.edu.tw"))
-        self.assertFalse(self.d._names_identity_provider(self.SYSTEM_LOGIN))
+        self.assertFalse(self.d.article.places.is_idp_host("iam.hub.example"))
+        self.assertTrue(self.d.article.places.is_idp_host("idm.kita.unisys.edu.tw"))
+        self.assertFalse(self.d.article.places._names_identity_provider(self.SYSTEM_LOGIN))
 
     def test_the_publishers_own_chooser_and_its_journal_site_are_not(self):
         chooser = "https://id.elsevier.com/as/authorization.oauth2?client_id=JBS"
@@ -696,18 +744,22 @@ class LoginRouteTests(unittest.TestCase):
                        **{"is_navigation_request.return_value": True})
         self.handlers["requestfailed"](aborted)
         error_page = Mock(url="chrome-error://chromewebdata/", **{"is_closed.return_value": False})
-        self.assertFalse(self.d._on_browser_error_page(error_page))
+        self.assertFalse(self.d.webpage.kinds.on_browser_error_page(error_page))
         self.handlers["requestfailed"](Mock(url=self.SYSTEM_LOGIN, failure="net::ERR_CONNECTION_TIMED_OUT",
                                             frame=self.page.main_frame, **{"is_navigation_request.return_value": True}))
-        self.assertEqual(self.d._login_block_reason(error_page), "idp_login_error")
-        self.assertIn("idm.kita.unisys.edu.tw: net::ERR_CONNECTION_TIMED_OUT", self.d._block_evidence)
+        self.assertEqual(self.d.login.endings.login_block_reason(error_page), "idp_login_error")
+        self.assertIn("idm.kita.unisys.edu.tw: net::ERR_CONNECTION_TIMED_OUT", self.d.login.endings.block_evidence)
 
     def test_the_next_item_starts_afresh(self):
         self.go(*self.TO_SCHOOL, self.SYSTEM_LOGIN)
         self.stop()
         self.assertEqual({c.args for c in self.page.remove_listener.call_args_list},
                          {(event, handler) for event, handler in self.handlers.items()})
-        self.assertFalse(self.d._is_idp_host("idm.kita.unisys.edu.tw"))
+        # The rest of this paper (its attachment step) still knows the school's login host; the next paper, with a
+        # route of its own, does not.
+        self.assertTrue(self.d.article.places.is_idp_host("idm.kita.unisys.edu.tw"))
+        self.d.article.start_paper(DownloadResult(doi="10.1000/next", status="failed"), started=0.0)
+        self.assertFalse(self.d.article.places.is_idp_host("idm.kita.unisys.edu.tw"))
 
 
 class SearchListsNoSchoolTests(unittest.TestCase):
@@ -722,18 +774,18 @@ class SearchListsNoSchoolTests(unittest.TestCase):
         d = PublisherBatchDownloader(config, profile=ELSEVIER_PROFILE, institution_query=local or name)
         result = Mock(events=[{"state": "auto_institution_search", "detail": f"{name} @ {self.URL}"}])
         result._search_miss = None
-        d._event = lambda result, state, detail: result.events.append({"state": state, "detail": detail})
-        d._dismiss_cookie_banners = Mock(return_value=False)  # a page without one (answered before each typing)
+        d.article.events.event = lambda result, state, detail: result.events.append({"state": state, "detail": detail})
+        d.webpage.controls.dismiss_cookie_banners = Mock(return_value=False)  # a page without one (answered before each typing)
         return d, result
 
     def settle(self, d, result, scored, body=""):
         page = Mock()
-        d._body_text = lambda page, limit=2000: body
-        from paper_search_school.engine import batch_institution
+        d.webpage.controls.body_text = lambda page, limit=2000: body
+        from paper_search_school.engine.login import choose_school as batch_institution
         with patch.object(batch_institution.time, "time", return_value=100.0):
-            first = d._search_lists_no_school(page, result, self.URL, scored)
-        with patch.object(batch_institution.time, "time", return_value=100.0 + d.SEARCH_SETTLED_SEC):
-            second = d._search_lists_no_school(page, result, self.URL, scored)
+            first = d.login.school_search._search_lists_no_school(page, result, self.URL, scored)
+        with patch.object(batch_institution.time, "time", return_value=100.0 + d.login.school_search.SEARCH_SETTLED_SEC):
+            second = d.login.school_search._search_lists_no_school(page, result, self.URL, scored)
         return first, second
 
     def test_other_schools_only(self):
@@ -766,39 +818,39 @@ class SearchListsNoSchoolTests(unittest.TestCase):
         d, result = self.downloader()
         scored = [(0, {"t": "University of Southtown"}), (0, {"t": "University of Northtown"}),
                   (0, {"t": "Westtown College"})]
-        from paper_search_school.engine import batch_institution
+        from paper_search_school.engine.login import choose_school as batch_institution
         page = Mock()
-        d._body_text = lambda page, limit=2000: ""
-        for at, ends in ((100.0, False), (100.0 + d.SEARCH_SETTLED_SEC, False), (100.0 + 2 * d.SEARCH_SETTLED_SEC, True)):
+        d.webpage.controls.body_text = lambda page, limit=2000: ""
+        for at, ends in ((100.0, False), (100.0 + d.login.school_search.SEARCH_SETTLED_SEC, False), (100.0 + 2 * d.login.school_search.SEARCH_SETTLED_SEC, True)):
             with patch.object(batch_institution.time, "time", return_value=at):
-                self.assertIs(d._search_lists_no_school(page, result, self.URL, scored), ends, at)
+                self.assertIs(d.login.school_search._search_lists_no_school(page, result, self.URL, scored), ends, at)
         self.assertIn("3 unrelated entries", result.events[-1]["detail"])
         # A search box saying its list is closed shows no results, whatever the page lists.
         d, result = self.downloader()
-        d._body_text = lambda page, limit=2000: ""
+        d.webpage.controls.body_text = lambda page, limit=2000: ""
         result._search_box = (self.URL, "#search")
         closed = Mock(**{"evaluate.return_value": True})
-        for at in (100.0, 100.0 + 2 * d.SEARCH_SETTLED_SEC):
+        for at in (100.0, 100.0 + 2 * d.login.school_search.SEARCH_SETTLED_SEC):
             with patch.object(batch_institution.time, "time", return_value=at):
-                self.assertFalse(d._search_lists_no_school(closed, result, self.URL, scored))
+                self.assertFalse(d.login.school_search._search_lists_no_school(closed, result, self.URL, scored))
         # The page's own links listed before the search are no results of it, however many.
         d, result = self.downloader()
-        d._body_text = lambda page, limit=2000: ""
+        d.webpage.controls.body_text = lambda page, limit=2000: ""
         result._search_baseline = (self.URL, {"About Fixture Press", "Cookie settings", "Help"})
         links = [(0, {"t": "About Fixture Press"}), (0, {"t": "Cookie settings"}), (0, {"t": "Help"})]
-        for at in (100.0, 100.0 + 2 * d.SEARCH_SETTLED_SEC):
+        for at in (100.0, 100.0 + 2 * d.login.school_search.SEARCH_SETTLED_SEC):
             with patch.object(batch_institution.time, "time", return_value=at):
-                self.assertFalse(d._search_lists_no_school(page, result, self.URL, links))
+                self.assertFalse(d.login.school_search._search_lists_no_school(page, result, self.URL, links))
         with patch.object(batch_institution.time, "time", return_value=300.0):
-            self.assertFalse(d._search_lists_no_school(page, result, self.URL, links + scored))
-        with patch.object(batch_institution.time, "time", return_value=300.0 + 2 * d.SEARCH_SETTLED_SEC):
-            self.assertTrue(d._search_lists_no_school(page, result, self.URL, links + scored))
+            self.assertFalse(d.login.school_search._search_lists_no_school(page, result, self.URL, links + scored))
+        with patch.object(batch_institution.time, "time", return_value=300.0 + 2 * d.login.school_search.SEARCH_SETTLED_SEC):
+            self.assertTrue(d.login.school_search._search_lists_no_school(page, result, self.URL, links + scored))
         self.assertIn("3 unrelated entries: Northtown", result.events[-1]["detail"].replace("University of ", ""))
         # Two links of the page's own are no search's results.
         d, result = self.downloader()
-        d._body_text = lambda page, limit=2000: ""
+        d.webpage.controls.body_text = lambda page, limit=2000: ""
         with patch.object(batch_institution.time, "time", return_value=500.0):
-            self.assertFalse(d._search_lists_no_school(page, result, self.URL, scored[:2]))
+            self.assertFalse(d.login.school_search._search_lists_no_school(page, result, self.URL, scored[:2]))
         self.assertIsNone(result._search_miss)
 
     def test_a_search_showing_nothing_is_tried_again_by_the_next_name(self):
@@ -808,34 +860,36 @@ class SearchListsNoSchoolTests(unittest.TestCase):
         result._search_box, result._search_baseline = (self.URL, "#search"), (self.URL, {"Help"})
         box = Mock(**{"input_value.return_value": "Kita University"})
         page = Mock(**{"locator.return_value.first": box, "evaluate.return_value": True})  # its list closed
-        from paper_search_school.engine import batch_institution
+        from paper_search_school.engine.login import choose_school as batch_institution
         result._search_typed_at = 100.0
         with patch.object(batch_institution.time, "time", return_value=103.0):
-            self.assertFalse(d._search_again_by_another_name(page, result, self.URL, ["Kitan yliopisto", "Kita University"]))
+            self.assertFalse(d.login.school_search.search_again_by_another_name(page, result, self.URL, ["Kitan yliopisto", "Kita University"]))
         with patch.object(batch_institution.time, "time", return_value=107.0):
-            self.assertTrue(d._search_again_by_another_name(page, result, self.URL, ["Kitan yliopisto", "Kita University"]))
+            self.assertTrue(d.login.school_search.search_again_by_another_name(page, result, self.URL, ["Kitan yliopisto", "Kita University"]))
         box.press_sequentially.assert_called_once_with("Kitan yliopisto", delay=40)
         self.assertEqual(result.events[-1]["detail"], f"Kitan yliopisto @ {self.URL}")
         # Every name tried, or a box holding the user's own text: nothing more is typed.
         with patch.object(batch_institution.time, "time", return_value=108.0):
-            self.assertFalse(d._search_again_by_another_name(page, result, self.URL, ["Kitan yliopisto", "Kita University"]))
+            self.assertFalse(d.login.school_search.search_again_by_another_name(page, result, self.URL, ["Kitan yliopisto", "Kita University"]))
         self.assertFalse(getattr(result, "_institution_not_listed", False))
         result._search_typed_at = 107.0
-        # Every name searched and still nothing shown: the publisher does not list the school (IEEE, 2026-11-19).
-        with patch.object(batch_institution.time, "time", return_value=107.0 + d.SEARCH_NOTHING_SEC):
-            self.assertFalse(d._search_again_by_another_name(page, result, self.URL, ["Kitan yliopisto", "Kita University"]))
-        self.assertIs(result._institution_not_listed, True)
-        self.assertEqual(result.events[-1]["state"], "institution_search_found_nothing")
-        # Its entry shown and chosen here once: listed, whatever a later search shows.
-        result._institution_not_listed = False
-        result.events.append({"state": "auto_institution_entry", "detail": f"Kita University kita.ac.jp @ {self.URL}"})
-        with patch.object(batch_institution.time, "time", return_value=107.0 + d.SEARCH_NOTHING_SEC):
-            self.assertFalse(d._search_again_by_another_name(page, result, self.URL, ["Kitan yliopisto", "Kita University"]))
+        # Every name searched and still nothing shown in SEARCH_NOTHING_SEC: no answer, not the school's absence (IEEE,
+        # 2026-11-19, said not listed then; the user, 2026-12-11: 中途卡住, what was seen said).
+        with patch.object(batch_institution.time, "time", return_value=107.0 + d.login.school_search.SEARCH_NOTHING_SEC):
+            self.assertFalse(d.login.school_search.search_again_by_another_name(page, result, self.URL, ["Kitan yliopisto", "Kita University"]))
         self.assertIs(result._institution_not_listed, False)
+        self.assertEqual(result.events[-1], {"state": "institution_search_empty", "detail":
+                         f"机构搜索 30 秒内没有任何结果（Kita University, Kitan yliopisto @ {self.URL}）"})
+        result.events.pop()
+        # Its entry shown and chosen here once: listed, whatever a later search shows.
+        result.events.append({"state": "auto_institution_entry", "detail": f"Kita University kita.ac.jp @ {self.URL}"})
+        with patch.object(batch_institution.time, "time", return_value=107.0 + d.login.school_search.SEARCH_NOTHING_SEC):
+            self.assertFalse(d.login.school_search.search_again_by_another_name(page, result, self.URL, ["Kitan yliopisto", "Kita University"]))
+        self.assertNotIn("institution_search_empty", [e["state"] for e in result.events])
         result.events.pop()
         box.input_value.return_value = "Kita"
         with patch.object(batch_institution.time, "time", return_value=300.0):
-            self.assertFalse(d._search_again_by_another_name(page, result, self.URL, ["Kitan yliopisto", "Kita University"]))
+            self.assertFalse(d.login.school_search.search_again_by_another_name(page, result, self.URL, ["Kitan yliopisto", "Kita University"]))
         box.press_sequentially.assert_called_once()
         # A name in Chinese is not typed when the school has one in Latin letters (user, 2026-11-19).
         d, result = self.downloader(name="Kita University", local="北大学")
@@ -845,59 +899,128 @@ class SearchListsNoSchoolTests(unittest.TestCase):
         box.press_sequentially.reset_mock()
         box.input_value.return_value = "Kita University"
         with patch.object(batch_institution.time, "time", return_value=107.0):
-            self.assertFalse(d._search_again_by_another_name(page, result, self.URL, ["北大学", "Kita University"]))
+            self.assertFalse(d.login.school_search.search_again_by_another_name(page, result, self.URL, ["北大学", "Kita University"]))
         box.press_sequentially.assert_not_called()
 
     def test_an_empty_box_is_typed_in_again_once_before_the_school_is_said_not_listed(self):
         """Springer Nature's chooser, 2026-11-22: a cookie banner over the page took the keys, the box
         stayed empty, and the school was said not listed. The name is typed again, once."""
         d, result = self.downloader(name="Kita University")
-        d._dismiss_cookie_banners = Mock(return_value=False)
+        d.webpage.controls.dismiss_cookie_banners = Mock(return_value=False)
         result._institution_not_listed = False
         result.events = [{"state": "auto_institution_search", "detail": f"Kita University @ {self.URL}"}]
         result._search_box, result._search_baseline = (self.URL, "#search"), (self.URL, {"Help"})
         box = Mock(**{"input_value.return_value": "", "is_visible.return_value": True})
         page = Mock(**{"locator.return_value.first": box, "evaluate.return_value": True})  # its list closed
-        from paper_search_school.engine import batch_institution
+        from paper_search_school.engine.login import choose_school as batch_institution
         result._search_typed_at = 100.0
-        with patch.object(batch_institution.time, "time", return_value=100.0 + d.SEARCH_NOTHING_SEC):
-            self.assertTrue(d._search_again_by_another_name(page, result, self.URL, ["Kita University"]))
+        with patch.object(batch_institution.time, "time", return_value=100.0 + d.login.school_search.SEARCH_NOTHING_SEC):
+            self.assertTrue(d.login.school_search.search_again_by_another_name(page, result, self.URL, ["Kita University"]))
         box.press_sequentially.assert_called_once_with("Kita University", delay=40)
-        d._dismiss_cookie_banners.assert_called_once()
+        d.webpage.controls.dismiss_cookie_banners.assert_called_once()
         self.assertEqual((result.events[-1]["state"], result._institution_not_listed),
                          ("institution_search_lost", False))
-        # Typed again and still nothing: not listed, as before.
+        # Typed again and still nothing: no answer in its time.
         result._search_typed_at = 200.0
-        with patch.object(batch_institution.time, "time", return_value=200.0 + d.SEARCH_NOTHING_SEC):
-            self.assertFalse(d._search_again_by_another_name(page, result, self.URL, ["Kita University"]))
+        with patch.object(batch_institution.time, "time", return_value=200.0 + d.login.school_search.SEARCH_NOTHING_SEC):
+            self.assertFalse(d.login.school_search.search_again_by_another_name(page, result, self.URL, ["Kita University"]))
         self.assertEqual((result.events[-1]["state"], result._institution_not_listed),
-                         ("institution_search_found_nothing", True))
+                         ("institution_search_empty", False))
         box.press_sequentially.assert_called_once()
+
+    def searched(self, expanded="true", entries=()):
+        """The school's one name searched at 100 s on a page whose box says its list is ``expanded`` (None: says
+        nothing; an exception: not readable) and that lists ``entries`` (texts) besides its own links."""
+        d, result = self.downloader(name="Kita University")
+        result._institution_not_listed = False
+        result._search_box, result._search_baseline = (self.URL, "#search"), (self.URL, {"Help"})
+        result._search_typed_at = 100.0
+
+        def evaluate(script, *args):
+            if "aria-expanded" in script:
+                if isinstance(expanded, Exception):
+                    raise expanded
+                return expanded == "false"
+            if "aria-controls" in script:
+                return not entries  # the box's own list, empty while nothing is listed
+            return [{"t": text, "ids": ""} for text in ("Help", *entries)]  # SchoolSearch.ENTRIES_JS
+
+        box = Mock(**{"input_value.return_value": "Kita University"})
+        page = Mock(**{"locator.return_value.first": box, "evaluate.side_effect": evaluate})
+        return d, result, page
+
+    def look(self, d, result, page, at):
+        from paper_search_school.engine.login import choose_school as batch_institution
+        with patch.object(batch_institution.time, "time", return_value=at):
+            return d.login.school_search.search_again_by_another_name(page, result, self.URL, ["Kita University"])
+
+    def test_a_search_still_answering_is_waited_on_whatever_its_list_says(self):
+        # Sage (wintest43 run 20261210-183601 #91): 10 s after the school's name, its list open and empty, the school
+        # was said not listed (出版社没开通本校); the next paper's page named the school in its denial. The user,
+        # 2026-12-11: wait longer, and no 没权限 without evidence; nothing in 30 s is 中途卡住, what was seen said.
+        unreadable = type("Error", (Exception,), {"__module__": "patchright._impl._errors"})
+        for expanded in ("true", None, unreadable("Target page, context or browser has been closed"), "false"):
+            with self.subTest(expanded=expanded):
+                d, result, page = self.searched(expanded)
+                self.assertFalse(self.look(d, result, page, 110.0))
+                self.assertFalse(self.look(d, result, page, 129.0))
+                self.assertEqual([e["state"] for e in result.events], ["auto_institution_search"])
+                self.assertFalse(self.look(d, result, page, 130.0))
+                self.assertIs(result._institution_not_listed, False)
+                self.assertEqual(result.events[-1]["state"], "institution_search_empty")
+                self.assertTrue(result.events[-1]["detail"].startswith("机构搜索 30 秒内没有任何结果（Kita University @ "))
+                self.assertFalse(self.look(d, result, page, 140.0))  # said once
+                self.assertEqual(sum(e["state"] == "institution_search_empty" for e in result.events), 1)
+
+    def test_results_arriving_at_20_s_are_read_not_taken_for_none(self):
+        d, result, page = self.searched()
+        self.assertFalse(self.look(d, result, page, 110.0))
+        d2, _, listing = self.searched(entries=("Kita University", "Kita University Hospital"))
+        self.assertFalse(self.look(d, result, listing, 120.0))
+        self.assertFalse(self.look(d, result, listing, 131.0))  # results shown: they decide, the wait goes on
+        self.assertEqual([e["state"] for e in result.events], ["auto_institution_search"])
+        self.assertIs(result._institution_not_listed, False)
+
+    def test_other_schools_listed_by_a_box_saying_nothing_of_its_list_are_the_answer(self):
+        # Entries of any markup, the box without aria-expanded: three schools of other names, settled, none the
+        # school's: the publisher's answer, 没权限 with that evidence.
+        d, result, page = self.searched(expanded=None, entries=("Northtown University", "Southville College",
+                                                                "Eastport Institute of Technology"))
+        d.webpage.controls.body_text = lambda page, limit=2000: ""
+        scored = [(0, {"t": text}) for text in ("Northtown University", "Southville College", "Eastport Institute of Technology")]
+        from paper_search_school.engine.login import choose_school as batch_institution
+        for at in (200.0, 200.0 + 2 * d.login.school_search.SEARCH_SETTLED_SEC):
+            with patch.object(batch_institution.time, "time", return_value=at):
+                concluded = d.login.school_search._search_lists_no_school(page, result, self.URL, scored)
+        self.assertTrue(concluded)
+        self.assertIs(result._institution_not_listed, True)
+        said = next(e["detail"] for e in result.events if e["state"] == "auto_institution_not_found")
+        self.assertIn("3 unrelated entries: Eastport Institute of Technology", said)
 
     def test_settled_results_without_the_school_try_its_next_name_first(self):
         # Its own name in Latin letters with no accent: the English one is searched first.
         d, result = self.downloader(name="Kita University", local="Kitan yliopisto")
-        self.assertEqual(d._search_queries(["Kitan yliopisto", "Kita University"]), ["Kita University", "Kitan yliopisto"])
+        self.assertEqual(d.article.places.search_queries(["Kitan yliopisto", "Kita University"]), ["Kita University", "Kitan yliopisto"])
         # A name with a leading "The" is next searched without it (2026-11-17).
-        self.assertEqual(d._search_queries(["The Kita University", "北大学"]), ["The Kita University", "Kita University"])
-        self.assertEqual(d._search_queries(["北大学"]), ["北大学"])  # no name in Latin letters: its own
+        self.assertEqual(d.article.places.search_queries(["The Kita University", "北大学"]), ["The Kita University", "Kita University"])
+        self.assertEqual(d.article.places.search_queries(["北大学"]), ["北大学"])  # no name in Latin letters: its own
         result.events = [{"state": "auto_institution_search", "detail": f"Kita University @ {self.URL}"}]
         result._search_box, result._search_baseline = (self.URL, "#search"), (self.URL, {"Help"})
         box = Mock(**{"input_value.return_value": "Kita University"})
         page = Mock(**{"locator.return_value.first": box, "evaluate.return_value": False})
-        d._body_text = lambda page, limit=2000: ""
+        d.webpage.controls.body_text = lambda page, limit=2000: ""
         scored = [(1, {"t": "Kita University of Advanced Science"})]
-        from paper_search_school.engine import batch_institution
-        for at in (100.0, 100.0 + d.SEARCH_SETTLED_SEC):
+        from paper_search_school.engine.login import choose_school as batch_institution
+        for at in (100.0, 100.0 + d.login.school_search.SEARCH_SETTLED_SEC):
             with patch.object(batch_institution.time, "time", return_value=at):
-                self.assertFalse(d._search_lists_no_school(page, result, self.URL, scored))
+                self.assertFalse(d.login.school_search._search_lists_no_school(page, result, self.URL, scored))
         box.press_sequentially.assert_called_once_with("Kitan yliopisto", delay=40)
         self.assertFalse(getattr(result, "_institution_not_listed", False) is True)
         # The next name settles the same: no name is left, the school is not listed.
         box.input_value.return_value = "Kitan yliopisto"
-        for at, ends in ((200.0, False), (200.0 + d.SEARCH_SETTLED_SEC, True)):
+        for at, ends in ((200.0, False), (200.0 + d.login.school_search.SEARCH_SETTLED_SEC, True)):
             with patch.object(batch_institution.time, "time", return_value=at):
-                self.assertIs(d._search_lists_no_school(page, result, self.URL, scored), ends)
+                self.assertIs(d.login.school_search._search_lists_no_school(page, result, self.URL, scored), ends)
         self.assertEqual(box.press_sequentially.call_count, 1)
 
     def test_an_address_rewritten_without_its_percent_encoding_is_the_same_page(self):
@@ -905,25 +1028,25 @@ class SearchListsNoSchoolTests(unittest.TestCase):
         typed_at = self.URL + "?return=https%3A%2F%2Fsp.fixture-press.example%2FLogin"
         result.events = [{"state": "auto_institution_search", "detail": f"Kita University @ {typed_at}"}]
         page = Mock()
-        from paper_search_school.engine import batch_institution
+        from paper_search_school.engine.login import choose_school as batch_institution
         scored = [(1, {"t": "Kita University of Advanced Science"})]
         shown = self.URL + "?return=https://sp.fixture-press.example/Login"
         with patch.object(batch_institution.time, "time", return_value=100.0):
-            self.assertFalse(d._search_lists_no_school(page, result, shown, scored))
-        with patch.object(batch_institution.time, "time", return_value=100.0 + d.SEARCH_SETTLED_SEC):
-            self.assertTrue(d._search_lists_no_school(page, result, shown, scored))
+            self.assertFalse(d.login.school_search._search_lists_no_school(page, result, shown, scored))
+        with patch.object(batch_institution.time, "time", return_value=100.0 + d.login.school_search.SEARCH_SETTLED_SEC):
+            self.assertTrue(d.login.school_search._search_lists_no_school(page, result, shown, scored))
 
     def test_a_long_address_cut_short_in_the_record_is_the_same_page(self):
         d, result = self.downloader()
         long_url = self.URL + "?state=" + "x" * 600
         result.events = [{"state": "auto_institution_search", "detail": f"Kita University @ {long_url}"[:500]}]
         page = Mock()
-        from paper_search_school.engine import batch_institution
+        from paper_search_school.engine.login import choose_school as batch_institution
         scored = [(1, {"t": "Kita University of Advanced Science"})]
         with patch.object(batch_institution.time, "time", return_value=100.0):
-            self.assertFalse(d._search_lists_no_school(page, result, long_url, scored))
-        with patch.object(batch_institution.time, "time", return_value=100.0 + d.SEARCH_SETTLED_SEC):
-            self.assertTrue(d._search_lists_no_school(page, result, long_url, scored))
+            self.assertFalse(d.login.school_search._search_lists_no_school(page, result, long_url, scored))
+        with patch.object(batch_institution.time, "time", return_value=100.0 + d.login.school_search.SEARCH_SETTLED_SEC):
+            self.assertTrue(d.login.school_search._search_lists_no_school(page, result, long_url, scored))
 
     def test_nothing_searched_here_settles_nothing(self):
         d, result = self.downloader()
@@ -932,23 +1055,23 @@ class SearchListsNoSchoolTests(unittest.TestCase):
 
     def test_punctuation_and_accents_do_not_count(self):
         d, _ = self.downloader(name='Kita University "St. Hanako"', local="Universitat de Kità")
-        self.assertEqual(d._institution_match_score("Kita University St Hanako"), 3)
-        self.assertEqual(d._institution_match_score("Universitat de Kita"), 3)
-        self.assertEqual(d._institution_match_score("Kita University St Hanako, Library"), 2)
-        self.assertEqual(d._institution_match_score("Kita University St Hanako Bitola"), 1)
+        self.assertEqual(d.article.places.institution_match_score("Kita University St Hanako"), 3)
+        self.assertEqual(d.article.places.institution_match_score("Universitat de Kita"), 3)
+        self.assertEqual(d.article.places.institution_match_score("Kita University St Hanako, Library"), 2)
+        self.assertEqual(d.article.places.institution_match_score("Kita University St Hanako Bitola"), 1)
         # A login server's words after the name: the school's entry ("<entry> Single Sign-On Service").
-        self.assertEqual(d._institution_match_score("Universitat de Kita Single Sign-On Service"), 2)
-        self.assertEqual(d._institution_match_score("Universitat de Kita IdP"), 2)
-        self.assertEqual(d._institution_match_score("Universitat de Kita Login Portal Bitola"), 1)
+        self.assertEqual(d.article.places.institution_match_score("Universitat de Kita Single Sign-On Service"), 2)
+        self.assertEqual(d.article.places.institution_match_score("Universitat de Kita IdP"), 2)
+        self.assertEqual(d.article.places.institution_match_score("Universitat de Kita Login Portal Bitola"), 1)
         # Its route after a dash: the school's own entry there (PNAS, 2026-11-17).
-        self.assertEqual(d._institution_match_score("Universitat de Kita (Kita University) - OpenAthens"), 2)
-        self.assertEqual(d._institution_match_score("Universitat de Kita Bitola - OpenAthens"), 1)
+        self.assertEqual(d.article.places.institution_match_score("Universitat de Kita (Kita University) - OpenAthens"), 2)
+        self.assertEqual(d.article.places.institution_match_score("Universitat de Kita Bitola - OpenAthens"), 1)
 
     def test_the_schools_own_names_and_a_leading_the(self):
         d, _ = self.downloader(name="Kita University", local="北大学")
-        self.assertEqual(d._institution_match_score("北大学 Kita University"), 3)
-        self.assertEqual(d._institution_match_score("The Kita University"), 3)
-        self.assertEqual(d._institution_match_score("Kita University of Advanced Science"), 1)
+        self.assertEqual(d.article.places.institution_match_score("北大学 Kita University"), 3)
+        self.assertEqual(d.article.places.institution_match_score("The Kita University"), 3)
+        self.assertEqual(d.article.places.institution_match_score("Kita University of Advanced Science"), 1)
 
 
 class WayfinderSameNameTests(unittest.TestCase):
@@ -956,26 +1079,26 @@ class WayfinderSameNameTests(unittest.TestCase):
     taken by its entityID instead of waiting for the user (Karger, Optica, 2026-11-19)."""
 
     def test_the_configured_sign_in_is_taken_by_its_entity_id(self):
-        from paper_search_school.engine import batch_institution
+        from paper_search_school.engine.login import school_search
         config = {"publisher_institution_federation": "carsi", "school_name": "红木兰大学",
                   "school_name_en": "Hong Mu-lan University", "idp_entity_id": "https://idp.example.edu.cn/idp/shibboleth"}
         d = PublisherBatchDownloader(config, profile=ELSEVIER_PROFILE, institution_query="红木兰大学")
-        d._event = lambda result, state, detail: result.events.append({"state": state, "detail": detail})
+        d.article.events.event = lambda result, state, detail: result.events.append({"state": state, "detail": detail})
         result = Mock(events=[])
         url = ("https://wayfinder.openathens.net/?return=https%3A%2F%2Fconnect.openathens.net%2Fsaml%2F2%2Fauth"
                "%3Fr%3Dfixture")
         page = Mock(url=url)
         two = [{"t": "Hong Mu-lan University", "h": "", "ids": ""}, {"t": "Hong Mu-lan University", "h": "", "ids": ""}]
-        d._listed_entries = Mock(return_value=two)
-        d._institution_entry_score = Mock(return_value=3)
-        with patch.object(batch_institution, "open_page") as opened:
-            self.assertTrue(d._click_unique_institution_entry(page, result, url))
+        d.login.school_search._listed_entries = Mock(return_value=two)
+        d.article.places.institution_entry_score = Mock(return_value=3)
+        with patch.object(school_search, "open_page") as opened:
+            self.assertTrue(d.login.school_search.click_unique_institution_entry(page, result, url))
         target = opened.call_args.args[1]
         self.assertTrue(target.startswith("https://connect.openathens.net/saml/2/auth?r=fixture&entityID="))
         self.assertIn("idp.example.edu.cn", target)
         self.assertEqual([e["state"] for e in result.events], ["institution_entries_ambiguous", "institution_selected"])
         # One entry of the name: clicked as before, no entityID route.
-        d._listed_entries = Mock(return_value=two[:1])
-        with patch.object(batch_institution, "open_page") as opened:
-            d._click_unique_institution_entry(page, Mock(events=[]), url)
+        d.login.school_search._listed_entries = Mock(return_value=two[:1])
+        with patch.object(school_search, "open_page") as opened:
+            d.login.school_search.click_unique_institution_entry(page, Mock(events=[]), url)
         opened.assert_not_called()

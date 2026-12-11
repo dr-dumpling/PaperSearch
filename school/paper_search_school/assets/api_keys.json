@@ -32,18 +32,18 @@
           ]
         },
         {
-          "id": "semantic_scholar",
-          "name": "Semantic Scholar",
-          "use": "搜正文片段",
-          "url": "https://www.semanticscholar.org/product/api",
-          "guide": "https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx",
-          "guide_label": "申请教程",
+          "id": "openalex",
+          "name": "OpenAlex",
+          "use": "检索论文、查施引和参考文献",
+          "url": "https://openalex.org/settings/api-key",
           "keys": [
             {
-              "key": "SEMANTIC_SCHOLAR_API_KEY",
+              "key": "OPENALEX_API_KEY",
               "label": "API key"
             }
-          ]
+          ],
+          "guide": "https://docs.qq.com/aio/DTWF3bnV6S1BVSU1m",
+          "guide_label": "申请教程"
         },
         {
           "id": "unpaywall",
@@ -72,6 +72,68 @@
               "key": "CROSSREF_MAILTO",
               "label": "email",
               "kind": "email"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "搜正文片段（推荐配置）",
+      "services": [
+        {
+          "id": "sciverse",
+          "name": "Sciverse",
+          "use": "更准，覆盖全学科",
+          "url": "https://sciverse.space/tokens",
+          "guide": "https://docs.qq.com/aio/DTVZXbkFKbmVIR0JS",
+          "guide_label": "申请教程",
+          "keys": [
+            {
+              "key": "SCIVERSE_API_TOKEN",
+              "label": "API Token"
+            }
+          ]
+        },
+        {
+          "id": "semantic_scholar",
+          "name": "Semantic Scholar",
+          "use": "补充更多正文片段，申请较麻烦，可不填",
+          "url": "https://www.semanticscholar.org/product/api",
+          "guide": "https://docs.qq.com/aio/DTW9RdFVHc2hJUmpx",
+          "guide_label": "申请教程",
+          "keys": [
+            {
+              "key": "SEMANTIC_SCHOLAR_API_KEY",
+              "label": "API key"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "检索更快、更稳定（非必须）",
+      "services": [
+        {
+          "id": "pubmed",
+          "name": "PubMed",
+          "use": "检索 PubMed 更快（每秒 3 次提到 10 次）",
+          "url": "https://ncbiinsights.ncbi.nlm.nih.gov/2017/11/02/new-api-keys-for-the-e-utilities/",
+          "keys": [
+            {
+              "key": "PUBMED_API_KEY",
+              "label": "API key"
+            }
+          ]
+        },
+        {
+          "id": "core",
+          "name": "CORE",
+          "use": "检索 CORE 开放全文，更稳定",
+          "url": "https://core.ac.uk/services/api",
+          "keys": [
+            {
+              "key": "CORE_API_KEY",
+              "label": "API key"
             }
           ]
         }
@@ -129,59 +191,6 @@
           "keys": [
             {
               "key": "IEEE_API_KEY",
-              "label": "API key"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "title": "检索更快、更稳定（非必须）",
-      "services": [
-        {
-          "id": "pubmed",
-          "name": "PubMed",
-          "use": "检索 PubMed 更快（每秒 3 次提到 10 次）",
-          "url": "https://ncbiinsights.ncbi.nlm.nih.gov/2017/11/02/new-api-keys-for-the-e-utilities/",
-          "keys": [
-            {
-              "key": "PUBMED_API_KEY",
-              "label": "API key"
-            }
-          ]
-        },
-        {
-          "id": "openalex",
-          "name": "OpenAlex",
-          "use": "查引文的限额更高，被引过万也能列全",
-          "url": "https://openalex.org/settings/api",
-          "keys": [
-            {
-              "key": "OPENALEX_API_KEY",
-              "label": "API key"
-            }
-          ]
-        },
-        {
-          "id": "core",
-          "name": "CORE",
-          "use": "检索 CORE 开放全文，更稳定",
-          "url": "https://core.ac.uk/services/api",
-          "keys": [
-            {
-              "key": "CORE_API_KEY",
-              "label": "API key"
-            }
-          ]
-        },
-        {
-          "id": "openaire",
-          "name": "OpenAIRE",
-          "use": "检索 OpenAIRE，限额更高",
-          "url": "https://develop.openaire.eu/",
-          "keys": [
-            {
-              "key": "OPENAIRE_API_KEY",
               "label": "API key"
             }
           ]

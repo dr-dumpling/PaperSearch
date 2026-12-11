@@ -32,7 +32,7 @@ class WorldScientificAdapter(AtyponAdapter):
     def chooser_block_reason(self, page: Any, url: str, text: str) -> str | None:
         if "worldscientific.com/action/ssostart" not in url:
             return None
-        federation = self.d.federation
+        federation = self.ctx.article.places.federation
         if (any(label in text for label in ("find your institution", "type the name of your institution",
                                             "select your federation", "select your institution"))
                 or (federation is not None and federation.matches(text))):

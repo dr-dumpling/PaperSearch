@@ -8,7 +8,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from paper_search_school import cold_start
+from paper_search_school.schools import cold_start
 from paper_search_school.browser.backend import SESSION_COOKIES_FILE
 
 CONFIG = {"idp_entity_id": "https://idp.school.edu.cn/idp/shibboleth"}
@@ -230,6 +230,50 @@ class AnotherSchoolTests(unittest.TestCase):
             self.assertEqual(cold_start.before_sign_in(a), "cleared")
             self.assertEqual(cold_start.signed_in_school(), "https://idp.a.edu/idp")
         self.assertEqual(cold_start.before_sign_in({}), "")
+
+    def test_windows_starting_together_forget_the_last_school_once(self):
+        """并行下载: two windows' first papers at once, the browser last signed in with another school. The clearing
+        removes files; a second one running beside it failed on a file the first had removed (Windows, 2026-12-08)."""
+        import threading
+        import time
+
+        applied = []
+
+        class Run:
+            profile = "/tmp/profile"
+            inside = False
+
+            def apply(self):
+                if Run.inside:
+                    raise FileNotFoundError("Local Storage")  # the other window's clearing removed it just now
+                Run.inside = True
+                time.sleep(0.2)
+                Run.inside = False
+                applied.append(True)
+                return {}
+
+        a, b = {"idp_entity_id": "https://idp.a.edu/idp"}, {"idp_entity_id": "https://idp.b.edu/idp"}
+        cold_start.before_sign_in(a)
+        start = threading.Barrier(2)
+        answers, errors = [], []
+
+        def window():
+            start.wait()
+            try:
+                answers.append(cold_start.before_sign_in(b))
+            except OSError as error:
+                errors.append(error)
+
+        with patch.object(cold_start, "for_config", return_value=Run()):
+            threads = [threading.Thread(target=window) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(5)
+        self.assertEqual(errors, [])
+        self.assertEqual(sorted(answers), ["", "cleared"])  # the second finds it forgotten already
+        self.assertEqual(len(applied), 1)
+        self.assertEqual(cold_start.signed_in_school(), "https://idp.b.edu/idp")
 
 
 if __name__ == "__main__":

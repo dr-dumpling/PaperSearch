@@ -39,15 +39,15 @@ class PublisherCookieDomainsTests(unittest.TestCase):
         package = types.ModuleType(PACKAGE)
         package.__path__ = [str(SOURCE)]
         sys.modules[PACKAGE] = package
-        for _sub in ("browser", "engine", "publishers", "extractors", "_core"):
+        for _sub in ("browser", "engine", "publishers", "extractors"):
             _m = types.ModuleType(PACKAGE + "." + _sub)
             _m.__path__ = [str(SOURCE / _sub)]
             sys.modules[_m.__name__] = _m
-        config = types.ModuleType(PACKAGE + ".config")
+        config = types.ModuleType(PACKAGE + ".settings.config")
         config.DATA_DIR = self.root / "unused-default-data"
         config.load_config = Mock(side_effect=AssertionError("user config forbidden"))
         sys.modules[config.__name__] = config
-        log = types.ModuleType(PACKAGE + ".log")
+        log = types.ModuleType(PACKAGE + ".utils.log")
         log.get_logger = lambda: Mock()
         sys.modules[log.__name__] = log
         self.cookies = importlib.import_module(PACKAGE + ".browser.cookies")

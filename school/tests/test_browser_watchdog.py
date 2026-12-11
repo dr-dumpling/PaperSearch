@@ -16,6 +16,7 @@ class WatchdogTests(unittest.TestCase):
         self.addCleanup(watchdog._inflight.clear)
         self.addCleanup(watchdog._call_deadlines.clear)
         self.addCleanup(watchdog._abandoned.clear)
+        self.addCleanup(watchdog._cancelling.clear)
         patcher = patch.object(watchdog, "fired", None)
         patcher.start(); self.addCleanup(patcher.stop)
 
@@ -25,7 +26,7 @@ class WatchdogTests(unittest.TestCase):
         stuck = object()
         watchdog._inflight.update({1: (now - 10, "Page.goto", [], loop, object(), None),
                                    2: (now - 300, "Page.title", ["  caller\n"], loop, stuck, None)})
-        with patch("paper_search_school.log.dump_stacks") as dump:
+        with patch("paper_search_school.utils.log.dump_stacks") as dump:
             self.assertTrue(watchdog.check(240))
             self.assertTrue(watchdog.check(240))
         loop.call_soon_threadsafe.assert_called_once_with(watchdog._cancel, stuck)
@@ -47,7 +48,7 @@ class WatchdogTests(unittest.TestCase):
         self.addCleanup(watchdog._window_cancelled.clear)
         watchdog._inflight.update({1: (now - 300, "Page.screenshot", [], loop, first, None, 901),
                                    2: (now - 5, "Page.title", [], loop, fine, None, 903)})
-        with patch("paper_search_school.log.dump_stacks") as dump:
+        with patch("paper_search_school.utils.log.dump_stacks") as dump:
             self.assertFalse(watchdog.check(90))
             watchdog._inflight[3] = (now - 200, "Page.goto", [], loop, second, None, 902)
             self.assertFalse(watchdog.check(90))  # the watch goes on: the other window's stuck call too
@@ -59,7 +60,7 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual(dump.call_count, 2)
         # A paper not in a window: the process's, as before.
         watchdog._inflight[4] = (now - 300, "Page.evaluate", [], loop, object(), None, 904)
-        with patch("paper_search_school.log.dump_stacks"):
+        with patch("paper_search_school.utils.log.dump_stacks"):
             self.assertTrue(watchdog.check(90))
         self.assertEqual(watchdog.fired["call"], "Page.evaluate")
 
@@ -75,7 +76,7 @@ class WatchdogTests(unittest.TestCase):
         watchdog._states[905].window = True
         self.addCleanup(watchdog._states.pop, 905, None)
         watchdog._inflight[1] = (now - 100, "Page.screenshot", [], loop, object(), None, 905)
-        with patch("paper_search_school.log.dump_stacks"), patch.object(watchdog, "_exit_stuck") as exit_stuck:
+        with patch("paper_search_school.utils.log.dump_stacks"), patch.object(watchdog, "_exit_stuck") as exit_stuck:
             self.assertFalse(watchdog.check(90))
             self.assertIn(1, watchdog._cancelled_at)
             self.assertFalse(watchdog._stuck_past_cancel(now + watchdog.CANCEL_GRACE_SEC - 1))
@@ -87,10 +88,121 @@ class WatchdogTests(unittest.TestCase):
             self.assertFalse(watchdog._stuck_past_cancel(now + 600))
         # The process's own stuck call (not a window's) is watched the same way.
         watchdog._inflight[2] = (now - 100, "Page.evaluate", [], loop, object(), None, 906)
-        with patch("paper_search_school.log.dump_stacks"), patch.object(watchdog, "_exit_stuck") as exit_stuck:
+        with patch("paper_search_school.utils.log.dump_stacks"), patch.object(watchdog, "_exit_stuck") as exit_stuck:
             self.assertTrue(watchdog.check(90))
             self.assertTrue(watchdog._stuck_past_cancel(now + watchdog.CANCEL_GRACE_SEC + 1))
             exit_stuck.assert_called_once()
+
+    def test_a_cancel_the_driver_never_answers_is_sent_again_and_the_call_returns(self):
+        """Windows, 2026-12-07 (并行下载): a window's Page.screenshot ran past its page's budget and was cancelled;
+        patchright, cancelling a call, sends the driver an abort and waits for its answer, and the driver never
+        answered (Playwright's screenshot waits for every frame's utility world with neither its timeout nor the
+        abort). 30 s later the backend exited, and three other windows' papers with it. Cancelled again, the call
+        returns: that window's paper ends, the process goes on."""
+        import threading
+
+        real_thread = threading.Thread
+        self.addCleanup(watchdog._cancelled_at.clear)
+        self.addCleanup(watchdog._window_cancelled.clear)
+        self.install_on(DriverCall)
+        seen, started = {}, threading.Event()
+        call, never = DriverCall(), answer_never_comes()
+
+        def window():
+            watchdog.in_window(True)
+            started.set()
+            try:
+                seen["call"] = call._sync(never)
+            except watchdog.BrowserUnresponsive as exc:
+                seen["call"] = (type(exc).__name__, watchdog.failure_code())
+
+        worker = real_thread(target=window, daemon=True)
+        worker.start()
+        self.addCleanup(lambda: watchdog._states.pop(worker.ident, None))
+
+        def release():
+            # Whatever failed below, the call is cancelled twice (the second cancel ends its wait) and the worker
+            # ends: a failed assertion left it waiting for good, and the run never ended (Windows, 2026-12-10).
+            for _ in range(2):
+                if worker.is_alive() and not call._loop.is_closed():
+                    call._loop.call_soon_threadsafe(watchdog._cancel, never)
+                    worker.join(1)
+
+        self.addCleanup(release)
+        started.wait(5)
+        self.assertTrue(wait_until(lambda: len(watchdog._inflight) == 1))
+        # The call has to be older than 0 s for check(0): Windows' monotonic clock moves in steps of about 16 ms, and
+        # a check in the step the call began found it 0 s old, cancelled nothing, and the second cancel below was 0.
+        began = next(iter(watchdog._inflight.values()))[0]
+        self.assertTrue(wait_until(lambda: time.monotonic() > began))
+        with patch("paper_search_school.utils.log.dump_stacks"):
+            self.assertFalse(watchdog.check(0))  # past its time: that window's paper ends, its call cancelled
+        worker.join(0.5)
+        self.assertTrue(worker.is_alive())  # the driver never answers the abort: the call waits on
+        now = time.monotonic()
+        self.assertEqual(watchdog._cancel_again(now), 0)  # not yet: the driver has ABORT_GRACE_SEC to answer
+        self.assertEqual(watchdog._cancel_again(now + watchdog.ABORT_GRACE_SEC), 1)
+        worker.join(5)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(seen["call"], ("BrowserUnresponsive", "browser_unresponsive"))
+        self.assertIsNone(watchdog.fired)
+        self.assertEqual((watchdog._inflight, watchdog._cancelling), ({}, {}))
+        with patch.object(watchdog, "_exit_stuck") as exit_stuck:
+            self.assertFalse(watchdog._stuck_past_cancel(now + watchdog.CANCEL_GRACE_SEC + 1))
+        exit_stuck.assert_not_called()
+
+    def test_a_diagnostic_screenshot_that_does_not_come_is_dropped_and_the_paper_goes_on(self):
+        """Windows, 2026-12-07 (并行下载): a PDF attempt's record took the page's screenshot, which never came (neither
+        its 3 s timeout nor the cancel reached it); the page's budget ran out, the cancel was never answered, and the
+        backend exited with three other windows' papers. A diagnostic's screenshot is outside the page's budget and
+        dropped after its own limit; the page is not asked for another; the paper goes on."""
+        import threading
+
+        from paper_search_school.diagnostics import page_snapshot
+
+        real_thread = threading.Thread
+        self.addCleanup(watchdog._cancelled_at.clear)
+        self.addCleanup(watchdog._window_cancelled.clear)
+
+        class Page(DriverCall):
+            def locator(self, selector):
+                return selector
+
+            def screenshot(self, **options):
+                return self._sync(answer_never_comes())
+
+        self.install_on(Page)
+        restore = patch.object(watchdog.threading, "Thread", real_thread)  # call_limit's timer is real
+        restore.start(); self.addCleanup(restore.stop)
+        limit = patch.object(page_snapshot, "SCREENSHOT_LIMIT_SEC", 0.2)
+        limit.start(); self.addCleanup(limit.stop)
+        grace = patch.object(watchdog, "OPERATION_GRACE_SEC", 0)
+        grace.start(); self.addCleanup(grace.stop)
+        seen = {}
+
+        def window():
+            watchdog.in_window(True)
+            page = Page()
+            with tempfile.TemporaryDirectory() as folder, watchdog.operation(0.3, "_capture_pdf"):
+                shot = Path(folder) / "attempt.jpg"
+                seen["first"] = page_snapshot.masked_screenshot(page, shot)
+                seen["again"] = page_snapshot.masked_screenshot(page, shot)
+            seen["ended"] = watchdog.fired
+
+        worker = real_thread(target=window, daemon=True)  # a run never waits for it at its end
+        worker.start()
+        self.addCleanup(lambda: watchdog._states.pop(worker.ident, None))
+        with patch("paper_search_school.utils.log.dump_stacks"):
+            deadline = time.monotonic() + 10
+            while worker.is_alive() and time.monotonic() < deadline:
+                watchdog.check(90)  # past the page's budget, a call within it would end the window's paper
+                watchdog._cancel_again(time.monotonic(), grace_sec=0.2)
+                time.sleep(0.05)
+        worker.join(1)
+        self.assertEqual(seen["first"], {"screenshot_omitted": "screenshot_timeout"})
+        self.assertEqual(seen["again"], {"screenshot_omitted": "screenshot_stuck"})
+        self.assertIsNone(seen["ended"])
+        self.assertIsNone(watchdog.fired)
 
     def test_a_window_whose_call_ran_past_its_time_raises_there_alone(self):
         import threading
@@ -134,7 +246,7 @@ class WatchdogTests(unittest.TestCase):
         coro = object()
         watchdog._inflight[1] = (now - 20, "Page.evaluate", [], loop, coro, None)
         watchdog._call_deadlines[1] = (now - watchdog.OPERATION_GRACE_SEC - 1, "article preparation")
-        with patch("paper_search_school.log.dump_stacks"):
+        with patch("paper_search_school.utils.log.dump_stacks"):
             self.assertTrue(watchdog.check(90))
         self.assertEqual(watchdog.failure_code(), "browser_operation_timeout")
         self.assertEqual(watchdog.fired["operation"], "article preparation")
@@ -165,7 +277,7 @@ class WatchdogTests(unittest.TestCase):
 
         self.install_on(Fake)
         with patch.object(watchdog.time, "monotonic", side_effect=lambda: clock[0]), \
-                patch("paper_search_school.log.dump_stacks"):
+                patch("paper_search_school.utils.log.dump_stacks"):
             with watchdog.operation(6, "pdf candidates"):
                 Fake()._sync(evaluate())
                 Fake()._sync(evaluate())
@@ -204,7 +316,7 @@ class WatchdogTests(unittest.TestCase):
             self.assertEqual(watchdog._local.budgets, [])
 
     def test_stacks_go_to_the_stack_file(self):
-        from paper_search_school import log
+        from paper_search_school.utils import log
         with patch.object(log, "_stack_file", None):
             self.assertFalse(log.dump_stacks("nothing registered"))
         with tempfile.TemporaryFile("w+") as stacks, patch.object(log, "_stack_file", stacks):
@@ -347,6 +459,78 @@ class WatchdogTests(unittest.TestCase):
         time.sleep(0.05)
         self.assertEqual(watchdog._abandoned, set())
 
+    def test_a_call_started_after_its_limit_ran_out_is_abandoned_unsent(self):
+        """A parallel test run (2026-12-10): the thread busy past a 0.1 s limit before its call, a page's never-answered
+        read went on without one; the maintainers' audit, timing its own steps, ended the worker's process 90 s later."""
+        import asyncio
+
+        sent = []
+
+        class Fake:
+            def _sync(self, coro):
+                sent.append(coro)
+                coro.close()
+                deadline = time.monotonic() + 5.0  # an answer that never comes, but for the limit
+                while not watchdog._abandoned and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                if watchdog._abandoned:
+                    raise asyncio.CancelledError()
+                return "answered after 5 s"
+
+        async def read():
+            return None
+
+        real_thread = watchdog.threading.Thread
+        self.install_on(Fake)
+        restore = patch.object(watchdog.threading, "Thread", real_thread)  # the limit's timer is real
+        restore.start(); self.addCleanup(restore.stop)
+        self.addCleanup(watchdog._limits.clear)
+        started = time.monotonic()
+        with self.assertRaises(watchdog.CallAbandoned), watchdog.call_limit(0.05):
+            time.sleep(0.2)  # busy past the limit
+            Fake()._sync(read())
+        self.assertLess(time.monotonic() - started, 1)
+        self.assertEqual(sent, [])  # never sent
+        self.assertEqual(watchdog._inflight, {})
+        self.assertEqual(watchdog._limits, {})  # the limit gone with its block
+
+
+class DriverCall:
+    """A sync call as patchright makes it (_sync_base.SyncBase._sync; _connection.Channel._inner_send and
+    Connection._abort): the call is a task on the thread's own event loop, and its thread waits until it is done."""
+
+    def __init__(self):
+        import asyncio
+
+        self._loop = asyncio.new_event_loop()
+
+    def _sync(self, coro):
+        import asyncio
+
+        task = self._loop.create_task(coro)
+        self._loop.run_until_complete(asyncio.wait({task}))
+        return task.result()
+
+
+async def answer_never_comes():
+    """A driver step that neither answers nor hears the abort: cancelled, patchright sends the driver an abort and waits
+    for its answer, which does not come either (Connection._abort); only a second cancel ends that wait."""
+    import asyncio
+
+    answer = asyncio.get_running_loop().create_future()
+    try:
+        await asyncio.wait({answer})
+    except asyncio.CancelledError:
+        await asyncio.wait({answer})
+        raise
+
+
+def wait_until(condition, seconds=5.0):
+    deadline = time.monotonic() + seconds
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return condition()
+
 
 class BridgeTests(unittest.TestCase):
     def test_an_unresponsive_browser_is_reported_as_such(self):
@@ -360,7 +544,7 @@ class BridgeTests(unittest.TestCase):
                                                      get_publisher_profile("elsevier"))
         self.assertEqual(out["error_type"], "browser_unresponsive")
         self.assertEqual(out["supplements"][0]["reason"], "browser_unresponsive")
-        downloader.collect_supplements.assert_not_called()
+        downloader.supplements.collect_supplements.assert_not_called()
 
     def test_without_chrome_or_edge_the_download_says_so(self):
         # Not "需要机构登录" (login_required, 2026-12-07): the user installs Chrome.
@@ -388,7 +572,7 @@ class BridgeTests(unittest.TestCase):
         import json
         import tempfile
         downloader = MagicMock()
-        downloader._launch_context.side_effect = RuntimeError("ego relay closed the connection")
+        downloader.browser_session.launch_context.side_effect = RuntimeError("ego relay closed the connection")
         out_dir = Path(tempfile.mkdtemp())
         with patch("paper_search_school.engine.batch.PublisherBatchDownloader", return_value=downloader), \
                 patch("paper_search_school.browser.backend.is_available", return_value=True):
@@ -424,7 +608,7 @@ class BridgeTests(unittest.TestCase):
                             (watchdog.BrowserOperationTimeout("launch budget"), "browser_operation_timeout")):
             with self.subTest(code=code), tempfile.TemporaryDirectory() as tmp:
                 downloader = MagicMock()
-                downloader._launch_context.side_effect = error
+                downloader.browser_session.launch_context.side_effect = error
                 with patch("paper_search_school.engine.batch.PublisherBatchDownloader", return_value=downloader), \
                         patch("paper_search_school.browser.backend.is_available", return_value=True):
                     out = bridge._try_browser_batch_download("10.1175/jcli-d-22-0924.1", Path(tmp) / "x.pdf",
@@ -435,7 +619,7 @@ class BridgeTests(unittest.TestCase):
                 self.assertEqual((saved["state"], saved["reason"]), (code, code))
                 self.assertIn(type(error).__name__, saved["traceback"])
                 downloader.fetch_one.assert_not_called()
-                downloader.collect_supplements.assert_not_called()
+                downloader.supplements.collect_supplements.assert_not_called()
 
 
 if __name__ == "__main__":

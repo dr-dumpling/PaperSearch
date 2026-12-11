@@ -24,7 +24,8 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, unquote, urlencode, urlparse
 
 from ...engine.batch_common import _is_browser_error
-from ...engine.router import elsevier_journal_article, extract_elsevier_pii
+from ..base import AdapterBase
+from .pii import elsevier_journal_article, extract_elsevier_pii
 from .sciencedirect import HOSTS as SCIENCEDIRECT_HOSTS
 
 # /doi/<DOI>, /doi/abs/<DOI>, /doi/full/<DOI>; pdf, epdf and pdfdirect are the PDF views.
@@ -65,7 +66,7 @@ def _get_elsevier_pii(doi: str) -> str | None:
     to rate limiting sent a jacc.org article down the wrong login (2026-10-31).
     """
     import requests
-    from ...network import USER_AGENT
+    from ...utils.network import USER_AGENT
 
     for attempt in range(3):
         try:
@@ -142,11 +143,11 @@ def _sciencedirect_url(pii: str) -> str:
     return f"https://www.sciencedirect.com/science/article/pii/{pii}"
 
 
-class JournalSite:
+class JournalSite(AdapterBase):
     """Answers for an Elsevier journal's own site; ``None`` = no opinion."""
 
-    def __init__(self, downloader: Any):
-        self.d = downloader
+    def __init__(self, ctx: Any):
+        self.ctx = ctx
         self._own_login: dict[str, str] = {}  # page URL -> the site's institution login ("" = none)
 
     def institution_login_url(self, page: Any) -> str | None:
@@ -220,7 +221,7 @@ class JournalSite:
             hrefs = page.evaluate("""() => [...document.querySelectorAll('a[href]')].map(a =>
                 (a.getClientRects().length > 0 && !a.closest('#references, .references, [class*="reference"]')) ? a.href : '')""")
         except Exception as exc:
-            self.d._event(result, "pdf_button_error", f"{type(exc).__name__}: {exc}")
+            self.ctx.article.events.event(result, "pdf_button_error", f"{type(exc).__name__}: {exc}")
             return False
         for index, href in enumerate(hrefs if isinstance(hrefs, list) else []):
             target = urlparse(str(href or ""))
@@ -232,6 +233,6 @@ class JournalSite:
                     el.removeAttribute('target'); el.click(); return true;
                 }""", index)
                 if clicked is True:
-                    self.d._event(result, "pdf_button_clicked", "elsevier-journal-pdf " + str(href)[:200])
+                    self.ctx.article.events.event(result, "pdf_button_clicked", "elsevier-journal-pdf " + str(href)[:200])
                     return True
         return False

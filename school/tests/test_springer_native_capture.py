@@ -56,10 +56,10 @@ class SpringerNativeCaptureTests(unittest.TestCase):
             pdf_timeout_sec=3, login_timeout_sec=1,
         )
         # A missed native response cannot be rescued by a synthetic HTTP body.
-        self.downloader._fetch_page_state_pdf = Mock(return_value=(None, "", None))
-        self.downloader._fetch_pdf_url_with_browser_state = Mock(
+        self.downloader.pdf_fetcher.fetch_page_state_pdf = Mock(return_value=(None, "", None))
+        self.downloader.pdf_fetcher.fetch_pdf_url_with_browser_state = Mock(
             side_effect=AssertionError("plain HTTP fallback forbidden"))
-        self.downloader._save_publisher_session = Mock(
+        self.downloader.browser_session.save_publisher_session = Mock(
             side_effect=AssertionError("credential I/O forbidden"))
         network_is_the_fixture(self)
         self.context = self.browser.new_context(service_workers="block")
@@ -135,12 +135,12 @@ class SpringerNativeCaptureTests(unittest.TestCase):
         page.goto(ARTICLE, wait_until="domcontentloaded")
         result = self.batch.DownloadResult(doi=DOI, status="failed", article_url=ARTICLE)
         if entry == "candidate":
-            self.downloader._pdf_candidates = Mock(return_value=[navigation_url])
+            self.downloader.article.pdf.pdf_candidates = Mock(return_value=[navigation_url])
         elif reject:
             # Exercise just the delivered rejection; canonical retries are
             # covered elsewhere. Keep negative native tests bounded/offline.
-            self.downloader._pdf_candidates = Mock(return_value=[])
-        body, captured_url, block = self.downloader._capture_pdf(page, DOI, result)
+            self.downloader.article.pdf.pdf_candidates = Mock(return_value=[])
+        body, captured_url, block = self.downloader.pdf_step.capture_pdf(page, DOI, result)
         # Dispatch any download event queued while capture disabled/detached CDP.
         page.wait_for_timeout(250)
         self.assertIsNone(block)
@@ -149,8 +149,8 @@ class SpringerNativeCaptureTests(unittest.TestCase):
             self.assertEqual(requests.count(expected_url), 1, requests)
         self.assertEqual(Counter(navigations), Counter(expected_navigation))
         self.assertEqual(len(self.context.pages), 1)
-        self.downloader._fetch_pdf_url_with_browser_state.assert_not_called()
-        self.downloader._save_publisher_session.assert_not_called()
+        self.downloader.pdf_fetcher.fetch_pdf_url_with_browser_state.assert_not_called()
+        self.downloader.browser_session.save_publisher_session.assert_not_called()
         events = [event["state"] for event in result.events]
         cleanup_errors = [event for event in result.events if event["state"] in {
             "browser_response_continue_error", "browser_capture_disable_error",
@@ -167,7 +167,7 @@ class SpringerNativeCaptureTests(unittest.TestCase):
                              "Accepted PDF must not also create a Chrome download")
             self.assertEqual(body, data)
             self.assertEqual(captured_url, url)
-            self.downloader._fetch_page_state_pdf.assert_not_called()
+            self.downloader.pdf_fetcher.fetch_page_state_pdf.assert_not_called()
             self.assertEqual(events.count("browser_pdf_response_captured"), 1, events)
 
     def test_inline_pdf_from_visible_link_is_captured_once(self):

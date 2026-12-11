@@ -1,4 +1,4 @@
-import type { Searchers } from "../../../../core/searchers.js";
+import type { Searchers } from "../../../../registry/searchers.js";
 import { type NetworkWatch } from "../../batch/networkLoss.js";
 import type { CapturedFulltextPage, DownloadWithFallbackOptions, DownloadWithFallbackResult, FulltextSummary } from "../../types.js";
 /**
@@ -20,15 +20,22 @@ export type FulltextPageVisit = (doi: string, outputDir: string, diagnosticsDir:
  * Markdown): its package, and nothing in its place. No source with the whole full text
  * (one missing figures is not kept) leaves the paper without it, saying why, for 接着下
  * to fetch it again (user, 2026-11-16; until then the PDF stood in). ``result``: what was
- * fetched so far (the supplementary files, or nothing). For content "markdown" the result's
- * status is the Markdown's; for supplementary files it stays theirs, the Markdown being in
- * ``markdown``.
+ * fetched so far (the supplementary files, or nothing). The result's status: ``partsSaved``.
  */
 export declare function fulltextAlone(result: DownloadWithFallbackResult, request: DownloadWithFallbackOptions, searchers: Searchers | undefined, visitPage: FulltextPageVisit | undefined): Promise<DownloadWithFallbackResult>;
 /**
+ * A paper whose Markdown was asked for without its PDF (alone, or with its files): saved ("ok") when something asked
+ * for was saved, its Markdown or a supplementary file, as a PDF saved with its files missing is; else failed, whatever
+ * the files' check said (none listed, no rule for the site): nothing asked for came. Windows, 2026-12-10 (wintest44
+ * s5a): a paper on a site with no rule for its files, its files without a rule and its Markdown not made, was counted saved; ACS's and Sage's, their
+ * Markdown saved and their files failed, counted failed. The contract: the Markdown not got without the PDF fails the
+ * paper (json-output-contract.zh.md).
+ */
+export declare function partsSaved(result: Pick<DownloadWithFallbackResult, "supplements">, markdown: FulltextSummary | undefined): "ok" | "error";
+/**
  * 接着下 (resume.ts): the Markdown of a paper whose PDF a batch saved before (``mainPath``),
- * beside it; the PDF is not downloaded again. ok when the Markdown, or the files ``result``
- * went for, were saved.
+ * beside it; the PDF is not downloaded again. ok when the Markdown, or a file ``result``
+ * went for, was saved (``partsSaved``).
  */
 export declare function markdownBeside(result: DownloadWithFallbackResult, mainPath: string, request: DownloadWithFallbackOptions, searchers: Searchers | undefined, visitPage: FulltextPageVisit | undefined): Promise<DownloadWithFallbackResult>;
 /**

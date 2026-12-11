@@ -51,30 +51,7 @@ export declare function validateQueryComplexity(query: string, options?: {
  */
 export declare function withTimeout<T>(promise: Promise<T>, ms: number, message?: string): Promise<T>;
 /**
- * Generate a correlation ID for request tracking
- */
-export declare function generateCorrelationId(): string;
-/**
  * Mask sensitive data in strings
  */
 export declare function maskSensitiveData(str: string): string;
-/**
- * Check if a string looks like an API key or token
- */
-export declare function looksLikeToken(str: string): boolean;
-declare const _default: {
-    sanitizeRequest: typeof sanitizeRequest;
-    sanitizeHeaders: typeof sanitizeHeaders;
-    sanitizeParams: typeof sanitizeParams;
-    sanitizeBody: typeof sanitizeBody;
-    sanitizeUrl: typeof sanitizeUrl;
-    sanitizeDoi: typeof sanitizeDoi;
-    escapeQueryValue: typeof escapeQueryValue;
-    validateQueryComplexity: typeof validateQueryComplexity;
-    withTimeout: typeof withTimeout;
-    generateCorrelationId: typeof generateCorrelationId;
-    maskSensitiveData: typeof maskSensitiveData;
-    looksLikeToken: typeof looksLikeToken;
-};
-export default _default;
 //# sourceMappingURL=SecurityUtils.d.ts.map

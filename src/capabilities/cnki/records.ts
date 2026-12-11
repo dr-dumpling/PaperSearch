@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isCnkiId, type CnkiRecord } from "../../infrastructure/school/index.js";
-import { RUN_FOLDER } from "../download/batch/batchFolder.js";
+import { RUN_FOLDER } from "../../infrastructure/runlog/runFolder.js";
 
 export const CNKI_RECORDS_FILE = "cnki-records.json";
 

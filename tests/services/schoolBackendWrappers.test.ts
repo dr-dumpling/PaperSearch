@@ -2,9 +2,20 @@ import { describe, expect, it } from "@jest/globals";
 import type { SchoolBackend } from "../../src/infrastructure/school/types.js";
 import { withAutoUpdate } from "../../src/management/school/autoUpdate.js";
 import { withCliSchoolProgress } from "../../src/management/school/cliProgress.js";
+import { ResumeWindow } from "../../src/capabilities/download/batch/resumeWindow.js";
+
+/** The backend a batch of 接着下 runs with (resumeWindow.ts), handed to the batch's ``run`` before it awaits anything. */
+function resumeView(inner: SchoolBackend): SchoolBackend {
+  let view: SchoolBackend | undefined;
+  void new ResumeWindow(inner, [{ doi: "10.1000/one" }]).batch(1, async (backend) => {
+    view = backend;
+    return { status: "ok", mode: "per_item", content: "main", batchId: "b", total: 1, succeeded: 1, failed: 0, items: [] };
+  });
+  return view!;
+}
 
 /**
- * The wrappers around the backend (auto-update, the CLI's progress) name each
+ * The wrappers around the backend (auto-update, the CLI's progress, a batch of 接着下) name each
  * method they pass on: one left out is silently gone, as the papers' report was
  * until an integration test missed its calls (2026-11-10).
  */
@@ -97,6 +108,7 @@ describe("backend wrappers", () => {
       ["auto-update", (inner) => withAutoUpdate(inner, async () => undefined)],
       ["CLI progress", withCliSchoolProgress],
       ["both, as the CLI builds them", (inner) => withCliSchoolProgress(withAutoUpdate(inner, async () => undefined))],
+      ["接着下's one window", resumeView],
     ];
     for (const [name, wrap] of wrappers) {
       const calls: string[] = [];

@@ -6,6 +6,7 @@ from unittest.mock import patch
 import requests
 
 from paper_search_school.engine import bridge
+from tests.thread_clock import SleepOnThisThread
 
 
 def head_response(location=""):
@@ -27,7 +28,7 @@ class ResolveDoiTests(unittest.TestCase):
 
     def test_a_failed_lookup_is_retried_once(self):
         answers = [requests.ConnectionError("reset"), head_response("https://onlinelibrary.wiley.com/doi/10.1002/x")]
-        with patch.object(requests, "head", side_effect=answers), patch.object(bridge.time, "sleep"):
+        with patch.object(requests, "head", side_effect=answers), patch.object(bridge.time, "sleep", new=SleepOnThisThread()):
             self.assertEqual(bridge._resolve_doi("10.1002/x"), "https://onlinelibrary.wiley.com/doi/10.1002/x")
 
 

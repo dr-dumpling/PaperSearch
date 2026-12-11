@@ -46,16 +46,16 @@ class NativeCaptureTests(unittest.TestCase):
                 page.goto(article)
                 downloader = PublisherBatchDownloader(config={}, profile=ELSEVIER_PROFILE)
                 # No synthetic fallback may hide a missed native response.
-                downloader._pdf_candidates = Mock(return_value=[])
-                downloader._fetch_page_state_pdf = Mock(return_value=(None, '', None))
+                downloader.article.pdf.pdf_candidates = Mock(return_value=[])
+                downloader.pdf_fetcher.fetch_page_state_pdf = Mock(return_value=(None, '', None))
                 result = DownloadResult(doi='10.1000/local-fixture', status='failed')
-                body, url, block = downloader._capture_pdf(page, result.doi, result)
+                body, url, block = downloader.pdf_step.capture_pdf(page, result.doi, result)
                 self.assertEqual(body, data)
                 self.assertEqual(url, pdf_url)
                 self.assertIsNone(block)
                 self.assertEqual(len(context.pages), 1)
                 self.assertEqual(requests.count(pdf_url), 1)
-                downloader._fetch_page_state_pdf.assert_not_called()
+                downloader.pdf_fetcher.fetch_page_state_pdf.assert_not_called()
             finally:
                 browser.close()
 

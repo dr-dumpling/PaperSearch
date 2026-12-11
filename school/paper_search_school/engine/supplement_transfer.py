@@ -7,6 +7,14 @@ from typing import Any
 import requests
 
 
+class SupplementTooLarge(ValueError):
+    """An attachment over the size limit, found while it is taken (the supplements step, the PDF viewer)."""
+
+    def __init__(self, size: int):
+        self.size = size
+        super().__init__("attachment exceeds file size limit")
+
+
 class Response:
     def __init__(self, response: requests.Response):
         self._response = response

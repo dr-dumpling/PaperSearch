@@ -2,9 +2,10 @@
 import os
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
-from paper_search_school import login_routes
+from paper_search_school.engine.login import publishers_without_route as login_routes
 from paper_search_school.engine import bridge
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
 from paper_search_school.publishers.profiles import get_publisher_profile
@@ -46,8 +47,8 @@ class LoginRoutesTests(unittest.TestCase):
         page = Mock(url="https://www.science.org/doi/10.1126/scitranslmed.adz4081")
         result = DownloadResult(doi="10.1126/scitranslmed.adz4081", status="failed")
         with patch.object(d.adapter, "complete_login", return_value=None), \
-                patch.object(d, "_institution_pdf_entitlement_missing", return_value=False):
-            self.assertFalse(d._complete_login_steps(page, result))
+                patch.object(d.webpage.access, "institution_pdf_entitlement_missing", return_value=False):
+            self.assertFalse(d.login._complete_login_steps(page, result))
         self.assertEqual(result.reason, "institution_federation_unavailable")
         self.assertNotIn("sso_start", [e["state"] for e in result.events])
         # Another school, or no record: the login goes on as before.
@@ -72,6 +73,33 @@ class LoginRoutesTests(unittest.TestCase):
         # Ended on an earlier article's finding: not written again, so it does not last on.
         self.assertNotIn("route_missing", artifacts(["institution_federation_unavailable"], False))
 
+    def test_the_login_writes_it_before_its_window_gives_up_its_turn(self):
+        # 并行下载, Science (wintest46): written at the item's end, after its files, 18 s after the login found it; the
+        # window waiting for the turn had opened the chooser meanwhile and stood on it 8 s.
+        school = login_routes.school_key(CONFIG)
+        for events, config, written in ((["auto_institution_search"], CONFIG, True),
+                                        (["auto_institution_search", "institution_selected"], CONFIG, False),
+                                        (["auto_institution_search"], {k: v for k, v in CONFIG.items()
+                                                                       if k != "publisher_institution_federation"}, False)):
+            with self.subTest(events=events, federation=config.get("publisher_institution_federation")):
+                Path(os.environ["SCHOOL_DATA_DIR"], "login_routes.json").unlink(missing_ok=True)
+                d = PublisherBatchDownloader(config, profile=get_publisher_profile("science"), institution_query="红木兰大学")
+                result = DownloadResult(doi="10.1126/science.adt0831", status="failed")
+
+                def login_steps(page, result, events=events):
+                    result.events.extend({"at": "09:56:20", "state": state, "detail": ""} for state in events)
+                    result._institution_not_listed = True
+                    result.reason = "institution_federation_unavailable"
+                    return False
+
+                seen = []
+                with patch.object(d.login, "_complete_login_steps", side_effect=login_steps), \
+                        patch.object(d.waits.user_requests, "take_user_turn", return_value=0.0), \
+                        patch.object(d.waits.user_requests, "give_user_turn",
+                                     side_effect=lambda: seen.append(login_routes.missing_since("Science", school))):
+                    self.assertFalse(d.login.complete_login_from_current_page(Mock(), result))
+                self.assertEqual(seen, ["10.1126/science.adt0831" if written else ""])
+
     def test_a_list_the_school_was_chosen_in_is_not_taken_for_one_without_it(self):
         d = PublisherBatchDownloader(CONFIG, profile=get_publisher_profile("science"), institution_query="红木兰大学")
         url = "https://www.science.org/action/authenticateSharedSP"
@@ -80,7 +108,7 @@ class LoginRoutesTests(unittest.TestCase):
                          {"at": "15:22:12", "state": "institution_selected", "detail": "Hong Mu-lan University (entityID)"}]
         page = Mock(url=url)
         page.evaluate.side_effect = AssertionError("nothing to read: the school was chosen here")
-        self.assertFalse(d._search_lists_no_school(page, result, url, [(1, {"t": "Hong Mu-lan University Library"})]))
+        self.assertFalse(d.login.school_search._search_lists_no_school(page, result, url, [(1, {"t": "Hong Mu-lan University Library"})]))
         self.assertFalse(getattr(result, "_institution_not_listed", False))
 
     def test_the_sites_line_naming_the_reader_s_school_is_no_entry(self):
@@ -89,7 +117,7 @@ class LoginRoutesTests(unittest.TestCase):
         page.evaluate.return_value = [{"t": "brought to you byHong Mu-lan University", "h": "", "ids": ""},
                                       {"t": "Access provided by Hong Mu-lan University", "h": "", "ids": ""},
                                       {"t": "Hong Mu-lan University", "h": "", "ids": "https://idp.example.edu.cn/idp/shibboleth"}]
-        self.assertEqual([it["t"] for it in d._listed_entries(page)], ["Hong Mu-lan University"])
+        self.assertEqual([it["t"] for it in d.login.school_search._listed_entries(page)], ["Hong Mu-lan University"])
 
 
 if __name__ == "__main__":

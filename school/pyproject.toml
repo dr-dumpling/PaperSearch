@@ -6,14 +6,13 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "AGPL-3.0-only"
 authors = [{ name = "Yu Xie" }]
-license-files = ["LICENSE", "LICENSE-scansci-pdf", "NOTICE"]
+license-files = ["LICENSE", "LICENSE-scansci-pdf", "NOTICE", "vendor/LICENSE-proxy_tools"]
 # Ranges below the next major version; the browser driver is pinned (ADR 0013, 0016).
 dependencies = [
     "requests>=2.31,<3",
     "requests[socks]>=2.31,<3",
     "urllib3>=2.7.0,<3",
     "beautifulsoup4>=4.12,<5",
-    "mcp>=1.12,<3.0",
     # Reading PDFs (pdf_text.py): PDFium, Chrome's PDF engine; BSD/Apache, about 10 MB.
     "pypdfium2>=4.30,<6",
     # The progress capsule (progress_capsule.py): the system web engine through pywebview.
@@ -26,11 +25,12 @@ dependencies = [
 [project.optional-dependencies]
 # ego backend: one shared remote-debugging connection (browser/ego_relay.py).
 ego = ["websockets>=13,<18"]
-# PyMuPDF only builds the tests' sample PDFs; the backend reads PDFs with pypdfium2.
-dev = ["pytest>=8.0", "pymupdf>=1.24,<2"]
+# PyMuPDF only builds the tests' sample PDFs; the backend reads PDFs with pypdfium2. cryptography only makes the
+# certificate tests' own certificates (a login page Chrome will not take).
+dev = ["pytest>=8.0", "pytest-xdist>=3.6,<4", "pymupdf>=1.24,<2", "cryptography>=42"]
 
 [project.scripts]
-paper-search-school = "paper_search_school.cli:main"
+paper-search-school = "paper_search_school.entrypoints.cli:main"
 
 [build-system]
 requires = ["setuptools>=77.0"]
@@ -41,7 +41,7 @@ where = ["."]
 include = ["paper_search_school*"]
 
 [tool.setuptools.package-data]
-paper_search_school = ["publishers/builtin/*.json", "federations/data/*/*.json", "publishers/schema.json", "data/*.json", "assets/*.png", "assets/*.html", "assets/*.json", "assets/papersearch-notifier"]
+paper_search_school = ["publishers/builtin/*.json", "federations/data/*/*.json", "publishers/schema.json", "assets/*.png", "assets/*.html", "assets/*.json", "assets/papersearch-notifier"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

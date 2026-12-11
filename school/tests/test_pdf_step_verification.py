@@ -13,14 +13,16 @@ from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownl
 def downloader(monkeypatch, clock):
     monkeypatch.setattr(time, "time", lambda: clock[0])
     d = PublisherBatchDownloader({})
-    d._check_user_decision = Mock(return_value=False)
-    d._automatic_challenge_step = Mock(return_value=False)
-    d._snapshot = Mock()
-    d._verification_attention = Mock()
-    d._raise_on_publisher_access_blocked = Mock()
-    d._challenge_shell = lambda _: True
-    d._is_challenge_page = lambda _: True
-    d._challenge_continues = lambda _: True
+    d.waits.user_requests.check_user_decision = Mock(return_value=False)
+    d.waits.verification._automatic_challenge_step = Mock(return_value=False)
+    d.webpage.access.snapshot = Mock()
+    d.waits.user_requests.verification_attention = Mock()
+    d.webpage.kinds.raise_on_publisher_access_blocked = Mock()
+    d.webpage.kinds.raise_on_not_a_verification = Mock()
+    d.webpage.kinds.verification_passed = Mock(return_value=False)
+    d.webpage.kinds.challenge_shell = lambda _: True
+    d.webpage.kinds.is_challenge_page = lambda _: True
+    d.webpage.kinds.challenge_continues = lambda _: True
     return d
 
 
@@ -36,7 +38,7 @@ def test_the_pdf_steps_verification_ends_where_the_wait_on_the_user_would_begin(
     d = downloader(monkeypatch, clock)
     p = page(clock)
     result = DownloadResult(doi="10.1000/test", status="failed")
-    assert d._wait_for_challenge(p, result, deadline=1060, hand_over_only=True) is False
+    assert d.waits.verification.wait_for_challenge(p, result, deadline=1060, hand_over_only=True) is False
     states = [e["state"] for e in result.events]
     assert "challenge_manual_wait" not in states
     assert clock[0] < 1002  # no minute on the user
@@ -47,7 +49,7 @@ def test_elsewhere_the_wait_on_the_user_begins_as_before(monkeypatch):
     clock = [1000.0]
     d = downloader(monkeypatch, clock)
     result = DownloadResult(doi="10.1000/test", status="failed")
-    assert d._wait_for_challenge(page(clock), result, deadline=1005) is False
+    assert d.waits.verification.wait_for_challenge(page(clock), result, deadline=1005) is False
     assert "challenge_manual_wait" in [e["state"] for e in result.events]
 
 
@@ -58,14 +60,14 @@ def test_the_verification_again_after_the_login_is_the_users(monkeypatch):
     d = downloader(monkeypatch, clock)
     p = page(clock)
     result = DownloadResult(doi="10.1000/test", status="failed")
-    assert d._wait_for_challenge(p, result, deadline=1060, hand_over_only=True) is False
+    assert d.waits.verification.wait_for_challenge(p, result, deadline=1060, hand_over_only=True) is False
     assert "challenge_manual_wait" not in [e["state"] for e in result.events]
     # The school's login done, the PDF step meets the verification again: the user's.
-    assert d._wait_for_challenge(p, result, deadline=clock[0] + 5, hand_over_only=True) is False
+    assert d.waits.verification.wait_for_challenge(p, result, deadline=clock[0] + 5, hand_over_only=True) is False
     assert "challenge_manual_wait" in [e["state"] for e in result.events]
     # Another article hands over first again.
     other = DownloadResult(doi="10.1000/other", status="failed")
-    assert d._wait_for_challenge(p, other, deadline=clock[0] + 60, hand_over_only=True) is False
+    assert d.waits.verification.wait_for_challenge(p, other, deadline=clock[0] + 60, hand_over_only=True) is False
     assert "challenge_manual_wait" not in [e["state"] for e in other.events]
 
 
@@ -73,7 +75,7 @@ def test_a_widget_only_a_person_can_do_is_the_users_at_once(monkeypatch):
     """No school's login solves a puzzle: a widget the program cannot operate is asked of the user in the PDF step too."""
     clock = [1000.0]
     d = downloader(monkeypatch, clock)
-    d._automatic_challenge_step = lambda page, result, attempt, deadline: attempt.update(widget="Tencent") and False
+    d.waits.verification._automatic_challenge_step = lambda page, result, attempt, deadline: attempt.update(widget="Tencent") and False
     result = DownloadResult(doi="10.1000/test", status="failed")
-    assert d._wait_for_challenge(page(clock), result, deadline=1005, hand_over_only=True) is False
+    assert d.waits.verification.wait_for_challenge(page(clock), result, deadline=1005, hand_over_only=True) is False
     assert "challenge_manual_wait" in [e["state"] for e in result.events]

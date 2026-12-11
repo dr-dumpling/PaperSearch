@@ -10,6 +10,7 @@ import { dirname, join } from "path";
 import { homedir } from "os";
 
 export const CONFIG_KEYS = [
+  "SCIVERSE_API_TOKEN",
   "SEMANTIC_SCHOLAR_API_KEY",
   "PAPER_SEARCH_UNPAYWALL_EMAIL",
   "UNPAYWALL_EMAIL",
@@ -27,7 +28,6 @@ export const CONFIG_KEYS = [
   "SPRINGER_API_KEY",
   "SPRINGER_OPENACCESS_API_KEY",
   "CROSSREF_MAILTO",
-  "OPENAIRE_API_KEY",
   "OPENALEX_API_KEY",
   "PAPER_SEARCH_SCHOOL_ENABLED",
   "PAPER_SEARCH_SCHOOL_EXECUTABLE",
@@ -49,11 +49,7 @@ export const CONFIG_KEYS = [
   "PAPER_SEARCH_ZOTERO_IMPACT_FIELD",
   "PAPER_SEARCH_ZOTERO_ZONE_FIELD",
   "PAPER_SEARCH_ZOTERO_CITATIONS_FIELD",
-  "LOG_LEVEL",
   "DEFAULT_DOWNLOAD_PATH",
-  "MAX_FILE_SIZE_MB",
-  "RATE_LIMIT_REQUESTS_PER_MINUTE",
-  "RATE_LIMIT_BURST",
   "HTTP_PROXY",
   "HTTPS_PROXY",
   "GOOGLE_SCHOLAR_PROXY_URL",
@@ -79,6 +75,15 @@ export const LEGACY_CONFIG_KEYS: Readonly<Record<string, ConfigKey>> = {
   PAPER_SEARCH_CARSI_AUTO_UPDATE: "PAPER_SEARCH_SCHOOL_AUTO_UPDATE",
 };
 
+/**
+ * Keys nothing read (settings audit, 2026-12-11): no longer kept. A config file that still has them is rewritten without
+ * them (migrateLegacyConfigFile); `config set` refuses them as it does any other unknown key.
+ */
+export const RETIRED_CONFIG_KEYS: ReadonlySet<string> = new Set(["LOG_LEVEL", "MAX_FILE_SIZE_MB", "RATE_LIMIT_REQUESTS_PER_MINUTE",
+  "RATE_LIMIT_BURST",
+  // OpenAIRE is searched without a key (the user, 2026-12-11).
+  "OPENAIRE_API_KEY"]);
+
 /** A key as the user or an older Skill names it: the old names give the new keys. */
 export function canonicalConfigKey(key: string): string {
   return LEGACY_CONFIG_KEYS[key] ?? key;
@@ -91,13 +96,13 @@ export function applyLegacyEnvironment(env: NodeJS.ProcessEnv = process.env): vo
   }
 }
 
-/** Rewrites a config file that still has old keys with the new ones; true when it did. */
+/** Rewrites a config file that still has old keys with the new ones, and without the retired ones; true when it did. */
 export function migrateLegacyConfigFile(): boolean {
   const filePath = getConfigPath();
   if (!existsSync(filePath)) return false;
   const parsed = parseConfigFile(filePath);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
-  if (!Object.keys(parsed).some((key) => key in LEGACY_CONFIG_KEYS)) return false;
+  if (!Object.keys(parsed).some((key) => key in LEGACY_CONFIG_KEYS || RETIRED_CONFIG_KEYS.has(key))) return false;
   writeUserConfig(readUserConfig());
   return true;
 }
@@ -107,6 +112,12 @@ export interface ConfigEntry {
   configured: boolean;
   source: "environment" | "user_config" | "missing";
   value: string;
+  /**
+   * The shell's environment sets it, over another value saved in the config file (the settings window's, `config set`):
+   * that one, masked. The environment's still wins, so a change made in the window does not take effect (settings audit,
+   * 2026-12-11).
+   */
+  savedButOverridden?: string;
 }
 
 const CONFIG_KEY_SET = new Set<string>(CONFIG_KEYS);
@@ -211,7 +222,7 @@ export function resolveDownloadPath(explicit?: string): string {
   const value = (inherited ? config.DEFAULT_DOWNLOAD_PATH
     : process.env.DEFAULT_DOWNLOAD_PATH ?? config.DEFAULT_DOWNLOAD_PATH)?.trim();
   // None set: the PaperSearch folder in the Downloads folder (user, 2026-12-01), from each system's home folder;
-  // the settings window shows the same (school/paper_search_school/download_directory.py). It was ./downloads.
+  // the settings window shows the same (school/paper_search_school/settings/download_directory.py). It was ./downloads.
   if (!value) return join(homedir(), "Downloads", "PaperSearch");
   return value === "~" ? homedir() : value.startsWith("~/") || value.startsWith("~\\")
     ? join(homedir(), value.slice(2)) : value;
@@ -335,14 +346,29 @@ export function listConfigEntries(includeMissing = false): ConfigEntry[] {
   const config = readUserConfig();
   return CONFIG_KEYS.map((key) => {
     const { value, source } = effectiveConfigValue(key, config);
+    const saved = config[key];
 
     return {
       key,
       configured: Boolean(value),
       source,
       value: value ? maskValue(key, value) : "",
+      ...(source === "environment" && saved !== undefined && saved !== value ? { savedButOverridden: maskValue(key, saved) || '""' } : {}),
     };
   }).filter((entry) => includeMissing || entry.configured);
+}
+
+/** The keys whose saved value the shell's environment overrides (ConfigEntry.savedButOverridden). */
+export function environmentOverrides(): ConfigEntry[] {
+  return listConfigEntries(true).filter((entry) => entry.savedButOverridden !== undefined);
+}
+
+/** What doctor, `config get` and `settings` say of them: one sentence naming the keys; undefined when there are none. */
+export function environmentOverridesSaid(keys: string[]): string | undefined {
+  return keys.length
+    ? `The shell environment sets ${keys.join(", ")}, over the value saved in the config file (the settings window's): `
+      + "the environment's is used, and a change in the settings window does not take effect until it is unset there."
+    : undefined;
 }
 
 function effectiveConfigValue(

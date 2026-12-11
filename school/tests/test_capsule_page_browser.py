@@ -3,7 +3,7 @@ import json
 import os
 import time
 import unittest
-from paper_search_school.progress_capsule import PAGE
+from paper_search_school.ui.progress_capsule import PAGE
 
 
 def page_world(page):
@@ -59,6 +59,34 @@ class CapsulePageTests(unittest.TestCase):
                         self.assertEqual(page.evaluate('requestedActions[0][0]'), 'show_browser')
                     finally:
                         browser.close()
+
+    def test_the_prompt_says_a_short_wait_and_why_the_sign_in_is_not_filled_in(self):
+        """2026-12-10: after a paper's wait on the user ran out, the batch's later waits were 60 s and only the command
+        line said so; the prompt says it, and a press there is the user back (Api._user_here). On a school's sign-in
+        page, why it is not filled in this time (PaperSearch's PAPER_SEARCH_PRO_SCHOOL_LOGIN_OFF), a line for a code
+        it does not know too."""
+        from patchright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser, page = self.drag_page(p, 'darwin')
+            try:
+                line = page.locator('.attention-copy .s')
+                for attention, extra, said in (
+                        ({'message': '请完成验证', 'short': '请完成验证', 'login': False}, {}, '点击打开浏览器，查看并继续'),
+                        ({'message': '请完成验证', 'short': '请完成验证', 'login': False}, {'away': 60}, '每篇只等 60 秒，点击后照常等你'),
+                        ({'message': '请登录学校', 'short': '请登录学校', 'login': True}, {'away': 60, 'login_off': 'markdown_pro_required'},
+                         '这次不自动填写：未安装 Pro'),
+                        ({'message': '请登录学校', 'short': '请登录学校', 'login': True}, {'login_off': 'school_login_api'}, '这次不自动填写：Pro 需要更新'),
+                        ({'message': '请登录学校', 'short': '请登录学校', 'login': True}, {'login_off': 'a_code_from_later'}, '这次不自动填写学校账号'),
+                        ({'message': '请完成验证', 'short': '请完成验证', 'login': False}, {'login_off': 'markdown_pro_required'},
+                         '点击打开浏览器，查看并继续')):
+                    with self.subTest(said=said):
+                        page.evaluate("""async ([attention, extra]) => { testState = {...testState, mode: 'attention', away: 0,
+                            login_off: '', ...extra, attention: {...attention, remaining: '0:58', more: 0}}; open = true; panel = '';
+                            await tick(); render(true); }""", [attention, extra])
+                        page.wait_for_function("!root.classList.contains('animating')")
+                        self.assertEqual(line.inner_text(), said)
+            finally:
+                browser.close()
 
     def test_a_sign_in_choosers_ways_open_the_card_and_are_picked_there(self):
         # 选择登录方式 (user, 2026-11-29): the card opens on them by itself, the school's name off each way, the pick
@@ -201,6 +229,11 @@ class CapsulePageTests(unittest.TestCase):
                                          'stalled': False, 'said': '', 'name': ''}},
             {'title': long, 'transfer': {'kind': 'supplement', 'label': '12/50', 'share': None, 'amount': '1234.5 MB',
                                          'stalled': True, 'said': '125 秒没有新数据', 'name': 'x' * 120}},
+            # The batch's papers held by their publishers' hourly limits, nothing downloading (2026-12-10): the publishers
+            # in the title's place, the others' times on the line, 终止 alone.
+            {'title': 'IEEE、Wiley、Elsevier、Springer Nature', 'current': '', 'step': None, 'hold': True, 'actions': False,
+             'browser': False, 'part': '已达每小时上限', 'publisher': '15:37 继续', 'notice': 'IEEE 已达设置的每小时 1 篇，15:37 重新计数',
+             'line': 'Wiley 16:26 继续 · Elsevier 16:40 继续 · Springer Nature 16:55 继续'},
         ]
         with sync_playwright() as p:
             browser, page = self.drag_page(p, 'darwin')
@@ -309,7 +342,13 @@ class CapsulePageTests(unittest.TestCase):
                 page.evaluate("""async () => { pywebview.api.hover_state = async () => ({x: 3, y: 4, inside: false});
                     await observeHover(undefined, true); }""")
                 page.wait_for_function("!document.querySelector('.pp.hover')")
-                page.evaluate("() => { pywebview.api.hover_state = async () => pointerSnapshot(); }")
+                # The pointer back on the window, the window saying so from here on: off it, the card folds after 280 ms,
+                # which a loaded machine passed before the clicks below came (-n 6, 2026-12-10: no third row for 30 s).
+                page.evaluate("() => { pywebview.api.hover_state = async () => ({x: 5, y: 6, inside: true}); }")
+                page.wait_for_function("""() => { const ready = open && !root.classList.contains('animating');
+                    if (ready && document.querySelectorAll('.pp').length === 4) return true;
+                    if (!root.classList.contains('animating')) observeHover(undefined, true);
+                    return false; }""", polling=200)
                 page.locator('.pp').nth(2).click()
                 self.assertEqual(page.evaluate("requestedActions.at(-1).slice(0, 2)"), ['show_browser', '10.1000/2'])
                 # Switched: nothing said on the row (user's Mac, 2026-11-29); only why, when it did not.
@@ -480,7 +519,7 @@ class CapsulePageTests(unittest.TestCase):
     def test_a_pinned_card_stays_open_when_the_pointer_leaves(self):
         """钉住 (user, 2026-11-17): pressed, the card stays open; not remembered, the next window starts as a capsule."""
         from patchright.sync_api import sync_playwright
-        from paper_search_school.progress_view import view
+        from paper_search_school.ui.progress_view import view
         import time
         state = view(dict(status='running', current='10.1000/example', title='Test article', publisher='Test', total=3,
                           done=0, success=0, failed=0, stage='fetching_pdf', started_at=time.time()), time.time())
@@ -538,7 +577,7 @@ class CapsulePageTests(unittest.TestCase):
         before the capsule; the window had gone into the Dock while it still shrank. And 最小化 was hard to hit: the
         header's buttons are 32 px targets, their icons where they were."""
         from patchright.sync_api import sync_playwright
-        from paper_search_school.progress_view import view
+        from paper_search_school.ui.progress_view import view
         import time
         state = view(dict(status='running', current='10.1000/example', title='Test article', publisher='Test', total=3,
                           done=0, success=0, failed=0, stage='fetching_pdf', started_at=time.time()), time.time())
@@ -585,7 +624,7 @@ class CapsulePageTests(unittest.TestCase):
     def test_a_pinned_card_comes_back_open_after_a_minimize(self):
         """User, 2026-11-20 (Windows): pinned, minimized and restored, the card had shrunk to the capsule."""
         from patchright.sync_api import sync_playwright
-        from paper_search_school.progress_view import view
+        from paper_search_school.ui.progress_view import view
         import time
         state = view(dict(status='running', current='10.1000/example', title='Test article', publisher='Test', total=3,
                           done=0, success=0, failed=0, stage='fetching_pdf', started_at=time.time()), time.time())
@@ -626,7 +665,7 @@ class CapsulePageTests(unittest.TestCase):
 
     def test_hover_without_click_animated_resize_and_directory_input(self):
         from patchright.sync_api import sync_playwright
-        from paper_search_school.progress_view import view
+        from paper_search_school.ui.progress_view import view
         import time
         state = view(dict(status='running', current='10.1000/example', title='Test article', publisher='Test', total=3,
                           done=0, success=0, failed=0, stage='fetching_pdf', started_at=time.time()), time.time())
@@ -655,14 +694,17 @@ class CapsulePageTests(unittest.TestCase):
                 save_settings:async(v,d)=>{saved=d;savedValues=v;return {ok:true}}}};
               window.dispatchEvent(new Event('pywebviewready'));
             }''', state)
-            page.wait_for_function('lastCls === "pill" && sizes.length > 5')
+            # Animated: the window resized in steps, each no smaller than the one before (a jump gives its first and
+            # last size alone). How many steps depends on the frame rate: one per frame for 240 ms, fewer under load
+            # (Windows, -n 10, 2026-12-09: the wait for more than five ran out), so three sizes and the end are asked.
+            page.wait_for_function('lastCls === "pill" && sizes.length > 2 && !root.classList.contains("animating")')
             page.wait_for_timeout(400)
             page.evaluate('sizes=[]')
             page.mouse.move(50,25)  # no click/focus call
             page.wait_for_function('open === true')
-            page.wait_for_timeout(400)
+            page.wait_for_function('sizes.length > 2 && !root.classList.contains("animating")')
             heights = page.evaluate('sizes.map(x=>x[1])')
-            self.assertGreater(len(set(heights)), 4)
+            self.assertGreater(len(set(heights)), 2)
             self.assertEqual(heights, sorted(heights))
             page.evaluate("open=false;render(true)")
             page.wait_for_function("!root.classList.contains('animating')")
@@ -824,7 +866,7 @@ class CapsulePageTests(unittest.TestCase):
         import time
         from datetime import datetime
         from patchright.sync_api import sync_playwright
-        from paper_search_school.progress_view import view
+        from paper_search_school.ui.progress_view import view
         now = time.time()
         raw = dict(status='running', run_id='r-later', current='10.1053/j.gastro.2025.08.034', total=67, done=32, success=30,
                    failed=2, title='Validation of a Serum-Based Biomarker Signature for Detection of Early-Stage Cancer',
@@ -907,7 +949,7 @@ class CapsulePageTests(unittest.TestCase):
         import time
         from datetime import datetime
         from patchright.sync_api import sync_playwright
-        from paper_search_school.progress_view import view
+        from paper_search_school.ui.progress_view import view
         now = time.time()
         paused = "Elsevier 一小时内已打开 150 篇（每小时上限），13:05 继续这一篇"
         state = dict(status='running', run_id='r', current='10.1016/x', total=392, done=148, success=146, failed=2,
@@ -942,7 +984,7 @@ class CapsulePageTests(unittest.TestCase):
         the breathing prompt of a sign-in the browser waits on (Mac, 2026-11-15)."""
         import time
         from patchright.sync_api import sync_playwright
-        from paper_search_school.progress_view import view
+        from paper_search_school.ui.progress_view import view
         now = time.time()
         wait = "其他篇目已完成，等你回来点“登录并继续”"
         state = dict(status='running', run_id='r', total=8, done=4, success=4, failed=0, current='10.1038/old',
@@ -984,13 +1026,69 @@ class CapsulePageTests(unittest.TestCase):
                     finally:
                         browser.close()
 
+    def test_a_batch_waiting_for_hourly_limits_says_so_and_can_be_stopped_in_every_language(self):
+        """Windows, 2026-12-10: the batch waited for its publishers' hourly limits with the window saying only "已完成 1/3
+        篇，等待下一篇", the last paper downloaded on the card, and no 终止. It names the publishers and when the batch goes
+        on, folded too, and 终止 asks to end the papers left, in each language; a paper waiting in place has 终止 too."""
+        import re
+        import time
+        from patchright.sync_api import sync_playwright
+        from paper_search_school.ui.progress_view import view
+        now = time.time()
+        ieee, wiley = time.strftime('%H:%M', time.localtime(now + 672)), time.strftime('%H:%M', time.localtime(now + 3600))
+        lane = dict(status='running', run_id='r', total=3, done=1, success=1, failed=0, current='10.1111/ele.70227',
+                    title='The paper that ran last', publisher='Wiley', stage='starting', awaiting_next=True,
+                    phase='已完成 1/3 篇，等待下一篇',
+                    hourly_wait={'publisher': 'IEEE', 'limit': 1, 'until': now + 672, 'phase': '', 'lane': True,
+                                 'others': [{'publisher': 'Wiley', 'until': now + 3600}]})
+        in_place = dict(lane, current='10.1000/2', title='The paper waiting for its hour',
+                        hourly_wait={'publisher': 'Wiley', 'limit': 1, 'until': now + 600, 'phase': ''})
+        others = {'zh': f'Wiley {wiley} 继续', 'zh-Hant': f'Wiley {wiley} 繼續', 'en': f'Wiley resumes {wiley}',
+                  'ja': f'Wiley：{wiley} に再開', 'ko': f'Wiley: {wiley}에 재개', 'fr': f'Wiley : reprise à {wiley}'}
+        confirm = {'zh': '终止整个下载任务？剩下的 2 篇不再下载。', 'zh-Hant': '終止整個下載任務？剩下的 2 篇不再下載。',
+                   'en': "Stop the whole task? The 2 left won't run.", 'ja': 'ダウンロード全体を中止しますか？残り 2 件は実行しません。',
+                   'ko': '전체 작업을 중지할까요? 나머지 2편은 받지 않아요.', 'fr': 'Tout arrêter ? Les 2 restants sont annulés.'}
+        with sync_playwright() as p:
+            browser, page = self.drag_page(p, 'win32', english=True)
+            try:
+                for code in ('zh', 'zh-Hant', 'en', 'ja', 'ko', 'fr'):
+                    with self.subTest(language=code):
+                        # The last language's 终止 answered on the card a moment: gone.
+                        page.evaluate("async s => { requestedActions.length = 0; panel = ''; flash.until = 0; testState = s; open = true;"
+                                      " await tick(); }", {**view(lane, now), 'lang': code})
+                        page.wait_for_function("root.classList.contains('card') && !root.classList.contains('animating')")
+                        shown = page.locator('#root').inner_text()
+                        self.assertNotIn('The paper that ran last', shown)
+                        self.assertIn(others[code], shown)
+                        self.assertIn(ieee, shown)
+                        self.assertNotIn('等待下一篇', shown)
+                        if code in ('en', 'ko', 'fr'):
+                            self.assertIsNone(re.search('[\u4e00-\u9fff]', shown), shown)
+                        page.locator('[data-act="confirm"]').click()
+                        page.wait_for_function("root.querySelector('.confirm')")
+                        self.assertEqual(page.locator('.confirm').inner_text().split('\n')[0], confirm[code])
+                        page.locator('[data-act="stop"]').click()
+                        page.wait_for_function('requestedActions.length === 1')
+                        self.assertEqual(page.evaluate('requestedActions[0][0]'), 'stop_batch')
+                # Folded: the hold and when the batch goes on.
+                page.evaluate("async s => { testState = s; open = false; await tick(); }", {**view(lane, now), 'lang': 'zh'})
+                page.wait_for_function("root.classList.contains('pill') && !root.classList.contains('animating')")
+                self.assertIn(f'已达每小时上限 · {ieee} 继续', page.locator('#root').inner_text())
+                # A paper waiting in place for its hour: its card, and 终止 too.
+                page.evaluate("async s => { testState = s; open = true; await tick(); }", {**view(in_place, now), 'lang': 'zh'})
+                page.wait_for_function("root.classList.contains('card') && !root.classList.contains('animating')")
+                self.assertIn('The paper waiting for its hour', page.locator('#root').inner_text())
+                self.assertEqual(page.locator('[data-act="confirm"]').count(), 1)
+            finally:
+                browser.close()
+
     def test_logging_in_to_go_on_answers_at_once(self):
         """登录并继续 looked as if nothing happened in the seconds before the papers went on
         (Mac, 2026-11-15): the button, the line and the tag say it was taken at once, until
         the held publishers change; a press that was not taken gives the button back."""
         import time
         from patchright.sync_api import sync_playwright
-        from paper_search_school.progress_view import view
+        from paper_search_school.ui.progress_view import view
         now = time.time()
         held = [{'key': '10.1038/', 'name': 'Springer Nature', 'count': 4}]
         running = dict(status='running', run_id='r', total=8, done=3, success=3, failed=0, current='10.1002/now',
@@ -1199,7 +1297,7 @@ class CapsulePageTests(unittest.TestCase):
         rows closed and without the journal line (user, 2026-11-08)."""
         import time
         from patchright.sync_api import sync_playwright
-        from paper_search_school.progress_view import view
+        from paper_search_school.ui.progress_view import view
         now = time.time()
         def item(reason, cls, title):
             return {'cls': cls, 'reason': reason, 'title': title, 'journal': 'APL', 'doi': '', 'note': ''}
@@ -1239,7 +1337,7 @@ class CapsulePageTests(unittest.TestCase):
         from datetime import datetime
         import time
         from patchright.sync_api import sync_playwright
-        from paper_search_school.progress_view import view
+        from paper_search_school.ui.progress_view import view
         now = time.time()
         failures = [{'cls': 'no_access', 'reason': '学校没有订阅', 'title': f'Paper {i}', 'journal': 'Spine',
                      'doi': '', 'note': ''} for i in range(12)]
@@ -1295,7 +1393,7 @@ class CapsulePageTests(unittest.TestCase):
         note, the supported sites and 提 issue (user, 2026-11-16); the finished card's group as before."""
         import time
         from patchright.sync_api import sync_playwright
-        from paper_search_school.progress_view import paper_lists, summary_view, view
+        from paper_search_school.ui.progress_view import paper_lists, summary_view, view
         raw = dict(status='running', batch_id='b-sites', run_id='r-sites', current='10.1016/5', title='Being fetched',
                    publisher='Elsevier', journal='Journal of the American College of Cardiology', total=6, done=4, success=4, failed=0,
                    content='both', markdown=True, stage='fetching_pdf')
@@ -1394,6 +1492,34 @@ class CapsulePageTests(unittest.TestCase):
                             self.assertIn(said, text)
                 finally:
                     browser.close()
+        # Saved with a PDF its first page did not confirm: counted saved, a section of its own (PDF 待核对, user
+        # 2026-12-11), in both languages.
+        # A Markdown short of tables beside it, its note's list of tables said with a comma in English (user, 2026-12-11).
+        reviewed = {**done, 'results': {**done['results'], 'pdf_reviews': [
+            {'reason': '首页没认出这篇', 'note': '', 'title': 'Paper 5', 'journal': 'Spine', 'doi': '10.1097/5'}],
+            'markdown_failures': [{'cls': 'external', 'reason': '图或表没取到', 'title': 'Paper 6', 'journal': 'BMJ Open',
+                                   'doi': '10.1136/6', 'note': '缺表 T1、T2（网站答 429）'}]}}
+        for english in (False, True):
+            with self.subTest(review_english=english), sync_playwright() as p:
+                browser, page = self.drag_page(p, 'win32', english=english)
+                try:
+                    page.evaluate("async state => { testState = state; open = true; await tick(); }",
+                                  {**view(reviewed, time.time()), 'lists': True, **({'lang': 'en'} if english else {})})
+                    page.wait_for_function("!root.classList.contains('animating')")
+                    page.locator('[data-act=group]').last.click()
+                    page.wait_for_function("!root.classList.contains('animating')")
+                    page.locator('[data-act=group]').nth(-2).click()
+                    page.wait_for_function("!root.classList.contains('animating')")
+                    text = page.locator('#root').inner_text()
+                    if english:
+                        for said in ('PDF to check: 1', "First page doesn't match", 'Paper 5', 'Tables missing: T1, T2 (site answered 429)'):
+                            self.assertIn(said, text)
+                        self.assertIsNone(page.evaluate("() => root.innerText.match(/[一-鿿]+/g)"))
+                    else:
+                        for said in ('PDF 待核对 1 篇', '待核对', '首页没认出这篇', 'Paper 5', '缺表 T1、T2（网站答 429）'):
+                            self.assertIn(said, text)
+                finally:
+                    browser.close()
         # Two groups of such pages (a batch of the Markdown alone): the one opened has the note
         # and the buttons, the second too (Cambridge's had none, 2026-11-17).
         alone = {**raw, 'status': 'done', 'content': 'markdown', 'done': 2, 'results': {
@@ -1426,7 +1552,7 @@ class CapsulePageTests(unittest.TestCase):
         own, the whole list scrolling within half the screen (user, 2026-11-10)."""
         import time
         from patchright.sync_api import sync_playwright
-        from paper_search_school.progress_view import paper_lists, view
+        from paper_search_school.ui.progress_view import paper_lists, view
         raw = dict(status='running', batch_id='b-lists', run_id='r-lists', current='10.1000/5', title='Being fetched',
                    publisher='Karger', journal='Digestion', total=8, done=4, success=3, failed=1, stage='fetching_pdf')
         def paper(index, state, **fields):
@@ -1531,7 +1657,7 @@ class CapsulePageTests(unittest.TestCase):
         saved without every supplementary file under their own heading (user, 2026-11-11)."""
         import time
         from patchright.sync_api import sync_playwright
-        from paper_search_school.progress_view import paper_lists, view
+        from paper_search_school.ui.progress_view import paper_lists, view
         raw = dict(status='running', batch_id='b-supp', run_id='r-supp', current='10.1000/9', title='Being fetched',
                    publisher='Elsevier', journal='Obesity', total=5, done=4, success=3, failed=1, stage='fetching_pdf',
                    content='both')
@@ -1624,7 +1750,7 @@ class CapsulePageTests(unittest.TestCase):
         """All the services (twelve then, thirteen with Bright Data) no longer stretch the window: the list scrolls
         under its title, an opened one's editor comes into view and the list stays put (user, 2026-11-11)."""
         from patchright.sync_api import sync_playwright
-        from paper_search_school import api_keys
+        from paper_search_school.settings import api_keys
         services = sum(len(g['services']) for g in api_keys.groups())
         listing = {'ok': True, 'filled': 0, 'total': services, 'groups': [
             {'title': g['title'], 'services': [{**s, 'guide': s.get('guide', ''), 'guide_label': s.get('guide_label', ''),
@@ -2208,6 +2334,32 @@ class CapsulePageTests(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_the_zotero_zone_shown_is_the_one_written(self):
+        """The switch turned on with no zone saved (`config set PAPER_SEARCH_ZOTERO_METRICS true`): the command writes
+        JCR's quartiles, and a Chinese window showed 中科院升级版 (2026-12-10). It shows JCR's, and a field changed there
+        keeps JCR's."""
+        from patchright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser, page = self.drag_page(p, 'darwin')
+            try:
+                page.evaluate("""() => { window.saved = [];
+                    window.zoteroNow = {running: true, version: '10.0.9', read: true, write: 'allowed', supplements: true, asking: false,
+                      problem: '', easyscholar: true, metrics: {on: true, fields: {impact: 'libraryCatalog', zone: 'callNumber', citations: 'archiveLocation'}}};
+                    Object.assign(pywebview.api, {
+                      settings: async () => ({notify: true, download_dir: '/papers', language: 'zh', fields: []}),
+                      zotero_state: async () => zoteroNow,
+                      set_zotero_metrics: async (wanted) => { saved.push(wanted); zoteroNow = {...zoteroNow, metrics: wanted}; return {ok: true, metrics: wanted}; }}); }""")
+                page.evaluate("async () => { await tick(); await openSettings({page: 'zotero'}); }")
+                table = page.locator('[data-pick=table]').first
+                table.wait_for()
+                self.assertEqual(table.inner_text().strip(), 'JCR 分区')
+                page.locator('[data-pick=impact]').click()
+                page.locator('.pick-menu [data-value=rights]').click()
+                page.wait_for_function("saved.length === 1")
+                self.assertEqual(page.evaluate('saved[0].zone'), 'jcr')
+            finally:
+                browser.close()
+
     def test_the_zotero_metrics_switch_opens_its_rows_and_a_field_taken_is_swapped(self):
         """写入影响因子和被引次数 (user, 2026-12-01): off by default; on, three rows under it, each into a field of the user's
         choice and the zone of the table chosen (JCR's first; a Chinese window starts on 中科院升级版, another on JCR's). A
@@ -2336,11 +2488,15 @@ class CapsulePageTests(unittest.TestCase):
             with self.subTest(language=code), sync_playwright() as p:
                 browser, page = self.drag_page(p, 'darwin', english=code != 'zh')
                 try:
-                    page.evaluate("""([code, fields]) => { window.saved = [];
+                    page.evaluate("""([code, fields]) => { window.saved = []; window.store = {parallel: false};
+                        // The backend's settings as saved: what 保存 sends is kept (the page reads them again on each page).
                         Object.assign(pywebview.api, {
-                          settings: async () => ({notify: true, parallel: false, download_dir: '/papers', language: code,
-                            fields: structuredClone(fields)}),
-                          save_settings: async (values, folder, parallel) => { saved.push([values, parallel]); return {ok: true}; }});
+                          settings: async () => ({notify: true, parallel: store.parallel, download_dir: '/papers', language: code,
+                            fields: structuredClone(fields).map((f) => ({...f, value: f.name in store ? Number(store[f.name]) : f.value}))}),
+                          save_settings: async (values, folder, parallel) => {
+                            saved.push([values, parallel]); Object.assign(store, values);
+                            if (parallel !== null) store.parallel = parallel;
+                            return {ok: true}; }});
                         testState = {...testState, lang: code}; }""", [code, fields])
                     page.evaluate("async () => { await tick(); await openSettings({page: 'download'}); }")
                     page.wait_for_function("lang === %r" % code)
@@ -2388,16 +2544,82 @@ class CapsulePageTests(unittest.TestCase):
                     tip.wait_for(state='hidden')
                     page.locator('[data-act=save]').click()
                     page.wait_for_function("saved.length === 1")
-                    self.assertEqual(page.evaluate("saved[0]"), [{'hourly': '100', 'pubs': '5', 'each': '2'}, True])
-                    # Back on the page: 恢复默认 is serial, its panel gone.
+                    # Only what changed: the hourly limit left alone is not sent (2026-12-10).
+                    self.assertEqual(page.evaluate("saved[0]"), [{'pubs': '5', 'each': '2'}, True])
+                    # Back on the page: 恢复默认 is serial, its panel gone, and its two numbers back to 1 and 1 although
+                    # their boxes are hidden (2026-12-10: they kept 5 and 2 for the next 并行).
                     page.evaluate("async () => { await openSettings({page: 'download'}); }")
-                    page.locator('[data-act=parallel_mode][data-mode=parallel]').click()
                     page.locator('.sub-panel').wait_for()
                     page.locator('[data-act=defaults]').click()
                     page.wait_for_function("!document.querySelector('.sub-panel')")
                     page.locator('[data-act=save]').click()
                     page.wait_for_function("saved.length === 2")
-                    self.assertEqual(page.evaluate("saved[1]"), [{'hourly': '100'}, False])
+                    self.assertEqual(page.evaluate("saved[1]"), [{'pubs': '1', 'each': '1'}, False])
+                finally:
+                    browser.close()
+
+    def test_each_page_shows_what_is_saved_now_and_sends_only_what_changed(self):
+        """A settings page read once when the window opened sent back every value of the page on 保存: a folder changed
+        meanwhile with `config set` went back, and a folder never set was written as the default one (2026-12-10).
+        Each page reads the settings again as it is entered, and 保存 sends only what was changed there."""
+        from patchright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser, page = self.drag_page(p, 'darwin')
+            try:
+                page.evaluate("""() => { window.saved = [];
+                    window.store = {download_dir: '/Users/me/Downloads/PaperSearch', hourly: 100, login: 180, page: 60, stalled: 30};
+                    const field = (name, label, unit, page) => ({name, label, unit, page, value: store[name], default: store[name]});
+                    Object.assign(pywebview.api, {
+                      settings: async () => ({notify: true, parallel: false, download_dir: store.download_dir, language: 'zh', fields: [
+                        {...field('hourly', '每家出版社每小时最多', '篇', 'download'), default: 100},
+                        {...field('login', '学校登录页最多等', '秒', 'wait'), default: 180},
+                        {...field('page', '其他页面最多等', '秒', 'wait'), default: 60},
+                        {...field('stalled', '提醒你操作前最多等', '秒', 'wait'), default: 30}]}),
+                      save_settings: async (values, folder, parallel) => { saved.push([values, folder, parallel]); return {ok: true}; }}); }""")
+                page.evaluate("async () => { await tick(); await openSettings({page: 'home'}); }")
+                page.locator('[data-page=download]').wait_for()
+                # Changed meanwhile, with the window open: `config set`, another window.
+                page.evaluate("store.download_dir = '/Volumes/Data/Papers'; store.hourly = 40; store.page = 90")
+                page.locator('[data-page=download]').click()
+                self.assertEqual(page.locator('#download-dir').input_value(), '/Volumes/Data/Papers')
+                self.assertEqual(page.locator('input[data-field=hourly]').input_value(), '40')
+                page.locator('input[data-field=hourly]').fill('50')
+                page.locator('[data-act=save]').click()
+                page.wait_for_function("saved.length === 1")
+                self.assertEqual(page.evaluate("saved[0]"), [{'hourly': '50'}, None, None])
+                # The waits: one changed, the others not sent.
+                page.locator('[data-page=wait]').click()
+                self.assertEqual(page.locator('input[data-field=page]').input_value(), '90')
+                page.locator('input[data-field=login]').fill('240')
+                page.locator('[data-act=save]').click()
+                page.wait_for_function("saved.length === 2")
+                self.assertEqual(page.evaluate("saved[1]"), [{'login': '240'}, None, None])
+                # Nothing changed: nothing written, the default folder neither.
+                page.locator('[data-page=download]').click()
+                page.locator('[data-act=save]').click()
+                page.wait_for_function("saved.length === 3")
+                self.assertEqual(page.evaluate("saved[2]"), [{}, None, None])
+            finally:
+                browser.close()
+
+    def test_the_home_line_of_a_batch_running_otherwise_than_set_in_every_language(self):
+        from patchright.sync_api import sync_playwright
+        said = {'en': 'Serial (this batch)', 'ja': '順次 (今回のバッチ)', 'ko': '순차 (이번 배치)', 'fr': 'Série (ce lot)'}
+        for code, words in said.items():
+            with self.subTest(language=code), sync_playwright() as p:
+                browser, page = self.drag_page(p, 'darwin', english=True)
+                try:
+                    page.evaluate("""code => { Object.assign(pywebview.api, {
+                        settings: async () => ({notify: true, parallel: true, parallel_running: {publishers: 1, per_publisher: 1},
+                          download_dir: '/papers', language: code, fields: [
+                          {name: 'pubs', label: '不同出版社', unit: '家', value: 3, default: 1, page: 'parallel'},
+                          {name: 'each', label: '同一出版社', unit: '篇', value: 2, default: 1, page: 'parallel'}]})});
+                        testState = {...testState, lang: code}; }""", code)
+                    page.evaluate("async () => { await tick(); await openSettings({page: 'home'}); }")
+                    page.wait_for_function("lang === %r" % code)
+                    line = page.locator('[data-page=download] .nav-sub').last
+                    line.wait_for()
+                    self.assertEqual(line.inner_text(), words)
                 finally:
                     browser.close()
 
@@ -2408,12 +2630,16 @@ class CapsulePageTests(unittest.TestCase):
         with sync_playwright() as p:
             browser, page = self.drag_page(p, 'darwin')
             try:
-                for parallel, said in ((False, '每家每小时 100 篇 · 串行'), (True, '每家每小时 100 篇 · 并行，3 家 × 2 篇')):
-                    page.evaluate("""parallel => { Object.assign(pywebview.api, {
-                        settings: async () => ({notify: true, parallel, download_dir: '/papers', language: 'zh', fields: [
+                # While a batch runs otherwise than set (ego, attach: one paper after another; 2026-12-10), how it runs.
+                for parallel, running, said in ((False, None, '每家每小时 100 篇 · 串行'), (True, None, '每家每小时 100 篇 · 并行，3 家 × 2 篇'),
+                                                (True, {'publishers': 1, 'per_publisher': 1}, '每家每小时 100 篇 · 串行（本批）'),
+                                                (True, {'publishers': 3, 'per_publisher': 2}, '每家每小时 100 篇 · 并行，3 家 × 2 篇'),
+                                                (False, {'publishers': 2, 'per_publisher': 1}, '每家每小时 100 篇 · 并行，2 家 × 1 篇（本批）')):
+                    page.evaluate("""([parallel, running]) => { Object.assign(pywebview.api, {
+                        settings: async () => ({notify: true, parallel, parallel_running: running, download_dir: '/papers', language: 'zh', fields: [
                           {name: 'hourly', label: '每家出版社每小时最多', unit: '篇', value: 100, default: 100, page: 'download'},
                           {name: 'pubs', label: '不同出版社', unit: '家', value: 3, default: 1, page: 'parallel'},
-                          {name: 'each', label: '同一出版社', unit: '篇', value: 2, default: 1, page: 'parallel'}]})}); }""", parallel)
+                          {name: 'each', label: '同一出版社', unit: '篇', value: 2, default: 1, page: 'parallel'}]})}); }""", [parallel, running])
                     page.evaluate("async () => { await tick(); await openSettings({page: 'home'}); }")
                     lines = page.locator('[data-page=download] .nav-sub')
                     lines.first.wait_for()
@@ -3132,12 +3358,44 @@ class CapsulePageTests(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_a_school_the_next_school_switch_skips_has_no_number_and_says_so(self):
+        # 2026-12-10: every school was numbered, as if each were tried in turn; one without an account or with its
+        # 自动登录 off is skipped (school_switch.schools): no number, a short label.
+        from patchright.sync_api import sync_playwright
+        for code, label in (('zh', '不参与换校'), ('en', 'Not switched to')):
+            with self.subTest(language=code), sync_playwright() as p:
+                browser, page = self.drag_page(p, 'darwin', english=code != 'zh')
+                try:
+                    page.evaluate("""code => {
+                        const school = (key, name, more) => ({key, name, current: false, entity: true, saved: true, username: '2******4',
+                                                              enabled: true, off: '', status: 'surveyed', switching: true, ...more});
+                        const schools = [school('A', '红木兰大学', {current: true}), school('B', '白杨大学', {enabled: false, switching: false}),
+                                         school('C', '青松大学', {saved: false, enabled: false, username: '', switching: false}),
+                                         school('D', '蓝杉大学', {})];
+                        Object.assign(pywebview.api, {
+                            settings: async () => ({notify: true, download_dir: '/papers', language: code, fields: []}),
+                            api_keys: async () => ({ok: true, filled: 0, total: 0, groups: []}),
+                            pro_status: async () => ({ok: true, installed: true, version: '0.3.3'}),
+                            pro_install_state: async () => ({state: 'idle'}),
+                            school_login_state: async () => ({ok: true, pro: true, schools, counts: {}, switch: true})});
+                        testState = {mode: 'idle', lang: code};
+                    }""", code)
+                    page.evaluate("async () => { await tick(); await act('settings'); }")
+                    page.locator('[data-page=login]').click()
+                    page.wait_for_selector('.switch-row')
+                    self.assertEqual(page.locator('.login-row .ls-n').all_inner_texts(), ['1', '', '', '2'])
+                    tags = page.evaluate("[...document.querySelectorAll('.login-school .ls-head')].map((row) =>"
+                                         " [...row.querySelectorAll('.tag.none')].map((tag) => tag.textContent))")
+                    self.assertEqual(tags, [[], [label], [label], []])
+                finally:
+                    browser.close()
+
     def test_the_settings_fit_in_languages_that_say_them_longer(self):
         """User, 2026-11-25 (French on the Mac): the key editor's Save cut off at the window's edge and the key list
         scrolling sideways; a service's note in an ellipsis; a school's English name cut to "Hongmulan …" by its tags.
         Linux's fonts are narrower than the Mac's: the editor's buttons drawn larger here, as wide as there."""
         from patchright.sync_api import sync_playwright
-        from paper_search_school import api_keys
+        from paper_search_school.settings import api_keys
         listing = {'ok': True, 'filled': 1, 'total': 1, 'groups': [
             {'title': g['title'], 'services': [{**s, 'guide': s.get('guide', ''), 'guide_label': s.get('guide_label', ''),
              'signup_label': s.get('signup_label', ''), 'set': True, 'masked': '••••9362',
@@ -3212,6 +3470,85 @@ class CapsulePageTests(unittest.TestCase):
                             self.assertEqual([card['lines'] for card in seen], [1, 1], seen)  # as before
                     finally:
                         browser.close()
+
+    def test_saving_leaves_auto_login_as_the_switch_stands(self):
+        # wintest48: 自动登录 switched off, then 保存: the window said it was on again (保存 sent it on, always).
+        from patchright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser, page = self.drag_page(p, 'darwin')
+            try:
+                page.evaluate("""() => {
+                    window.calls = [];
+                    window.school = {key: 'A', name: '红木兰大学', current: true, entity: true, saved: true, username: '2******4',
+                                     enabled: true, off: '', status: 'surveyed'};
+                    const state = () => ({ok: true, pro: true, schools: [school], counts: {}, ...school});
+                    Object.assign(pywebview.api, {
+                        settings: async () => ({notify: true, download_dir: '/papers', language: 'zh', fields: []}),
+                        api_keys: async () => ({ok: true, filled: 0, total: 0, groups: []}),
+                        pro_status: async () => ({ok: true, installed: true, version: '0.3.2'}),
+                        pro_install_state: async () => ({state: 'idle'}),
+                        school_login_state: async () => state(),
+                        school_login_saved: async () => ({username: '20261234', password: 'pw-a'}),
+                        school_test_article: async () => ({ok: true, doi: ''}),
+                        save_school_login: async (u, pw, on, key) => { calls.push(on); if (on !== null) school.enabled = on;
+                                                                       return state(); }});
+                }""")
+                page.evaluate("async () => { testState = {mode: 'idle'}; await tick(); await act('settings'); }")
+                page.locator('[data-page=login]').click()
+                switch = '.login-foot [data-act=login_switch]'
+                page.wait_for_selector(switch)
+                page.locator(switch).click()
+                page.wait_for_function("calls.length === 1")
+                self.assertEqual(page.get_attribute(switch, 'aria-checked'), 'false')
+                page.locator('.login-foot [data-act=save_login]').click()
+                page.wait_for_function("calls.length === 2")
+                self.assertEqual(page.evaluate('calls'), [False, None])  # the switch says its value; 保存 keeps it
+                self.assertEqual(page.get_attribute(switch, 'aria-checked'), 'false')
+            finally:
+                browser.close()
+
+    def test_turning_auto_sign_in_keeps_what_is_typed_and_a_test_with_it_off_says_so(self):
+        """2026-12-10: turning 自动登录 read the saved account into the fields again, a new password typed and not yet
+        saved gone; a test with 自动登录 off fills nothing in, and said only that the sign-in was not finished."""
+        from patchright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser, page = self.drag_page(p, 'darwin')
+            try:
+                page.evaluate("""() => {
+                    window.calls = []; window.testNow = {state: 'idle'};
+                    window.school = {key: 'A', name: '红木兰大学', current: true, entity: true, saved: true, username: '2******4',
+                                     enabled: true, off: '', status: 'surveyed'};
+                    const state = () => ({ok: true, pro: true, schools: [school], counts: {}, ...school});
+                    Object.assign(pywebview.api, {
+                        settings: async () => ({notify: true, download_dir: '/papers', language: 'zh', fields: []}),
+                        api_keys: async () => ({ok: true, filled: 0, total: 0, groups: []}),
+                        pro_status: async () => ({ok: true, installed: true, version: '0.3.2'}),
+                        pro_install_state: async () => ({state: 'idle'}),
+                        school_login_state: async () => state(),
+                        school_login_saved: async () => ({username: '20261234', password: 'pw-saved'}),
+                        school_test_article: async () => ({ok: true, doi: '10.1000/a'}),
+                        school_test_state: async () => testNow,
+                        start_school_test: async (key, doi) => { testNow = {state: 'running', key, doi, step: 0, phase: '', off: !school.enabled};
+                                                                 return testNow; },
+                        save_school_login: async (u, pw, on, key) => { calls.push([u, pw, on]); if (on !== null) school.enabled = on;
+                                                                       return state(); }});
+                }""")
+                page.evaluate("async () => { testState = {mode: 'idle'}; await tick(); await act('settings'); }")
+                page.locator('[data-page=login]').click()
+                switch = '.login-foot [data-act=login_switch]'
+                page.wait_for_selector(switch)
+                page.locator('#login-password').fill('pw-typed')
+                page.locator(switch).click()
+                page.wait_for_function("calls.length === 1")
+                self.assertEqual(page.get_attribute(switch, 'aria-checked'), 'false')
+                self.assertEqual(page.input_value('#login-password'), 'pw-typed')
+                # 测试 saves what is typed first (自动登录 as the switch stands), and says it fills nothing in.
+                page.locator('[data-act=school_test]').click()
+                page.wait_for_selector('.login-test')
+                self.assertEqual(page.evaluate('calls[1]'), ['20261234', 'pw-typed', None])
+                self.assertIn('自动登录已关，这次不填写账号', page.locator('.login-test').inner_text())
+            finally:
+                browser.close()
 
     def test_a_schools_sign_in_tested_from_its_page(self):
         # 测试登录 (user, 2026-11-21, as drawn): the article it opens, set by the user (乙: its DOI and 修改, a DOI or the
@@ -3452,13 +3789,18 @@ class CapsulePageTests(unittest.TestCase):
         # in Korean and French no Chinese character at all, in Japanese none that only simplified Chinese writes. (Its schools'
         # own names are not Chinese: a school's own name is shown where it has none in the language.)
         from patchright.sync_api import sync_playwright
-        from paper_search_school.progress_view import view
+        from paper_search_school.ui.progress_view import view
         import time
         now = time.time()
         running = dict(status='running', run_id='r', current='10.1000/x', title='Test article', publisher='Test',
                        journal='Spine', total=3, done=1, success=1, failed=0, content='both', part='main', stage='fetching_pdf')
+        login = {'login': {'message': '请在浏览器窗口完成机构登录', 'since': 1, 'deadline': now + 100}}
         cards = {'running': view(running, now),
                  'switching': view({**running, 'stage': 'switching_school', 'phase': '没权限，换Hongmulan University'}, now),
+                 # The prompt's second line: a batch short of the user; a sign-in not filled in, and why (2026-12-10).
+                 'away': view({**running, 'attention': login, 'away': 60}, now),
+                 'login_off': view({**running, 'attention': login, 'login_off': 'markdown_pro_key_required'}, now),
+                 'login_off_unknown': view({**running, 'attention': login, 'login_off': 'some_new_code'}, now),
                  'done': view({**running, 'status': 'done', 'done': 3, 'failed': 1, 'results': {
                      'content': 'both', 'main': 2, 'supplements': 1, 'sources': [['机构下载', 2]],
                      'failures': [{'cls': 'no_access', 'reason': '2 所学校都没有权限', 'journal': 'Spine', 'title': 'Other', 'doi': '10.1000/y'}],
@@ -3507,8 +3849,8 @@ class CapsulePageTests(unittest.TestCase):
 
     def test_english_leaves_no_chinese_on_any_card_or_settings_page(self):
         from patchright.sync_api import sync_playwright
-        from paper_search_school import api_keys
-        from paper_search_school.progress_view import view
+        from paper_search_school.settings import api_keys
+        from paper_search_school.ui.progress_view import view
         import time
         now = time.time()
         running = dict(status='running', run_id='r', current='10.1000/x', title='Test article', publisher='Test',
@@ -3517,6 +3859,10 @@ class CapsulePageTests(unittest.TestCase):
             'running': view(running, now),
             'attention': view({**running, 'attention': {'login': {'message': '请在浏览器窗口完成机构登录', 'since': 1,
                                                                   'deadline': now + 100}}}, now),
+            'away': view({**running, 'away': 60, 'attention': {'verification': {'message': '请完成验证', 'since': 1,
+                                                                                'deadline': now + 50}}}, now),
+            'login_off': view({**running, 'login_off': 'school_login_api', 'attention': {
+                'login': {'message': '请在浏览器窗口完成机构登录', 'since': 1, 'deadline': now + 100}}}, now),
             'done': view({**running, 'status': 'done', 'done': 3, 'failed': 1, 'results': {
                 'content': 'both', 'main': 2, 'supplements': 1, 'sources': [['机构订阅', 2]],
                 'failures': [{'cls': 'no_access', 'reason': '学校没有订阅', 'journal': 'Spine', 'title': 'Other', 'doi': '10.1000/y'}],
@@ -3593,12 +3939,12 @@ class CapsulePageTests(unittest.TestCase):
         from pathlib import Path
         import time
         import webview
-        from paper_search_school.progress_view import view
+        from paper_search_school.ui.progress_view import view
         state = view(dict(status='running', current='10.1000/drag', title='Drag test article', publisher='Test',
                           total=3, done=0, success=0, failed=0, stage='fetching_pdf', started_at=time.time()), time.time())
         browser = playwright.chromium.launch(channel='chrome', headless=True)
         page = page_world(browser.new_page(viewport={'width': 800, 'height': 800}, device_scale_factor=scale))
-        from paper_search_school.progress_capsule import page_html
+        from paper_search_school.ui.progress_capsule import page_html
         page.set_content(page_html() if english else PAGE.read_text(encoding='utf-8'))
         page.evaluate("""({state, platform}) => {
           window.testPointer={x:-1,y:-1};

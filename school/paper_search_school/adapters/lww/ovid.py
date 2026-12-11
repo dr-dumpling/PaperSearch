@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from ...engine.batch_common import _is_browser_error, goto_retrying
+from ..base import AdapterBase
 
 HOSTS = {"ovid.com", "www.ovid.com"}
 _ARTICLE = re.compile(r"/jnls/[^/]+/(?:abstract|fulltext|pdf)/")
@@ -59,11 +60,11 @@ def is_article(url: str) -> bool:
     return parsed.scheme == "https" and bool(_ARTICLE.match(parsed.path))
 
 
-class OvidSite:
+class OvidSite(AdapterBase):
     """Answers for ovid.com/jnls/ pages; ``None`` = no opinion."""
 
-    def __init__(self, downloader: Any):
-        self.d = downloader
+    def __init__(self, ctx: Any):
+        self.ctx = ctx
 
     def open_pdf_entry(self, page: Any, result: Any) -> bool:
         """Open this article's PDF with the article page as Referer. Without it
@@ -72,20 +73,20 @@ class OvidSite:
         article = str(getattr(page, "url", "") or "")
         hrefs = page.evaluate("() => [...document.querySelectorAll('a[href*=\"/pdf/\"]')].map(a => a.href)")
         for href in hrefs if isinstance(hrefs, list) else []:
-            if isinstance(href, str) and self.d._article_pdf_url_matches(href, result.doi):
-                self.d._event(result, "pdf_button_clicked", "ovid-article-pdf")
+            if isinstance(href, str) and self.ctx.article.pdf.article_pdf_url_matches(href, result.doi):
+                self.ctx.article.events.event(result, "pdf_button_clicked", "ovid-article-pdf")
                 try:
-                    goto_retrying(page, href, timeout_ms=self.d.pdf_timeout_ms, referer=article)
+                    goto_retrying(page, href, timeout_ms=self.ctx.settings.pdf_timeout_ms, referer=article)
                 except Exception as exc:
                     if not _is_browser_error(exc):
                         raise
                     # The capture may answer the request itself (Chromium: 204,
                     # so no download); whether the PDF came is the capture's call.
-                    self.d._event(result, "pdf_navigation_ended", type(exc).__name__)
+                    self.ctx.article.events.event(result, "pdf_navigation_ended", type(exc).__name__)
                 return True
         return False
 
-    def open_institution_entry(self, page: Any, result: Any) -> bool:
+    def open_institution_entry(self, page: Any, result: Any, login: Any) -> bool:
         # Select the institutional control, avoiding individual/AAOS login.
         institution = page.locator("a.omni-sso-url").filter(
             has_text=re.compile(r"Institutional\s+Users", re.I)).first
@@ -93,10 +94,10 @@ class OvidSite:
             wall = page.locator("button.omni-article-tool__check-access").first
             if not wall.is_visible():
                 return False
-            if not self.d._click_control(page, wall, result, "ovid-check-access"):
+            if not self.ctx.webpage.controls.click_control(page, wall, result, "ovid-check-access"):
                 return False
             institution.wait_for(state="visible", timeout=5_000)
-        if not self.d._click_control(page, institution, result, "ovid-institution-control"):
+        if not self.ctx.webpage.controls.click_control(page, institution, result, "ovid-institution-control"):
             return False
-        self.d._event(result, "sso_entry_clicked", "ovid-institution-control")
+        self.ctx.article.events.event(result, "sso_entry_clicked", "ovid-institution-control")
         return True

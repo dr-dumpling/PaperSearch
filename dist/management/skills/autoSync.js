@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
-import { SKILL_LAYOUT, SKILL_TARGETS, backupStamp, bundledSkillHash, paperSearchDataRoot, describeSkillTargets, installSkillTargets, statusSkillTargets } from '../../skills/SkillInstaller.js';
+import { SKILL_LAYOUT, SKILL_TARGETS, backupStamp, bundledSkillHash, paperSearchDataRoot, describeSkillTargets, installSkillTargets, statusSkillTargets, workBuddySkillCopy } from '../../skills/SkillInstaller.js';
 const DAY = 24 * 60 * 60 * 1000;
 const INSTALL_HINT = [
     'paper-search：还没有给 AI 工具安装 paper-search 的 Skill，AI 工具因此不知道怎么调用 paper-search。',
@@ -48,6 +48,10 @@ function newerCopies(version, skillsRoot) {
         if (found && isNewerVersion(found, version))
             newer.push({ path: target.path, version: found });
     }
+    // WorkBuddy's copy follows the marketplace, which can be ahead of the command too.
+    const workBuddy = workBuddySkillCopy(skillsRoot);
+    if (workBuddy?.version && isNewerVersion(workBuddy.version, version))
+        newer.push({ path: workBuddy.path, version: workBuddy.version });
     return newer;
 }
 /** The Skill's installed copies, one per directory; targets without it are left out. */
@@ -110,6 +114,11 @@ export function autoSyncSkill(options = {}) {
     if (state.bundledHash === bundledHash && state.layout === SKILL_LAYOUT)
         return withNotice({ action: 'unchanged' });
     const locations = skillLocations(options);
+    if (locations.length === 0 && workBuddySkillCopy(options.skillsRoot)) {
+        // The AI reads the Skill in WorkBuddy, so there is nothing to install or to say.
+        writeState(statePath, { ...state, bundledHash, layout: SKILL_LAYOUT });
+        return withNotice({ action: 'workbuddy' });
+    }
     if (locations.length === 0) {
         writeState(statePath, { ...state, bundledHash, layout: SKILL_LAYOUT, installHintShown: true });
         return state.installHintShown ? { action: 'not_installed' } : { action: 'not_installed', notice: INSTALL_HINT };

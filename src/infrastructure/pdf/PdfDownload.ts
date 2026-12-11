@@ -5,6 +5,7 @@ import * as path from 'path';
 import { Readable } from 'stream';
 import { TIMEOUTS, USER_AGENT } from '../../config/constants.js';
 import { withHost } from '../http/hostGate.js';
+import { currentStageSignal } from '../http/stageSignal.js';
 
 export interface PdfDownloadOptions {
   /** Only the final preprint tier may fetch arXiv PDFs. */
@@ -12,10 +13,54 @@ export interface PdfDownloadOptions {
   headers?: Record<string, string>;
   /** Overall request timeout; defaults to TIMEOUTS.DOWNLOAD. */
   timeoutMs?: number;
+  /** Stops the download and removes the partial file; defaults to the running stage's (stageSignal.ts). */
+  signal?: AbortSignal;
 }
 
 const MIN_PDF_SIZE_BYTES = 10_000;
 const PDF_TAIL_BYTES = 2_048;
+
+/**
+ * What answered instead of a PDF. "verification": a bot check (Cloudflare, Imperva, AWS WAF, a
+ * proof-of-work page), which a browser may pass; "web_page": an ordinary page (a record or landing
+ * page, a viewer wrapping the PDF, a dead link's "not found" page); "empty": nothing at all. Until
+ * 2026-12-07 every HTML answer was called a challenge page: of 13 such open-access copies only 7
+ * were bot checks. "other_file": a file of another kind (a Word document a
+ * repository gave for its record, 2026-12-09), which declares no PDF to read either.
+ */
+export type NotPdfKind = "verification" | "web_page" | "other_file" | "empty";
+
+export class PdfNotReturnedError extends Error {
+  constructor(readonly kind: NotPdfKind, message: string) {
+    super(message);
+    this.name = "PdfNotReturnedError";
+  }
+}
+
+/** The request for the PDF failed: the server's HTTP status when it answered (a 5xx; a 4xx is read as a page). */
+export class PdfRequestError extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message);
+    this.name = "PdfRequestError";
+  }
+}
+
+/** What answered instead of a PDF, by its content type and first bytes: "a web page", "a Word document"… */
+function notPdfAnswer(contentType: string, snippet: string): { kind: NotPdfKind; what: string } {
+  const type = contentType.split(';')[0].trim();
+  if (type.includes('html') || /^</.test(snippet)) return { kind: 'web_page', what: 'a web page' };
+  if (/msword|wordprocessingml/.test(type)) return { kind: 'other_file', what: 'a Word document' };
+  if (/xml/.test(type)) return { kind: 'other_file', what: 'an XML document' };
+  return { kind: 'other_file', what: type.startsWith('text/') ? 'a text file' : 'a file that is not a PDF' };
+}
+
+/** Words of a bot check's page (its first few kilobytes), not of an ordinary page. */
+const VERIFICATION_MARKERS =
+  /cf-chl|challenge-platform|just a moment|verify you are human|are you a robot|captcha|proof-of-work|preparing to download|AwsWafIntegration|_Incapsula_|checking your browser|cf-turnstile/i;
+
+export function isVerificationPage(snippet: string, headers: Record<string, unknown> = {}): boolean {
+  return Boolean(headers["cf-mitigated"]) || VERIFICATION_MARKERS.test(snippet);
+}
 
 export function safeFilename(value: string, fallback = 'paper'): string {
   const safe = value.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^[_\-.]+|[_\-.]+$/g, '');
@@ -106,7 +151,8 @@ export function downloadPdfFromUrl(
   filenameHint: string,
   options: PdfDownloadOptions = {}
 ): Promise<string> {
-  return withHost(pdfUrl || "", () => downloadPdfNow(pdfUrl, savePath, filenameHint, options));
+  const signal = options.signal ?? currentStageSignal();
+  return withHost(pdfUrl || "", () => downloadPdfNow(pdfUrl, savePath, filenameHint, { ...options, ...(signal ? { signal } : {}) }), signal);
 }
 
 async function downloadPdfNow(
@@ -132,6 +178,7 @@ async function downloadPdfNow(
   try {
     response = await axios.get(pdfUrl, {
       responseType: 'stream',
+      ...(options.signal ? { signal: options.signal } : {}),
       timeout: options.timeoutMs ?? TIMEOUTS.DOWNLOAD,
       maxRedirects: 5,
       beforeRedirect: (redirect) => {
@@ -152,7 +199,7 @@ async function downloadPdfNow(
       ? error.code
       : undefined;
     const detail = status ? ` with HTTP ${status}` : code ? ` (${code})` : '';
-    throw new Error(`PDF download request failed${detail}.`);
+    throw new PdfRequestError(`PDF download request failed${detail}.`, status);
   }
 
   const finalUrl = response.request?.res?.responseUrl;
@@ -166,11 +213,11 @@ async function downloadPdfNow(
     if (!(errStream instanceof Readable) && !(errStream && typeof errStream.on === 'function')) {
       errStream = Readable.from(Buffer.isBuffer(errStream) ? errStream : Buffer.from(errStream || ''));
     }
-    const errorSnippet = await getStreamSnippet(errStream);
-    const cfHeader = response.headers['cf-mitigated'];
-    const challenge = !!cfHeader || /cloudflare|challenge|just a moment/i.test(errorSnippet);
-    const reason = challenge ? 'provider returned an HTML anti-bot challenge instead of a PDF' : 'provider refused the request';
-    throw new Error(`PDF download failed with HTTP ${response.status}: ${reason}`);
+    const errorSnippet = await getStreamSnippet(errStream, 4_096);
+    if (isVerificationPage(errorSnippet, response.headers) || /cloudflare/i.test(errorSnippet)) {
+      throw new PdfNotReturnedError('verification', `PDF download failed with HTTP ${response.status}: the site answered with a verification page instead of a PDF.`);
+    }
+    throw new Error(`PDF download failed with HTTP ${response.status}: provider refused the request`);
   }
 
   return new Promise<string>((resolve, reject) => {
@@ -251,14 +298,13 @@ async function downloadPdfNow(
         const isPdf = contentType.includes('pdf') || chunk.subarray(0, 4).toString() === '%PDF';
 
         if (!isPdf) {
-          const snippet = chunk.subarray(0, 240).toString('utf8').replace(/\s+/g, ' ').trim();
-          const cfHeader = response.headers['cf-mitigated'];
-          const challenge = !!cfHeader || /cloudflare|challenge|preparing to download|proof-of-work|<!doctype html/i.test(snippet);
-          const reason = challenge
-            ? 'the provider returned an HTML challenge page instead of a PDF'
-            : `content-type was ${contentType || 'unknown'}`;
-
-          fail(new Error(`Resolved URL did not return a PDF (${reason}).`));
+          const snippet = chunk.subarray(0, 4_096).toString('utf8').replace(/\s+/g, ' ').trim();
+          if (isVerificationPage(snippet, response.headers)) {
+            fail(new PdfNotReturnedError('verification', 'Resolved URL returned a verification page instead of a PDF.'));
+            return;
+          }
+          const { kind, what } = notPdfAnswer(contentType, snippet);
+          fail(new PdfNotReturnedError(kind, `Resolved URL returned ${what} instead of a PDF (content-type was ${contentType || 'unknown'}).`));
           return;
         }
       }
@@ -273,7 +319,7 @@ async function downloadPdfNow(
       if (settled) return;
 
       if (!checked) {
-        fail(new Error('Resolved URL did not return a PDF (empty response).'));
+        fail(new PdfNotReturnedError('empty', 'Resolved URL returned nothing instead of a PDF (empty response).'));
         return;
       }
 
@@ -283,6 +329,11 @@ async function downloadPdfNow(
     reader.on('aborted', () => {
       fail(new Error('PDF download stream was aborted before completion.'));
     });
+
+    // The stage ran out of time: stop here and leave no partial file (stageSignal.ts).
+    const cancelled = () => fail(new Error('PDF download cancelled: its stage ran out of time.'));
+    if (options.signal?.aborted) cancelled();
+    else options.signal?.addEventListener('abort', cancelled, { once: true });
 
     reader.on('close', () => {
       if (!readerEnded && !settled) {

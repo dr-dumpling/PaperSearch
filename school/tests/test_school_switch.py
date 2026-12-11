@@ -8,7 +8,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from paper_search_school import orchestrator, school_switch
+from paper_search_school import orchestrator
+from paper_search_school.schools import school_switch
+from paper_search_school.settings import entitlements
 
 A = {"school_name": "甲大学", "idp_entity_id": "https://idp.a.example/idp"}
 B = {"school_name": "乙大学", "idp_entity_id": "https://idp.b.example/idp"}
@@ -29,14 +31,14 @@ class WhoTakesPartTests(unittest.TestCase):
                     D["idp_entity_id"]: {"username": "u", "password": "p", "enabled": True}}
         fills = {B["idp_entity_id"], C["idp_entity_id"]}  # D: one Pro does not fill in
         config = config_with(A, B, C, D, {"school_name": "戊大学", "idp_entity_id": "https://idp.e.example/idp"})  # no account
-        with patch("paper_search_school.school_login.module", return_value=object()), \
-                patch("paper_search_school.school_login.saved", side_effect=lambda c, entity: accounts.get(entity)), \
-                patch("paper_search_school.school_login.fills_for", side_effect=lambda entity, pro=None: entity in fills):
+        with patch("paper_search_school.schools.school_login.module", return_value=object()), \
+                patch("paper_search_school.schools.school_login.saved", side_effect=lambda c, entity: accounts.get(entity)), \
+                patch("paper_search_school.schools.school_login.fills_for", side_effect=lambda entity, pro=None: entity in fills):
             self.assertEqual([school_switch.name(s) for s in school_switch.schools(config)], ["甲大学", "乙大学"])
             self.assertTrue(school_switch.grouping(config))
             self.assertFalse(school_switch.grouping({**config, "school_switch": False}))
             # The batch asks for them by name and entityID (server.school_switch_state), none while the switch is off.
-            from paper_search_school import server
+            from paper_search_school.entrypoints import server
             without = lambda state: {k: v for k, v in state.items() if k != "parallel"}  # 同时下载: test_parallel_settings
             with patch.object(server, "load_config", return_value=config):
                 self.assertEqual(without(json.loads(server.school_switch_state())), {"on": True, "schools": [
@@ -48,7 +50,7 @@ class WhoTakesPartTests(unittest.TestCase):
             # 失败后自动重试 (user, 2026-11-24): off unless turned on, whatever the school switch.
             with patch.object(server, "load_config", return_value={**config, "school_switch": False, "batch_retry_failed": True}):
                 self.assertIs(json.loads(server.school_switch_state())["retry"], True)
-        with patch("paper_search_school.school_login.module", return_value=None):
+        with patch("paper_search_school.schools.school_login.module", return_value=None):
             self.assertEqual(school_switch.schools(config), [])  # no Pro, no switching
             self.assertFalse(school_switch.grouping(config))
 
@@ -74,7 +76,7 @@ class DownloadTests(unittest.TestCase):
         folder = Path(tempfile.mkdtemp())
         config = {"output_dir": str(folder), **A, "saved_schools": [A, B, C], **(config or {})}
         tried, phases, closed = [], [], []
-        self.marks_off = []
+        self.marks_for = []
         answers = iter(answers)
 
         self.entry_turns = []
@@ -82,7 +84,8 @@ class DownloadTests(unittest.TestCase):
         def fetched(doi, output_path, config):
             tried.append(config["school_name"])
             self.entry_turns.append(config.get("institution_entry_turn", 0))
-            self.marks_off.append(bool(config.get(school_switch.MARKS_OFF)))
+            # The school the user's marks are read and made for while this school tries (entitlements.for_download).
+            self.marks_for.append(entitlements.school_for(doi))
             answer = next(answers)
             if answer.get("success"):
                 Path(output_path).write_bytes(b"%PDF-1.4\n" + b"x" * 2000)
@@ -95,15 +98,15 @@ class DownloadTests(unittest.TestCase):
             signs.append(config["school_name"])
             return "busy" if busy_at is not None and len(signs) == busy_at else ""
 
-        with patch("paper_search_school.cold_start.before_sign_in", side_effect=signed), \
-                patch("paper_search_school.cold_start.signed_in_school", return_value=last), \
-                patch("paper_search_school.progress_reporter.batch_id", return_value=batch), \
+        with patch("paper_search_school.schools.cold_start.before_sign_in", side_effect=signed), \
+                patch("paper_search_school.schools.cold_start.signed_in_school", return_value=last), \
+                patch("paper_search_school.ui.progress_reporter.batch_id", return_value=batch), \
                 patch.object(orchestrator, "load_config", side_effect=lambda: dict(config)), \
                 patch.object(orchestrator, "cache_get", return_value=None), patch.object(orchestrator, "cache_set"), \
                 patch.object(orchestrator, "try_institutional", side_effect=fetched), \
                 patch.object(orchestrator, "is_pdf_file", return_value=True), \
                 patch.object(school_switch, "schools", return_value=turns), \
-                patch("paper_search_school.progress_reporter.update", side_effect=lambda **kw: phases.append(kw.get("phase"))), \
+                patch("paper_search_school.ui.progress_reporter.update", side_effect=lambda **kw: phases.append(kw.get("phase"))), \
                 patch("paper_search_school.browser.batch_session.active_batch",
                       SimpleNamespace(get=lambda: SimpleNamespace(close=lambda: closed.append(True)))):
             result = orchestrator.download_institutional("10.1000/test", folder, **({"school": school} if school else {}))
@@ -116,12 +119,15 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(phases, ["没权限，换乙大学"])
         self.assertEqual(closed, [True])  # the batch's browser let go of the last school's sign-in
         self.assertEqual(result["school"], "乙大学")
-        self.assertEqual(self.marks_off, [False, True])  # the user's marks, made with the default school, not for 乙
+        self.assertEqual(result["artifacts"]["school"], "乙大学")  # the run log's line names it
+        # The user's marks: the default school's while it tries, 乙's own while 乙 does (2026-12-10).
+        self.assertEqual(self.marks_for, [A["idp_entity_id"], B["idp_entity_id"]])
 
     def test_the_default_school_that_got_it_said_by_no_name(self):
         result, tried, phases, _ = self.run_download([{"success": True}], [A, B])
         self.assertEqual((tried, phases), (["甲大学"], []))
         self.assertNotIn("school", result)
+        self.assertEqual(result["artifacts"]["school"], "甲大学")  # unsaid in the window, named in the run log
 
     def test_a_school_whose_sign_in_the_publisher_does_not_take_is_followed_by_the_next(self):
         refused = {"success": False, "error_type": "institution_not_registered", "action": "review_browser"}
@@ -136,10 +142,10 @@ class DownloadTests(unittest.TestCase):
     def test_the_school_a_batch_names_is_said_and_the_users_marks_do_not_skip_it(self):
         # The batch's end: its papers without access with the next school, named for each.
         result, tried, phases, _ = self.run_download([{"success": True}], [A, B], batch="batch-1", school=B["idp_entity_id"])
-        self.assertEqual((tried, phases, result["school"], self.marks_off), (["乙大学"], [], "乙大学", [True]))
+        self.assertEqual((tried, phases, result["school"], self.marks_for), (["乙大学"], [], "乙大学", [B["idp_entity_id"]]))
         # The default school named: no name said, its marks stand.
         result, tried, *_ = self.run_download([{"success": True}], [A, B], batch="batch-1", school=A["idp_entity_id"])
-        self.assertEqual((tried, "school" in result, self.marks_off), (["甲大学"], False, [False]))
+        self.assertEqual((tried, "school" in result, self.marks_for), (["甲大学"], False, [A["idp_entity_id"]]))
 
     def test_the_schools_entries_by_one_name_one_after_another(self):
         # JAMA, Windows 2026-11-22: a test school's name two or three times in its search; the first (its library's proxy)
@@ -186,6 +192,13 @@ class DownloadTests(unittest.TestCase):
         # The same school's browser stays open.
         *_, closed = self.run_download([{"success": True}], [A, B], last=A["idp_entity_id"])
         self.assertEqual(closed, [])
+
+    def test_the_run_log_names_the_school_the_browser_is_signed_in_with(self):
+        # The browser kept 乙's sign-in (its profile in use): the PDF came through 乙's session, not the default 甲's.
+        result, *_ = self.run_download([{"success": True}], [A], last=B["idp_entity_id"])
+        self.assertEqual(result["artifacts"]["school"], "乙大学")
+        result, *_ = self.run_download([{"success": True}], [A], last="https://idp.unknown.example/idp")
+        self.assertNotIn("school", result.get("artifacts", {}))  # not a saved school: no name to give
 
     def test_a_browser_that_keeps_the_last_sign_in_ends_the_turns(self):
         # The second before_sign_in (the switch to 乙) finds the profile still in use: 乙 is not tried with 甲's session.

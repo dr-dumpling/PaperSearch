@@ -1,3 +1,7 @@
+import { handleJournalMetrics } from './handler.js';
+import { QueryJournalMetricsSchema } from './schemas.js';
+import type { ToolDefinition } from '../../registry/tools.js';
+
 export const QUERY_JOURNAL_METRICS_TOOL = {
   name: 'query_journal_metrics',
   description:
@@ -26,3 +30,13 @@ export const QUERY_JOURNAL_METRICS_TOOL = {
 };
 
 export const JOURNAL_METRICS_TOOLS = [QUERY_JOURNAL_METRICS_TOOL];
+
+/** The journal-metrics tool with its arguments (none given: {}) and handler (core/tools.ts collects it). */
+export const JOURNAL_METRICS_TOOL_DEFINITIONS = {
+  query_journal_metrics: {
+    tool: QUERY_JOURNAL_METRICS_TOOL,
+    schema: QueryJournalMetricsSchema,
+    argsOptional: true,
+    handle: async (args) => handleJournalMetrics(args),
+  },
+} satisfies Record<string, ToolDefinition>;

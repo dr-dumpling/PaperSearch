@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from paper_search_school import progress_reporter
+from paper_search_school.ui import progress_reporter
 from paper_search_school.engine.page_activity import PageActivity
 
 

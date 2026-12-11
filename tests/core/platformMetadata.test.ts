@@ -128,7 +128,24 @@ describe('platformMetadata', () => {
       'dblp',
       'acm',
       'usenix',
-      'openreview'
+      'openreview',
+      'ssrn',
+      'nber',
+      'engrxiv',
+      'techrxiv',
+      'chemrxiv',
+      'preprintsorg',
+      'researchsquare',
+      'osti',
+      'econbiz',
+      'eric',
+      'doaj',
+      'hal',
+      'osf',
+      'socarxiv',
+      'psyarxiv',
+      'edarxiv',
+      'lawarxiv'
     ]);
     expect(getCapabilityProfileSources('metadata_entitled')).toEqual([
       'webofscience',

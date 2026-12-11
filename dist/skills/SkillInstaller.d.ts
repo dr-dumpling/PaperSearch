@@ -106,10 +106,24 @@ export interface SkillDiffResult {
     statusCounts: Record<string, number>;
 }
 export declare const SKILL_TARGETS: SkillTarget[];
+/** The Skill as WorkBuddy's skill marketplace installed it. */
+export interface WorkBuddySkill {
+    path: string;
+    /** The PaperSearch version its SKILL.md names, when it names one. */
+    version?: string;
+}
+/**
+ * The Skill installed from WorkBuddy's skill marketplace (~/.workbuddy/skills/<name>/, its
+ * SKILL.md named papersearch), or undefined. Only read: WorkBuddy updates its own copy (the
+ * marketplace and its 技能自动更新), and PaperSearch never writes in WorkBuddy's folders.
+ */
+export declare function workBuddySkillCopy(root?: string): WorkBuddySkill | undefined;
 /** The targets used when none are named (setup's default, `skills status/update/diff`): the Skill's
  * installed copies, one target per directory, so an update never adds a copy next to one installed
  * another way (`npx skills add -g` keeps it in ~/.agents/skills and links ~/.claude/skills to it).
- * With no copy anywhere: ~/.agents/skills when it exists, else codex, claude and cursor. */
+ * With no copy anywhere: none when WorkBuddy has the Skill from its marketplace (an update from the
+ * progress capsule would otherwise install it for tools the user may not have, 2026-12-07), else
+ * ~/.agents/skills when it exists, else codex, claude and cursor. */
 export declare function defaultSkillTargetIds(root?: string): string[];
 export declare function parseSkillTargets(raw: string, root?: string): string[];
 export declare function describeSkillTargets(targetIds: string[], root?: string): Array<{

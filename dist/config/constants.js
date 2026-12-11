@@ -30,32 +30,6 @@ export const TIMEOUTS = {
     REPOSITORY_SEARCH: 10000
 };
 /**
- * Rate Limiting Configuration
- */
-export const RATE_LIMITS = {
-    /** Default requests per second */
-    DEFAULT_RPS: 1,
-    /** Conservative requests per second */
-    CONSERVATIVE_RPS: 0.5,
-    /** Aggressive requests per second (for high-limit APIs) */
-    AGGRESSIVE_RPS: 5,
-    /** Default burst capacity */
-    DEFAULT_BURST: 5
-};
-/**
- * Search Limits
- */
-export const SEARCH_LIMITS = {
-    /** Default number of results */
-    DEFAULT_RESULTS: 10,
-    /** Maximum results per request */
-    MAX_RESULTS: 100,
-    /** Maximum query length */
-    MAX_QUERY_LENGTH: 1000,
-    /** Maximum boolean operators in query */
-    MAX_BOOLEAN_OPERATORS: 10
-};
-/**
  * API Endpoints
  */
 export const API_ENDPOINTS = {
@@ -81,22 +55,4 @@ export const USER_AGENT = 'PaperSearch/0.4 (Academic Research Tool)';
  * Default mailto for Crossref polite pool
  */
 export const DEFAULT_MAILTO = process.env.CROSSREF_MAILTO || 'papersearch@example.com';
-/**
- * DOI validation pattern
- */
-export const DOI_PATTERN = /^10\.\d{4,}(\.\d+)*\/\S+$/;
-/**
- * Maximum DOI length
- */
-export const MAX_DOI_LENGTH = 256;
-export default {
-    TIMEOUTS,
-    RATE_LIMITS,
-    SEARCH_LIMITS,
-    API_ENDPOINTS,
-    USER_AGENT,
-    DEFAULT_MAILTO,
-    DOI_PATTERN,
-    MAX_DOI_LENGTH
-};
 //# sourceMappingURL=constants.js.map

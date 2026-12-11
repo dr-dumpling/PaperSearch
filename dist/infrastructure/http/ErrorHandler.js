@@ -60,6 +60,15 @@ export class ApiError extends Error {
     }
 }
 /**
+ * The message with what looks like a key masked (`key=…`, `token=…`, long runs of letters and
+ * digits); the rest stays readable. Masking the whole message made every such error unreadable.
+ */
+export function maskTokens(message) {
+    return String(message || '')
+        .replace(/((?:api[_-]?key|apikey|key|token|secret|password|auth)=)[^&\s]+/gi, '$1***')
+        .replace(/\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{24,}\b/g, token => maskSensitiveData(token));
+}
+/**
  * Error Handler class for unified error processing
  */
 export class ErrorHandler {
@@ -73,6 +82,9 @@ export class ErrorHandler {
      * Handle HTTP errors from axios or similar libraries
      */
     handleHttpError(error, operation) {
+        // Already this handler's own message (a source that reports, then catches and reports again).
+        if (error instanceof ApiError)
+            throw error;
         const status = error.response?.status;
         const responseMessage = this.extractErrorMessage(error);
         const url = error.config?.url;
@@ -170,7 +182,7 @@ export class ErrorHandler {
         // Generic message
         const prefix = `${this.platform} ${operation} failed`;
         const statusInfo = status ? ` (${status}${statusDesc ? ': ' + statusDesc : ''})` : '';
-        return `${prefix}${statusInfo}: ${maskSensitiveData(message)}`;
+        return `${prefix}${statusInfo}: ${maskTokens(message)}`;
     }
     /**
      * Sanitize URL for logging

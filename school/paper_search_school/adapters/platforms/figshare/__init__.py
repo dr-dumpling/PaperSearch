@@ -12,7 +12,7 @@ from urllib.parse import unquote, urlparse
 
 from ...base import SupplementLink
 from ....browser.watchdog import BrowserUnresponsive
-from ....entitlements import UserMarkedNoEntitlement
+from ....settings.entitlements import UserMarkedNoEntitlement
 
 _API = "https://api.figshare.com/v2"
 _MAX_RESOURCES = 5

@@ -14,30 +14,30 @@ export declare const ZoteroItemsSchema: z.ZodObject<{
     limit: z.ZodOptional<z.ZodNumber>;
 }, "strip", z.ZodTypeAny, {
     query?: string | undefined;
-    tag?: string | undefined;
-    trash?: boolean | undefined;
-    limit?: number | undefined;
     fulltext?: boolean | undefined;
-    dois?: string[] | undefined;
-    collection?: string | undefined;
-    subcollections?: boolean | undefined;
+    limit?: number | undefined;
     pmids?: string[] | undefined;
+    tag?: string | undefined;
+    dois?: string[] | undefined;
+    collections?: boolean | undefined;
+    collection?: string | undefined;
+    trash?: boolean | undefined;
+    subcollections?: boolean | undefined;
     missingPdf?: boolean | undefined;
     savedSearch?: string | undefined;
-    collections?: boolean | undefined;
 }, {
     query?: string | undefined;
-    tag?: string | undefined;
-    trash?: boolean | undefined;
-    limit?: number | undefined;
     fulltext?: boolean | undefined;
-    dois?: unknown;
-    collection?: string | undefined;
-    subcollections?: boolean | undefined;
+    limit?: number | undefined;
     pmids?: unknown;
+    tag?: string | undefined;
+    dois?: unknown;
+    collections?: boolean | undefined;
+    collection?: string | undefined;
+    trash?: boolean | undefined;
+    subcollections?: boolean | undefined;
     missingPdf?: boolean | undefined;
     savedSearch?: string | undefined;
-    collections?: boolean | undefined;
 }>;
 export declare const ZoteroSaveSchema: z.ZodObject<{
     folder: z.ZodOptional<z.ZodString>;
@@ -70,29 +70,29 @@ export declare const ZoteroSaveSchema: z.ZodObject<{
             title: z.ZodString;
         }, z.ZodTypeAny, "passthrough">>>;
     }, "strip", z.ZodTypeAny, {
-        title?: string | undefined;
         doi?: string | undefined;
         year?: string | undefined;
-        pdf?: string | undefined;
-        pmid?: string | undefined;
+        title?: string | undefined;
         supplements?: (string | {
             file: string;
             label?: string | undefined;
         })[] | undefined;
+        pdf?: string | undefined;
+        pmid?: string | undefined;
         cnki?: z.objectOutputType<{
             id: z.ZodString;
             title: z.ZodString;
         }, z.ZodTypeAny, "passthrough"> | undefined;
     }, {
-        title?: string | undefined;
         doi?: string | undefined;
         year?: string | undefined;
-        pdf?: string | undefined;
-        pmid?: string | undefined;
+        title?: string | undefined;
         supplements?: (string | {
             file: string;
             label?: string | undefined;
         })[] | undefined;
+        pdf?: string | undefined;
+        pmid?: string | undefined;
         cnki?: z.objectInputType<{
             id: z.ZodString;
             title: z.ZodString;
@@ -105,55 +105,55 @@ export declare const ZoteroSaveSchema: z.ZodObject<{
     metrics: z.ZodOptional<z.ZodBoolean>;
     dryRun: z.ZodOptional<z.ZodBoolean>;
 }, "strip", z.ZodTypeAny, {
-    metrics?: boolean | undefined;
     supplements?: boolean | undefined;
     folder?: string | undefined;
     papers?: {
-        title?: string | undefined;
         doi?: string | undefined;
         year?: string | undefined;
-        pdf?: string | undefined;
-        pmid?: string | undefined;
+        title?: string | undefined;
         supplements?: (string | {
             file: string;
             label?: string | undefined;
         })[] | undefined;
+        pdf?: string | undefined;
+        pmid?: string | undefined;
         cnki?: z.objectOutputType<{
             id: z.ZodString;
             title: z.ZodString;
         }, z.ZodTypeAny, "passthrough"> | undefined;
     }[] | undefined;
-    dois?: string[] | undefined;
-    collection?: string | undefined;
     pmids?: string[] | undefined;
     tags?: string[] | undefined;
-    existingPdf?: "skip" | "add" | undefined;
-    dryRun?: boolean | undefined;
-}, {
+    dois?: string[] | undefined;
+    collection?: string | undefined;
     metrics?: boolean | undefined;
+    dryRun?: boolean | undefined;
+    existingPdf?: "skip" | "add" | undefined;
+}, {
     supplements?: boolean | undefined;
     folder?: string | undefined;
     papers?: {
-        title?: string | undefined;
         doi?: string | undefined;
         year?: string | undefined;
-        pdf?: string | undefined;
-        pmid?: string | undefined;
+        title?: string | undefined;
         supplements?: (string | {
             file: string;
             label?: string | undefined;
         })[] | undefined;
+        pdf?: string | undefined;
+        pmid?: string | undefined;
         cnki?: z.objectInputType<{
             id: z.ZodString;
             title: z.ZodString;
         }, z.ZodTypeAny, "passthrough"> | undefined;
     }[] | undefined;
-    dois?: unknown;
-    collection?: string | undefined;
     pmids?: unknown;
     tags?: unknown;
-    existingPdf?: "skip" | "add" | undefined;
+    dois?: unknown;
+    collection?: string | undefined;
+    metrics?: boolean | undefined;
     dryRun?: boolean | undefined;
+    existingPdf?: "skip" | "add" | undefined;
 }>;
 export declare const ZoteroEditSchema: z.ZodObject<{
     action: z.ZodEnum<["update", "tag", "note", "collect", "uncollect", "trash", "restore", "metrics", "create_collection", "rename_collection", "move_collection"]>;
@@ -168,27 +168,27 @@ export declare const ZoteroEditSchema: z.ZodObject<{
     parent: z.ZodOptional<z.ZodString>;
     dryRun: z.ZodOptional<z.ZodBoolean>;
 }, "strip", z.ZodTypeAny, {
-    action: "update" | "tag" | "note" | "collect" | "uncollect" | "trash" | "restore" | "metrics" | "create_collection" | "rename_collection" | "move_collection";
-    items?: string[] | undefined;
+    action: "tag" | "note" | "metrics" | "update" | "collect" | "uncollect" | "trash" | "restore" | "create_collection" | "rename_collection" | "move_collection";
     name?: string | undefined;
-    item?: string | undefined;
-    add?: string[] | undefined;
     text?: string | undefined;
     fields?: Record<string, string> | undefined;
+    items?: string[] | undefined;
+    item?: string | undefined;
     parent?: string | undefined;
     collection?: string | undefined;
+    add?: string[] | undefined;
     dryRun?: boolean | undefined;
     remove?: string[] | undefined;
 }, {
-    action: "update" | "tag" | "note" | "collect" | "uncollect" | "trash" | "restore" | "metrics" | "create_collection" | "rename_collection" | "move_collection";
-    items?: unknown;
+    action: "tag" | "note" | "metrics" | "update" | "collect" | "uncollect" | "trash" | "restore" | "create_collection" | "rename_collection" | "move_collection";
     name?: string | undefined;
-    item?: string | undefined;
-    add?: unknown;
     text?: string | undefined;
     fields?: Record<string, string | number> | undefined;
+    items?: unknown;
+    item?: string | undefined;
     parent?: string | undefined;
     collection?: string | undefined;
+    add?: unknown;
     dryRun?: boolean | undefined;
     remove?: unknown;
 }>;
@@ -220,14 +220,14 @@ export declare const ZoteroExportSchema: z.ZodObject<{
     output: z.ZodOptional<z.ZodString>;
 }, "strip", z.ZodTypeAny, {
     format: string;
-    items?: string[] | undefined;
     output?: string | undefined;
+    items?: string[] | undefined;
     collection?: string | undefined;
     style?: string | undefined;
 }, {
-    items?: unknown;
-    format?: string | undefined;
     output?: string | undefined;
+    format?: string | undefined;
+    items?: unknown;
     collection?: string | undefined;
     style?: string | undefined;
 }>;

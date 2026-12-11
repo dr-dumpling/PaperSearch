@@ -1,6 +1,7 @@
 import type { CapabilityProfile } from "../capability-profile/index.js";
-import type { SkillDiffResult, SkillLocation } from "../skills/index.js";
+import type { SkillDiffResult, SkillLocation, WorkBuddySkill } from "../skills/index.js";
 import { isNewerVersion } from "../skills/autoSync.js";
+import { environmentOverridesSaid } from "../config/index.js";
 
 interface DoctorReportInput {
   config: {
@@ -12,26 +13,43 @@ interface DoctorReportInput {
       configured: boolean;
       source: string;
       value: string;
+      savedButOverridden?: string;
     }>;
+    /** Keys whose saved value the shell's environment wins over (ConfigService.environmentOverrides). */
+    environmentOverrides?: string[];
   };
   capabilityProfile: CapabilityProfile;
   platformStatus: any;
   school?: { installed: boolean; complete: boolean; enabled: boolean; notes: string[] };
   /** ``version``: this command's, which a newer Skill copy is told apart from. */
-  skills?: { autoUpdate: boolean; locations: SkillLocation[]; error?: string; version?: string };
+  skills?: { autoUpdate: boolean; locations: SkillLocation[]; workbuddy?: WorkBuddySkill; error?: string; version?: string };
   /** The PaperSearch copies on the PATH (selfUpdate.installedCopies): more than one is said. */
   copies?: Array<{ command: string; version: string; root?: string }>;
+  /** Installed with WorkBuddy's own Node.js: the note saying it works in WorkBuddy alone. */
+  workBuddyNode?: string;
+  /** Its move to the system's Node.js: WorkBuddy's npm, and the system's when there is one (workbuddy.ts). */
+  workBuddyMove?: { workBuddyNpm: string; systemNpm?: string; systemNodeVersion?: string };
+  /** Running from a source checkout (config/sourceCheckout.ts): where, and which of its switches were turned on by hand. */
+  sourceCheckout?: { path: string; on: string[] };
+  /** How search and open downloads connect (cli.ts networkReport). */
+  network?: { route: "direct" | "proxy"; proxy?: string; from?: string; noProxy?: boolean; unreachable?: string[] };
 }
 
 export function renderDoctorTextReport(report: DoctorReportInput): string {
   const lines = [
     "PaperSearch Doctor",
     "",
+    ...(report.sourceCheckout ? [sourceCheckoutLine(report.sourceCheckout), ""] : []),
     `Config: ${report.config.path}`,
     `Configured keys: ${report.config.configured}`,
     `Missing keys: ${report.config.missing.length}`,
+    ...(report.config.environmentOverrides?.length ? [environmentOverridesSaid(report.config.environmentOverrides)!] : []),
     "",
   ];
+
+  if (report.network) {
+    lines.push(networkLine(report.network), "");
+  }
 
   if (report.school) {
     const extension = report.school;
@@ -44,6 +62,15 @@ export function renderDoctorTextReport(report: DoctorReportInput): string {
 
   if (report.skills) {
     lines.push(...renderSkillLines(report.skills), "");
+  }
+
+  if (report.workBuddyNode) {
+    const move = report.workBuddyMove;
+    lines.push(report.workBuddyNode);
+    if (move?.systemNpm) lines.push(`  系统的 npm：${move.systemNpm}（Node.js ${move.systemNodeVersion ?? "?"}）`);
+    else if (move) lines.push("  这台电脑上没有 WorkBuddy 以外的 Node.js 22 或更新版本。");
+    if (move?.workBuddyNpm) lines.push(`  WorkBuddy 的 npm：${move.workBuddyNpm}`);
+    lines.push("");
   }
 
   // Two copies update apart, and the older one takes the school extension back to its version (2026-11-21).
@@ -63,7 +90,8 @@ export function renderDoctorTextReport(report: DoctorReportInput): string {
   if (configuredEntries.length > 0) {
     lines.push("Configured:");
     for (const entry of configuredEntries) {
-      lines.push(`- ${entry.key}: ${entry.value} (${entry.source})`);
+      lines.push(`- ${entry.key}: ${entry.value} (${entry.source}${entry.savedButOverridden !== undefined
+        ? `, over the saved ${entry.savedButOverridden}` : ""})`);
     }
     lines.push("");
   }
@@ -165,7 +193,7 @@ function renderSkillLines(
   const lines = ["Agent Skill（paper-search）："];
   if (skills.error) {
     lines.push(`  检查出错：${skills.error}`);
-  } else if (skills.locations.length === 0) {
+  } else if (skills.locations.length === 0 && !skills.workbuddy) {
     lines.push(
       "  还没有给 AI 工具安装：运行 paper-search setup，或 paper-search skills update --targets <工具>（claude、codex、cursor 等）",
     );
@@ -175,6 +203,16 @@ function renderSkillLines(
       `  ${location.path}（${location.targets.join("、")}）：${skillLocationState(location, skills.version)}`,
     );
   }
+  if (skills.workbuddy) {
+    const { path, version } = skills.workbuddy;
+    lines.push(
+      isNewerVersion(version, skills.version)
+        ? `  ${path}（WorkBuddy）：PaperSearch 有新版本 ${version}，本机版本为 ${skills.version}，请运行 npm install -g papersearch@latest 更新`
+        : `  ${path}（WorkBuddy）：${version ? `${version}，` : ""}由 WorkBuddy 更新`,
+    );
+  }
+  // WorkBuddy's copy alone: it follows WorkBuddy, not the command line.
+  if (skills.workbuddy && skills.locations.length === 0) return lines;
   lines.push(
     skills.autoUpdate
       // Named as the Skill's: read under "please update", "自动更新" seemed to say PaperSearch updates itself (user, 2026-11-11).
@@ -211,3 +249,20 @@ function countBy<T>(
   }
   return counts;
 }
+
+/** 联网方式: one line saying how search and open downloads connect (user 2026-12-07). */
+export function networkLine(network: NonNullable<DoctorReportInput["network"]>): string {
+  const skipped = network.unreachable?.length ? `；本机代理 ${network.unreachable.join("、")} 连不上，这次没用` : "";
+  if (network.route === "direct") return `联网方式：直连（没有设代理；代理软件开着 TUN 时会经过它${skipped}）`;
+  const from = network.from?.startsWith("config ")
+    ? ` PaperSearch 设置 ${network.from.slice(7)}`
+    : `环境变量 ${network.from?.replace(/^environment /, "") ?? ""}`;
+  return `联网方式：经代理 ${network.proxy}（来自${from}${network.noProxy ? "；NO_PROXY 里的网站和本机地址直连" : ""}${skipped}）`;
+}
+
+/** 开发版: a source checkout, which changes nothing installed by default (user 2026-12-07). */
+export function sourceCheckoutLine(checkout: NonNullable<DoctorReportInput["sourceCheckout"]>): string {
+  const on = checkout.on.length ? `；已手动打开 ${checkout.on.join("、")}` : "";
+  return `开发版（从源码目录运行：${checkout.path}）：默认不自动更新 Skill 和桌面扩展、不提示新版本${on}`;
+}
+

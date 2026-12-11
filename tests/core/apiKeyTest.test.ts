@@ -28,6 +28,15 @@ describe("testing an API key against its service", () => {
     expect((await testApiKey("CORE_API_KEY", { CORE_API_KEY: " " }, offline)).status).toBe("missing");
   });
 
+  it("tests a Sciverse token on its field catalog, read-only, with the token as a bearer", async () => {
+    const taken = answering(200, { fields: [] });
+    expect((await testApiKey("SCIVERSE_API_TOKEN", { SCIVERSE_API_TOKEN: "sv" }, taken.get)).status).toBe("valid");
+    expect(taken.calls[0][0]).toBe("https://api.sciverse.space/meta-catalog");
+    expect(taken.calls[0][1].headers.Authorization).toBe("Bearer sv");
+    expect((await testApiKey("SCIVERSE_API_TOKEN", { SCIVERSE_API_TOKEN: "sv" }, answering(401).get)).status).toBe("invalid");
+    expect((await testApiKey("SCIVERSE_API_TOKEN", { SCIVERSE_API_TOKEN: "sv" }, answering(429).get)).status).toBe("limited");
+  });
+
   it("reads the answer of services that say it in the body", async () => {
     const refused = await testApiKey("EASYSCHOLAR_KEY", { EASYSCHOLAR_KEY: "k" }, answering(200, { code: 40001, msg: "secretKey无效" }).get);
     expect(refused).toMatchObject({ status: "invalid", message: "被拒绝：key 不对，或已失效（secretKey无效）" });

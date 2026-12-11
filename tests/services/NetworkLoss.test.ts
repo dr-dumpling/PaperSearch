@@ -141,12 +141,29 @@ describe("a batch without network", () => {
     expect([calls, result.items[0].attempts.at(-1)?.code]).toEqual([2, "publisher_unreachable"]);
   });
 
+  it("does a paper whose publisher showed its own outage page once more after the same wait", async () => {
+    // IEEE Xplore's "temporarily unavailable" page (review 2026-12-08): the publisher's, tried again like a site not answering.
+    const answers: DownloadTierResult[] = [
+      { status: "error", code: "publisher_temporarily_unavailable", message: "IEEE Xplore is temporarily unavailable" }, OK];
+    const pauses: number[] = [];
+    const lines: string[] = [];
+    let schoolCalls = 0;
+    const result = await downloadBatch({} as never, { items: [{ doi: "10.1109/outage" }], savePath: root, mode: "entitled_only" },
+      undefined, (line) => lines.push(line), () => [
+        { id: "entitled_access", stage: "entitled_access", run: async () => answers[Math.min(schoolCalls++, answers.length - 1)] },
+      ], async (ms) => { pauses.push(ms); }, async () => true);
+    expect([result.items[0].status, schoolCalls]).toEqual(["ok", 2]);
+    expect(pauses).toContain(SITE_AGAIN_MS);
+    expect(lines).toContain(`[批量] 出版社网站暂时停止服务（它自己的维护或故障页面）：${SITE_AGAIN_MS / 1000} 秒后重下这一篇`);
+  });
+
   it("tells the backend's word and a stage's unreachable host apart", () => {
     expect(networkSigns({ status: "error", attempts: [{ stage: "entitled_access", status: "error", code: "network_unavailable", message: "" }] })).toBe("lost");
     expect(networkSigns({ status: "ok", attempts: [], supplements: [{ label: "", status: "failed", reason: "network_unavailable" }] })).toBe("lost");
     expect(networkSigns({ status: "error", attempts: [{ stage: "fulltext", status: "error", message: "PubMed Central did not answer: fetch failed" }] })).toBe("suspect");
     expect(networkSigns({ status: "error", attempts: [{ stage: "unpaywall", status: "error", message: "HTTP 403" }] })).toBeUndefined();
     expect(networkSigns({ status: "error", attempts: [{ stage: "entitled_access", status: "error", code: "publisher_unreachable", message: "" }] })).toBe("site");
+    expect(networkSigns({ status: "error", attempts: [{ stage: "entitled_access", status: "error", code: "publisher_temporarily_unavailable", message: "" }] })).toBe("site");
     // A supplementary file not answered is not worth the paper again.
     expect(networkSigns({ status: "ok", attempts: [], supplements: [{ label: "", status: "failed", reason: "publisher_unreachable" }] })).toBeUndefined();
   });

@@ -391,7 +391,6 @@
   "学校登录页的表单不明确（有几个密码框），没有自动填写：请在浏览器窗口完成机构登录": "The school's form is unclear (several password boxes), nothing filled in: sign in in the browser",
   "已自动填写并提交，但学校没有说账号是否正确（可能是学校服务器出错或网络问题）：请在浏览器窗口检查，需要的话自己登录": "Filled in and sent, but the school did not say if it was right (server or network trouble?): check the browser",
   "学校登录页的证书有问题（过期或不受信任），没有自动填写：请确认是学校的网站后，在浏览器窗口完成机构登录": "The school's page has a bad certificate (expired or untrusted), nothing filled in: check the site, then sign in",
-  "这所学校一小时内自动填写的次数已满，这次没有填写：请在浏览器窗口完成机构登录": "This school's hourly fill-ins are used up, nothing filled in: sign in in the browser",
   "这所学校已摸底，会自动登录": "Surveyed: signs in by itself",
   "学校登录页要输入图片验证码，请在浏览器窗口完成": "Picture code needed: finish it in the browser",
   "学校登录页要拖动滑块拼图，请在浏览器窗口完成": "Slider puzzle needed: finish it in the browser",
@@ -822,7 +821,9 @@
   "浏览器被占用": "Browser in use",
   "密码被学校拒绝": "Password rejected",
   "账号被锁或密码过期": "Locked or expired",
+  "没认出的人机验证": "Unrecognized bot check",
   "被网站拦截": "Blocked by site",
+  "附录仓储拒绝访问": "Supplement host refused",
   "知网里没检索到": "Not found on CNKI",
   "只有 CAJ 格式": "CAJ only",
   "换成中国大陆网络再试": "Retry from mainland China",
@@ -831,6 +832,7 @@
   "达到每小时下载上限": "Hourly limit reached",
   "网站不提供学校登录": "No school login offered",
   "网站没有 PDF": "No PDF on the site",
+  "网站给的不是 PDF": "Web page, not a PDF",
   "网站暂未适配": "Site not adapted yet",
   "附录暂未适配": "Files not adapted yet",
   "拿错 PDF": "Wrong PDF",
@@ -949,7 +951,43 @@
   "未开启 · 需把 Zotero 升级到 10": "Off · update Zotero to 10 or later",
   "把 Zotero 升级到 10 或更高版本": "Update Zotero to version 10 or later",
   "更新内容": "What's new",
-  "完整说明": "Full notes"
+  "完整说明": "Full notes",
+  "检索论文、查施引和参考文献": "Search, citations, references",
+  "搜正文片段（推荐配置）": "Snippets (recommended)",
+  "更准，覆盖全学科": "More precise, all fields",
+  "补充更多正文片段，申请较麻烦，可不填": "More snippets; slow to get, optional",
+  "学校没有权限": "No school access",
+  "浏览器被关或占用": "Browser closed or busy",
+  "学校账号有问题": "School account issue",
+  "网站出错": "Site error",
+  "学校登录已过期": "School login expired",
+  "查不到这篇": "Paper not found",
+  "没拿到 PDF": "Didn't get the PDF",
+  "PDF 待核对": "PDF to check",
+  "中途卡住": "Stuck midway",
+  "网页没有全文": "No full text on page",
+  "图或表没取到": "Figures/tables missing",
+  "首页没认出这篇": "First page doesn't match",
+  "缺密钥": "Key missing",
+  "连不上 Pro 的服务器": "Can't reach Pro server",
+  "网站没给表格": "site sent no table",
+  "超时": "timed out",
+  "请求出错": "request failed",
+  "页面上没有表格链接": "no table link on page",
+  "时间用完": "out of time",
+  "无编号的表": "unlabelled table",
+  "设置文件读不出来，没有保存": "Settings unreadable; not saved",
+  "设置文件正被另一个程序写入": "Settings busy in another program",
+  "不参与换校": "Not switched to",
+  "本批": "this batch",
+  "这次不自动填写": "No auto-fill this time",
+  "这次不自动填写学校账号": "Account not auto-filled",
+  "未安装 Pro": "Pro not installed",
+  "Pro 离线太久": "Pro offline too long",
+  "Pro 需要激活": "Pro needs activation",
+  "Pro 需要更新": "Pro needs an update",
+  "自动登录已关，这次不填写账号": "Auto sign-in off: nothing filled in",
+  "自动登录关着，这次没有填写账号；打开自动登录再测": "Auto sign-in off: nothing filled in; turn it on and retest"
  },
  "patterns": [
   [
@@ -1455,6 +1493,34 @@
   [
    "^(.+) · 需要升级$",
    "$1 · update needed"
+  ],
+  [
+   "^(.+) (\\d{1,2}:\\d{2}) 继续$",
+   "$1 resumes $2"
+  ],
+  [
+   "^终止整个下载任务？剩下的 (\\d+) 篇不再下载。$",
+   "Stop the whole task? The $1 left won't run."
+  ],
+  [
+   "^PDF 待核对 (\\d+) 篇$",
+   "PDF to check: $1"
+  ],
+  [
+   "^缺表 (.+)$",
+   "Tables missing: $1"
+  ],
+  [
+   "^网站答 (\\d{3})$",
+   "site answered $1"
+  ],
+  [
+   "^需小于其他页面最多等的 (\\d+) 秒$",
+   "Must be under the other pages' wait, $1 s"
+  ],
+  [
+   "^每篇只等 (\\d+) 秒，点击后照常等你$",
+   "$1 s a paper; click to wait as usual"
   ]
  ]
 }

@@ -11,6 +11,8 @@
  *   when that publisher alone has papers left does the batch wait for it.
  * - Papers come in at any time (the open-access lane hands over those it missed).
  * - One publisher: its DOI prefix, those of one publisher joined by the backend's table of publishers' prefixes.
+ * - A paper that cannot start now (``startable``: its DOI downloading in another window) waits; the window takes the
+ *   publisher's next paper, or another publisher's.
  *
  * Both numbers 1 is the batch as before, one paper after another. This file holds the rules alone (no browser, no
  * backend); download/batch/batch.ts runs the windows.
@@ -22,8 +24,6 @@ export interface ParallelSetting {
     /** 同一出版社: papers of one publisher at once. */
     perPublisher: number;
 }
-/** Serial: one paper after another. */
-export declare const SERIAL: ParallelSetting;
 /** Whether ``setting`` lets more than one paper run at once. */
 export declare function isParallel(setting: ParallelSetting | undefined): boolean;
 /** A setting as the backend said it: whole numbers of at least 1, else serial's 1. */
@@ -36,15 +36,17 @@ export declare function publisherKey(doi: string | undefined, prefixes?: Readonl
 /**
  * The batch's browser lane under the rules above: papers added as they come, taken by the windows, done.
  * ``pick``: which of a publisher's waiting papers a window takes (the first, unless told otherwise).
+ * ``startable``: whether a waiting paper may start now; one that may not stays waiting, its place kept.
  */
 export declare class WindowPlan<T> {
     readonly setting: ParallelSetting;
     private readonly keyOf;
     private readonly now;
     private readonly pick;
+    private readonly startable;
     private readonly publishers;
     private seen;
-    constructor(setting: ParallelSetting, keyOf: (item: T) => string, now?: () => number, pick?: (waiting: T[], key: string) => number);
+    constructor(setting: ParallelSetting, keyOf: (item: T) => string, now?: () => number, pick?: (waiting: T[], key: string) => number, startable?: (item: T) => boolean);
     private publisher;
     /** A paper to download; ``first``: ahead of its publisher's others (one going on after a pause). */
     add(item: T, first?: boolean): void;
@@ -70,7 +72,8 @@ export declare class WindowPlan<T> {
      * The next paper for a window set free, with ``open`` windows downloading now (the one asking not among them): of the
      * publishers with papers waiting, fewer windows than 同一出版社 and not held by their hourly limit, the one with the
      * most papers waiting (the first come for a tie). A publisher none of whose papers is running is taken only while
-     * fewer than 不同出版社 publishers are. None when the windows are as many as ``target`` allows, or none such is left.
+     * fewer than 不同出版社 publishers are; one whose waiting papers none may start now (``startable``) is passed over.
+     * None when the windows are as many as ``target`` allows, or none such is left.
      */
     take(open?: number): {
         item: T;
@@ -84,6 +87,11 @@ export declare class WindowPlan<T> {
     limit(key: string, until: number): void;
     /** The limit lifted at once (the settings' 马上生效 with a limit raised, or none). */
     lift(key: string): void;
+    /** The publishers with papers waiting that their hourly limit holds now, and until when, the first to go first. */
+    hourlyHolds(): Array<{
+        key: string;
+        until: number;
+    }>;
     /**
      * Papers wait and none can start only because their publishers are at their hourly limit, no window downloading:
      * the publisher whose hour ends first, and when. The batch waits for it then, and only then (the rules above).

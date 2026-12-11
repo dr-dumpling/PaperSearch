@@ -78,11 +78,21 @@ export declare function markdownBlocked(pro?: MarkdownPro | undefined): {
     code: string;
     message: string;
 } | undefined;
-/** Where the backend finds Pro's school sign-in (school/paper_search_school/school_login.py). */
+/** Where the backend finds Pro's school sign-in (school/paper_search_school/schools/school_login.py). */
 export declare const SCHOOL_LOGIN_ENV = "PAPER_SEARCH_PRO_SCHOOL_LOGIN";
-/** Maintainers testing a school Pro lists as still being tested. */
-export declare const SCHOOL_LOGIN_TRIAL_ENV = "PAPER_SEARCH_SCHOOL_LOGIN_TRIAL";
 export declare const SCHOOL_LOGIN_API = 1;
+/**
+ * For the backend and its windows: why Pro's school sign-in is not given to it this time (a code: markdown_pro_required,
+ * markdown_pro_offline, markdown_pro_key_required …, school_login_api), set only while schools have their auto sign-in
+ * on (settings audit, 2026-12-11: it stopped without a word).
+ */
+export declare const SCHOOL_LOGIN_OFF_ENV = "PAPER_SEARCH_PRO_SCHOOL_LOGIN_OFF";
+/**
+ * Pro's school sign-in left out this time while schools have their account saved with auto sign-in on (Pro not
+ * installed, its access lapsed: offline past its grace, expired; another interface): the line saying so, for the
+ * command's output and a batch's first lines; undefined otherwise, or before prepareProSchoolLogin.
+ */
+export declare function proSchoolLoginNotice(): string | undefined;
 /**
  * Pro's school sign-in, for the backend this command starts: its package (the general rules, its
  * schools by federation) written into Pro's folder as ``school/`` when it changed, and its entry

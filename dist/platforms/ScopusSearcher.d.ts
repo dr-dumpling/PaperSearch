@@ -13,6 +13,8 @@
  */
 import { PaperSource, SearchOptions, DownloadOptions, PlatformCapabilities } from "./PaperSource.js";
 import { Paper } from "../models/Paper.js";
+/** The years as Scopus's query takes them: `PUBYEAR = 2020`, or the years after one before the range and before one after it. */
+export declare function scopusYears(year?: string): string;
 export declare class ScopusSearcher extends PaperSource {
     private client;
     private rateLimiter;

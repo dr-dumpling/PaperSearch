@@ -24,7 +24,7 @@ from uuid import UUID, uuid4
 from weakref import WeakKeyDictionary
 
 from .watchdog import BrowserUnresponsive, CallAbandoned, call_limit, operation_remaining
-from ..entitlements import UserMarkedNoEntitlement
+from ..settings.entitlements import UserMarkedNoEntitlement
 
 _OBSERVERS = WeakKeyDictionary()
 _ACTIVE = {}
@@ -230,8 +230,8 @@ class BrowserPreview:
 
 
 def enable(context, directory: str | Path) -> BrowserPreview:
-    from .. import progress_reporter
-    from ..progress_status import normalize_identifier
+    from ..ui import progress_reporter
+    from ..ui.progress_status import normalize_identifier
     identity = progress_reporter.read_state()
     if (identity.get('owner_pid') != os.getpid()
             or normalize_identifier(identity.get('current')) is None):
@@ -290,8 +290,8 @@ def pause(context):
 
 def snapshot(directory: str | Path, run_id: str, identifier: str) -> dict:
     """A requested run can return a clearly labelled retained or stale view."""
-    from ..progress_status import normalize_identifier, snapshot as progress_snapshot
-    from ..progress_reporter import read_snapshot
+    from ..ui.progress_status import normalize_identifier, snapshot as progress_snapshot
+    from ..ui.progress_reporter import _pid_alive, read_snapshot
     run_id = str(UUID(run_id))
     identifier = normalize_identifier(identifier)
     if identifier is None:
@@ -321,7 +321,9 @@ def snapshot(directory: str | Path, run_id: str, identifier: str) -> dict:
             return output
         status = 'browser_closed' if packet.get('browser_closed') is True else 'stale'
         if status != 'browser_closed' and progress['status'] == 'running' and age <= 10:
-            os.kill(packet['owner_pid'], 0)
+            # Not os.kill(pid, 0): on Windows signal 0 is CTRL_C_EVENT, a Ctrl+C to the whole console group.
+            if not _pid_alive(packet['owner_pid']):
+                raise ProcessLookupError(packet['owner_pid'])
             status = 'available'
         output.update(status=status, age_seconds=round(age, 1), observed_at=packet['observed_at'])
         pages = []
@@ -357,7 +359,7 @@ def default_directory(config: dict | None = None) -> Path:
     configured = (config or {}).get("browser_preview_dir")
     if configured:
         return Path(configured)
-    from ..config import DATA_DIR
+    from ..settings.config import DATA_DIR
     return DATA_DIR / "previews"
 
 
@@ -393,7 +395,7 @@ def ensure_enabled(context, config: dict | None = None):
         existing = _OBSERVERS.get(context) if context is not None else None
         enabled = config.get("browser_preview") is not False
         if existing is not None:
-            from .. import progress_reporter
+            from ..ui import progress_reporter
             identity = progress_reporter.read_state() or {}
             if (enabled and existing.run_id == identity.get("run_id")
                     and existing.identifier == str(identity.get("current") or "").lower()):
@@ -417,7 +419,7 @@ def ensure_enabled(context, config: dict | None = None):
 def latest_snapshot(config: dict | None = None, run_id: str | None = None,
                     identifier: str | None = None) -> dict:
     """Snapshot for the given run, or for the current/most recent task."""
-    from ..progress_reporter import read_snapshot
+    from ..ui.progress_reporter import read_snapshot
     if not run_id or not identifier:
         state, _reason = read_snapshot()
         state = state or {}

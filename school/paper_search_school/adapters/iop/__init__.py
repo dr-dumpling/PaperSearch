@@ -88,7 +88,7 @@ FULLTEXT_IMAGES_JS = """() => {
 # (#references-wrapper) fetches them from /references/article/<DOI> when opened (the
 # site's article.scripts.min.js, 4.45.0). Before the page is read the same list is fetched
 # from the article page (same origin, the session's cookies, 8 s; the page read has 50 s,
-# batch_capture.FULLTEXT_READ_SEC) and put into the panel, marked
+# FulltextReader.FULLTEXT_READ_SEC) and put into the panel, marked
 # data-papersearch-references, when it is the list (its [data-toolbar-content=references]
 # or li[data-reference]; not a challenge or an error page). Without it the converter
 # writes the references from the page's citation_reference tags.
@@ -128,7 +128,7 @@ class IOPAdapter(PublisherAdapter):
         # "IOPscience::.. Error!": five subscription articles of a resumed batch, each then went
         # through the PDF and the login to 没取到 PDF; the same pages opened normally later
         # (Windows, 2026-11-25).
-        title = self.d._title(page)
+        title = self.ctx.webpage.controls.title(page)
         return title if title.lower() == "iopscience::.. error!" else ""
 
     def supplements_page_urls(self, doi: str) -> list[str]:
@@ -137,14 +137,14 @@ class IOPAdapter(PublisherAdapter):
     def supplement_links(self, page: Any, doi: str) -> list[SupplementLink] | None:
         return supplement_links_from_page(page.evaluate(_SUPPLEMENT_ROWS_JS), str(page.url), doi)
 
-    def open_institution_entry(self, page: Any, result: Any) -> bool | None:
+    def open_institution_entry(self, page: Any, result: Any, login: Any) -> bool | None:
         current_url = str(getattr(page, "url", "") or "")
         host = (urlparse(current_url).hostname or "").lower()
         if host == "openathens.net" or host.endswith(".openathens.net"):
             return None  # a federation page: the engine clicks nothing there
         if "iopscience.iop.org/article/" not in current_url.lower():
             return None
-        text = self.d._body_text(page, 5_000).lower()
+        text = self.ctx.webpage.controls.body_text(page, 5_000).lower()
         offered = "access this article" in text or "access through your institution" in text
         # An accepted manuscript's page has no access box, its PDF still needs the
         # institution's login (Physics in Medicine & Biology, 2026-11-08). Once per
@@ -160,9 +160,9 @@ class IOPAdapter(PublisherAdapter):
         try:
             open_page(page, signin_url, timeout_ms=30_000)
             if result is not None:
-                self.d._event(result, "sso_entry_clicked", signin_url)
+                self.ctx.article.events.event(result, "sso_entry_clicked", signin_url)
             return True
         except Exception as exc:
             if result is not None:
-                self.d._event(result, "sso_entry_error", f"{type(exc).__name__}: {exc}")
+                self.ctx.article.events.event(result, "sso_entry_error", f"{type(exc).__name__}: {exc}")
             return None  # the generic entries are tried next

@@ -48,6 +48,8 @@ export interface SchoolBatchSupport {
     progressHeldWait?: boolean;
     /** school_batch_progress declares ``later`` and ``switch_to`` (the papers held for a later try, the next school). */
     progressLater?: boolean;
+    /** school_batch_progress declares ``hourly`` (the batch waits for publishers' hourly limits, with 终止). */
+    progressHourly?: boolean;
     /** school_batch_papers exists (the papers behind the window's 成功, 失败 and 剩余). */
     papersTool?: boolean;
     /** school_keep_session exists (a batch's wait keeps the publisher's session alive). */

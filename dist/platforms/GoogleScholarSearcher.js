@@ -11,7 +11,7 @@ import * as path from 'path';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
 import { PaperFactory } from '../models/Paper.js';
-import { PaperSource } from './PaperSource.js';
+import { PaperSource, yearRange } from './PaperSource.js';
 import { TIMEOUTS } from '../config/constants.js';
 import { logDebug } from '../utils/Logger.js';
 import { ApiError, ErrorHandler } from '../infrastructure/http/ErrorHandler.js';
@@ -36,7 +36,7 @@ const SCHOLAR_CHALLENGE_PATTERNS = [
     /(?:g-recaptcha|hcaptcha|gs_captcha|captcha-form)/i,
     /\/sorry(?:\/|\?)/i
 ];
-const SCHOLAR_BLOCKED_MESSAGE = 'Google Scholar returned an anti-bot challenge (CAPTCHA or unusual-traffic page). ' +
+const SCHOLAR_BLOCKED_MESSAGE = 'Google Scholar returned an anti-bot challenge (CAPTCHA, unusual-traffic or "Verifying…" page). ' +
     'Wait before retrying or configure GOOGLE_SCHOLAR_PROXY_URL with an authorized proxy.';
 const SCHOLAR_RATE_LIMIT_MESSAGE = 'Google Scholar rate-limited the request (HTTP 429). Wait before retrying; ' +
     'if it persists, use another source or an authorized separate egress.';
@@ -177,10 +177,14 @@ export class GoogleScholarSearcher extends PaperSource {
             as_sdt: '0,5', // 包括文章和引用
             as_vis: '1' // 排除引用，只显示学术论文
         };
-        // 添加年份过滤
-        if (options.yearLow || options.yearHigh) {
-            params.as_ylo = options.yearLow || '';
-            params.as_yhi = options.yearHigh || '';
+        // 添加年份过滤：search_google_scholar 给 yearLow/yearHigh，`search --year` 给 year（2020、2018-2022、2018-）。
+        // 原来只认前者，--year 被忽略（PR #7，2026-12-07）。
+        const years = options.yearLow || options.yearHigh ? undefined : yearRange(options.year);
+        const yearLow = options.yearLow || years?.[0];
+        const yearHigh = options.yearHigh || years?.[1];
+        if (yearLow || yearHigh) {
+            params.as_ylo = yearLow || '';
+            params.as_yhi = yearHigh || '';
         }
         // 添加作者过滤
         if (options.author) {
@@ -321,7 +325,9 @@ export class GoogleScholarSearcher extends PaperSource {
             response?.config?.url ||
             value?.config?.url ||
             '';
-        return this.isChallengePage(body) || /\/sorry(?:\/|\?)/i.test(String(responseUrl));
+        // /sorry/: the unusual-traffic page; /sgsync: Google's "Verifying…" page, which only a browser running its script
+        // passes (a search from the Mac, 2026-12-08, was reported as "the result layout may have changed").
+        return this.isChallengePage(body) || /\/(?:sorry|sgsync)(?:\/|\?)/i.test(String(responseUrl));
     }
     isRetryableStatus(status) {
         return typeof status === 'number' && [408, 429, 500, 502, 503, 504].includes(status);
@@ -533,7 +539,7 @@ export class GoogleScholarSearcher extends PaperSource {
                 authors,
                 abstract: this.cleanText(abstract),
                 doi: '', // Google Scholar通常不直接提供DOI
-                publishedDate: year ? new Date(year, 0, 1) : null,
+                publishedDate: year ? new Date(Date.UTC(year, 0, 1)) : null,
                 pdfUrl,
                 url,
                 source: 'googlescholar',

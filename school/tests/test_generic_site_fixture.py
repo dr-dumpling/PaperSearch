@@ -14,9 +14,10 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, quote, urlparse
 
 from paper_search_school.engine.batch import PaperRecord, PublisherBatchDownloader
-from paper_search_school.engine.batch_login import GENERIC_ENTRY_MISSING
+from paper_search_school.engine.login.login_steps import GENERIC_ENTRY_MISSING
 from paper_search_school.publishers.site import site_profile
 from fixture_network import network_is_the_fixture
+from tests.support.components import set_settings
 
 DOI = "10.99977/medj.2026.0042"
 TITLE = "A made-up randomised trial of morning light in shift workers"
@@ -165,7 +166,7 @@ class GenericSiteFixtureTests(unittest.TestCase):
             profile=profile, institution_query="Example University", login_timeout_sec=60, pdf_timeout_sec=10)
 
     def test_the_shared_rules_sign_in_on_a_site_without_profile_and_take_its_pdf(self):
-        self.assertEqual(self.d.profile.name, "site:medpress.example")
+        self.assertEqual(self.d.article.settings.profile.name, "site:medpress.example")
         result = self.d.fetch_one(self.page, PaperRecord(doi=DOI, title=TITLE), self.root / "run")
         states = [e["state"] for e in result.events]
         self.assertTrue(result.ok, (result.state, result.reason, result.events[-12:]))
@@ -236,7 +237,7 @@ class GenericSiteFixtureTests(unittest.TestCase):
 
     def test_a_pdf_captcha_route_waits_and_keeps_the_verified_pdf(self):
         self.signed_in = True
-        self.d.login_timeout_sec = 20
+        set_settings(self.d, login_timeout_sec=20)
         captcha = HOST + "/captcha/(S(fixture))/"
         completed_url = HOST + "/fixture/verification-completed"
         completed = [False]
@@ -271,7 +272,7 @@ class GenericSiteFixtureTests(unittest.TestCase):
             response._content = self.body if completed[0] else b"<title>Captcha</title>"
             return response
 
-        with patch("paper_search_school.engine.batch_capture.requests.get", side_effect=reply):
+        with patch("paper_search_school.engine.pdf_fetcher.requests.get", side_effect=reply):
             result = self.d.fetch_one(self.page, PaperRecord(doi=DOI, title=TITLE), self.root / "run")
         self.assertTrue(result.ok, (result.state, result.reason, result.events[-12:]))
         self.assertTrue(result.verified_match)

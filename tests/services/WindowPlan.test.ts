@@ -223,3 +223,42 @@ describe("the hourly limit", () => {
     expect(both.take()?.item).toBe("A1");
   });
 });
+
+describe("a paper that may not start now (its DOI downloading in another window)", () => {
+  // Windows, 2026-12-07: a DOI listed twice in a batch began in two windows at once; the backend refused the second
+  // (in_progress) and it failed in 0.3 s. "A1a" and "A1b" are the same paper A1, listed twice.
+  const paperOf = (item: string) => item.replace(/[ab]$/, "");
+  const twice = (setting: ParallelSetting, downloading: Set<string>) =>
+    new WindowPlan<string>(setting, (item) => item.replace(/\d+[ab]?$/, ""), () => 0, () => 0,
+      (item) => !downloading.has(paperOf(item)));
+
+  it("waits, its place kept: the publisher's window takes its next paper, and the paper goes once the first is done", () => {
+    const downloading = new Set<string>();
+    const lane = twice({ publishers: 1, perPublisher: 2 }, downloading);
+    for (const item of ["A1a", "A1b", "A2"]) lane.add(item);
+    const take = () => {
+      const taken = lane.take(downloading.size);
+      if (taken) downloading.add(paperOf(taken.item));
+      return taken?.item;
+    };
+    expect(take()).toBe("A1a");
+    expect(take()).toBe("A2");
+    expect(lane.waitingItems()).toEqual(["A1b"]);
+    downloading.delete("A2");
+    lane.done("A");
+    expect(take()).toBeUndefined();  // A1 still downloading in the other window
+    downloading.delete("A1");
+    lane.done("A");
+    expect(take()).toBe("A1b");
+  });
+
+  it("a publisher whose waiting papers none may start is passed over for another", () => {
+    const downloading = new Set<string>(["A1"]);
+    const lane = twice({ publishers: 2, perPublisher: 2 }, downloading);
+    lane.begin("A");
+    for (const item of ["A1b", "B1"]) lane.add(item);
+    expect(lane.take(1)?.item).toBe("B1");
+    expect(lane.take(2)).toBeUndefined();
+    expect(lane.hourlyWait()).toBeUndefined();  // no wait for an hour: a window is downloading
+  });
+});

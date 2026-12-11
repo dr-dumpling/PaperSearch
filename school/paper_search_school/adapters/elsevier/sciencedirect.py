@@ -5,7 +5,7 @@ by", the "Access through <school>" gate, "<school> does not subscribe to this
 content on ScienceDirect.") is the shared access rule's. With full text through
 ClinicalKey or a personal account but not the school, the article offers no
 PDF control (J Hepatol, 2026-10-31): the PDF step then lands on the gate and
-signs in (batch_capture.py)."""
+signs in (engine/capture/capture_steps.py)."""
 from __future__ import annotations
 
 import json
@@ -14,11 +14,13 @@ from typing import Any
 from urllib.parse import urlparse
 
 from ...engine.batch_common import _is_browser_error
+from ..base import AdapterBase
 
 HOSTS = {"sciencedirect.com", "www.sciencedirect.com"}
 # Article and book-chapter pages: /science/article/(abs/)pii/<PII> and
 # /science/chapter/<book type>/(abs/)pii/<PII>.
 _ITEM = re.compile(r"/science/(?:article|chapter/[^/]+)/(abs/)?pii/", re.I)
+_CPE_NUMBER = re.compile(r"\bcpe\d{5}\b")  # the number on ScienceDirect's error page
 
 # The article's own "View PDF" control (not the recommended-articles column);
 # kept in the observed tab. A control linking to another PII (a recommended or
@@ -94,7 +96,7 @@ def is_supplement(target: Any, pii: str) -> bool:
                                target.path, re.I)))
 
 
-class ScienceDirectSite:
+class ScienceDirectSite(AdapterBase):
     """Answers for ScienceDirect pages; ``None`` = no opinion."""
 
     @staticmethod
@@ -111,16 +113,20 @@ class ScienceDirectSite:
             if not _is_browser_error(exc):
                 raise
 
-    def __init__(self, downloader: Any):
-        self.d = downloader
+    def __init__(self, ctx: Any):
+        self.ctx = ctx
 
     def content_error(self, page: Any) -> bool:
         # ScienceDirect has no page for this article (EMC titles, served only
         # from EM-Consulte / ClinicalKey France): its PDF never arrives.
-        if self.d._title(page).strip().lower() == "page not found | sciencedirect":
+        if self.ctx.webpage.controls.title(page).strip().lower() == "page not found | sciencedirect":
             return True
-        text = " ".join(self.d._body_text(page, 5000).lower().split())
-        return "cpe00001" in text and "there was a problem providing the content you requested" in text
+        # Its error page ("There was a problem providing the content you requested", its reference, the reader's
+        # address, a CPE number) is the site's error whatever its number (CPE00001, the PDF of an open article twice,
+        # 2026-11-11); with Cloudflare's error box in it, Cloudflare's block (PageKinds._SITE_LIMITED, read first).
+        text = " ".join(self.ctx.webpage.controls.body_text(page, 5000).lower().split())
+        return ("there was a problem providing the content you requested" in text and bool(_CPE_NUMBER.search(text))
+                and "::cloudflare_error_1000s_box::" not in text)
 
     def clinicalkey_only(self, page: Any) -> bool:
         """Signed in, the article page offers its full text through ClinicalKey and
@@ -128,7 +134,7 @@ class ScienceDirectSite:
         article through ClinicalKey", only "View full text")."""
         if not _ITEM.match(urlparse(str(getattr(page, "url", "") or "")).path):
             return False
-        text = " ".join(self.d._body_text(page, 3000).lower().split())
+        text = " ".join(self.ctx.webpage.controls.body_text(page, 3000).lower().split())
         if "access to this article through clinicalkey" not in text:
             return False
         try:
@@ -142,14 +148,14 @@ class ScienceDirectSite:
         try:
             detail = page.evaluate(_VIEW_PDF_JS)
             if isinstance(detail, dict) and detail.get("text"):
-                self.d._event(result, "pdf_button_clicked", json.dumps(detail, ensure_ascii=False))
+                self.ctx.article.events.event(result, "pdf_button_clicked", json.dumps(detail, ensure_ascii=False))
                 return True
         except Exception as exc:
-            self.d._event(result, "pdf_button_error", f"{type(exc).__name__}: {exc}")
+            self.ctx.article.events.event(result, "pdf_button_error", f"{type(exc).__name__}: {exc}")
             return None
         if _ITEM.match(urlparse(str(getattr(page, "url", "") or "")).path):
             # No PDF control of this article: the generic click would take the
             # first PDF link, a supplementary file ("Download Acrobat PDF file").
-            self.d._event(result, "pdf_button_missing", "sciencedirect")
+            self.ctx.article.events.event(result, "pdf_button_missing", "sciencedirect")
             return False
         return None

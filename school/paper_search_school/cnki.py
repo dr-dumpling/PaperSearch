@@ -28,7 +28,9 @@ from urllib.parse import quote
 from .adapters.cnki import pages
 from .engine.batch import DownloadResult, PublisherBatchDownloader
 from .engine.batch_common import _is_browser_error, open_page, settle
-from .log import get_logger
+from .engine.waits.navigation import Navigation
+from .engine.waits.verification import VerificationWaits
+from .utils.log import get_logger
 
 log = get_logger()
 
@@ -55,18 +57,59 @@ _site = ""
 # When CNKI last asked for a verification in this process (``_note_verification``).
 _verifications: list[float] = []
 
-# Tencent's box over CNKI's search page: preloaded hidden (top -1000000 px), a verification only when shown.
-_TENCENT_SHOWN_JS = r"""() => [...document.querySelectorAll('#tcaptcha_transform_dy, #tCaptchaDyMainWrap, #tcaptcha_iframe')]
-  .some(el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el);
-                return r.top >= 0 && r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none'; })"""
 
 
 def is_cnki_id(identifier: str) -> bool:
     return bool(pages.export_id_of(identifier))
 
 
+class CnkiVerificationWaits(VerificationWaits):
+    """The waits' verification part on CNKI (``d.waits.verification``; ``CnkiDownloader.verification_waits_class``):
+    the shared wait, after counting the verification once an article."""
+
+    def wait_for_challenge(self, page: Any, result: DownloadResult, **options: Any) -> bool:
+        """The shared wait, after counting the verification, once an article: a second one within
+        REPEAT_WINDOW_SEC ends the run instead (``VERIFICATION_REPEATED``)."""
+        if not getattr(result, "_cnki_verification_counted", False) and self.webpage.kinds.is_challenge_page(page):
+            result._cnki_verification_counted = True
+            now = time.time()
+            recent = [at for at in _verifications if now - at < REPEAT_WINDOW_SEC]
+            _verifications[:] = [*recent, now]
+            if recent:
+                result.reason = result.state = VERIFICATION_REPEATED
+                self.article.events.event(result, VERIFICATION_REPEATED,
+                                          f"second verification in {now - recent[-1]:.0f} s: {str(page.url)[:160]}")
+                self.webpage.access.snapshot(page, result, "CNKI verification again")
+                return False
+        return super().wait_for_challenge(page, result, **options)
+
+
+class CnkiNavigation(Navigation):
+    """The waits' navigation part on CNKI (``d.waits.navigation``; ``CnkiDownloader.navigation_class``): its warm-up
+    opens CNKI's home page, which tells the site this network gets."""
+
+    def warm_session(self, page: Any, result: DownloadResult) -> None:
+        """CNKI's home page once per process (the shared warm-up, at www.cnki.net): the site it leads to
+        is the one this network gets."""
+        global _site
+        if not self.article.settings.config.get("browser_session_warmup", True) and _site:
+            return
+        from .browser.challenge import warmup as session_warmup
+
+        outcome = session_warmup.warm(page, pages.HOME)
+        if outcome != "skipped":
+            self.article.events.event(result, "session_warmup", f"{pages.HOME}: {outcome}")
+            _site = pages.site_of(str(getattr(page, "url", "") or "")) or _site
+            self.webpage.controls.close_advertisement_overlay(page, result)
+
+
 class CnkiDownloader(PublisherBatchDownloader):
     """The publisher driver on CNKI, with its search (``search``) and its way to an article (``_ensure_login``)."""
+
+    verification_waits_class = CnkiVerificationWaits
+    navigation_class = CnkiNavigation
+    # The time of this downloader's last request to CNKI (``_gap``).
+    __slots__ = ("_last_request",)
 
     def __init__(self, config: dict | None = None, *, profile: Any = None, **options: Any) -> None:
         from .publishers.profiles import get_publisher_profile
@@ -76,20 +119,6 @@ class CnkiDownloader(PublisherBatchDownloader):
 
     # --- The site, its home page and the spacing of requests -----------------------------------
 
-    def _warm_session(self, page: Any, result: DownloadResult) -> None:
-        """CNKI's home page once per process (the shared warm-up, at www.cnki.net): the site it leads to
-        is the one this network gets."""
-        global _site
-        if not self.config.get("browser_session_warmup", True) and _site:
-            return
-        from .browser.challenge import warmup as session_warmup
-
-        outcome = session_warmup.warm(page, pages.HOME)
-        if outcome != "skipped":
-            self._event(result, "session_warmup", f"{pages.HOME}: {outcome}")
-            _site = pages.site_of(str(getattr(page, "url", "") or "")) or _site
-            self._close_advertisement_overlay(page, result)
-
     def site(self, page: Any, result: DownloadResult) -> str:
         """``cn`` or ``oversea``: from the home page, opened once when this process has not seen it."""
         global _site
@@ -98,7 +127,7 @@ class CnkiDownloader(PublisherBatchDownloader):
             open_page(page, pages.HOME, timeout_ms=60_000)
             settle(page, 3_000)
             _site = pages.site_of(str(page.url)) or "cn"
-            self._event(result, "cnki_site", f"{_site}: {str(page.url)[:120]}")
+            self.article.events.event(result, "cnki_site", f"{_site}: {str(page.url)[:120]}")
         return _site
 
     def _in_china(self, page: Any, result: DownloadResult) -> bool:
@@ -106,7 +135,7 @@ class CnkiDownloader(PublisherBatchDownloader):
         if self.site(page, result) != "oversea":
             return True
         result.reason = result.state = OVERSEAS
-        self._event(result, OVERSEAS, f"www.cnki.net led to {str(getattr(page, 'url', '') or '')[:120]}")
+        self.article.events.event(result, OVERSEAS, f"www.cnki.net led to {str(getattr(page, 'url', '') or '')[:120]}")
         return False
 
     def _gap(self) -> None:
@@ -116,40 +145,10 @@ class CnkiDownloader(PublisherBatchDownloader):
             time.sleep(wait)
         self._last_request = time.monotonic()
 
-    # --- Verification ---------------------------------------------------------------------------
-
-    def _is_challenge_page(self, page: Any) -> bool:
-        return super()._is_challenge_page(page) or self._tencent_box_shown(page)
-
-    @staticmethod
-    def _tencent_box_shown(page: Any) -> bool:
-        try:
-            return page.evaluate(_TENCENT_SHOWN_JS) is True
-        except Exception as exc:
-            if not _is_browser_error(exc):
-                raise
-            return False
-
-    def _wait_for_challenge(self, page: Any, result: DownloadResult, **options: Any) -> bool:
-        """The shared wait, after counting the verification, once an article: a second one within
-        REPEAT_WINDOW_SEC ends the run instead (``VERIFICATION_REPEATED``)."""
-        if not getattr(result, "_cnki_verification_counted", False) and self._is_challenge_page(page):
-            result._cnki_verification_counted = True
-            now = time.time()
-            recent = [at for at in _verifications if now - at < REPEAT_WINDOW_SEC]
-            _verifications[:] = [*recent, now]
-            if recent:
-                result.reason = result.state = VERIFICATION_REPEATED
-                self._event(result, VERIFICATION_REPEATED,
-                            f"second verification in {now - recent[-1]:.0f} s: {str(page.url)[:160]}")
-                self._snapshot(page, result, "CNKI verification again")
-                return False
-        return super()._wait_for_challenge(page, result, **options)
-
     # --- An article named by its export id --------------------------------------------------------
 
     def _article_url(self, doi: str) -> str:
-        given = (getattr(self, "_article_urls", None) or {}).get(doi.strip().lower())
+        given = self._article_urls.get(doi.strip().lower())
         if given or not is_cnki_id(doi):
             return super()._article_url(doi)
         return pages.HOME  # found by a search when the article opens (_ensure_login)
@@ -161,11 +160,11 @@ class CnkiDownloader(PublisherBatchDownloader):
         if export_id:
             if not self._in_china(page, result):
                 return False
-            doi = str(self.config.get("cnki_doi") or "").strip()
+            doi = str(self.article.settings.config.get("cnki_doi") or "").strip()
             if doi:
                 url = "https://link.cnki.net/doi/" + quote(doi, safe="/")
             else:
-                url = self._locate(page, result, export_id, str(getattr(self, "_record_title", "") or ""), doi)
+                url = self._locate(page, result, export_id, str(self.article.paper.record_title or ""), doi)
                 if url is None:
                     return False
             result.article_url = url
@@ -187,9 +186,9 @@ class CnkiDownloader(PublisherBatchDownloader):
             match = next((r for r in rows if pages.title_key(str(r.get("title") or "")) == key), None)
         if match is None or not match.get("href"):
             result.reason = result.state = NOT_FOUND
-            self._event(result, NOT_FOUND, f"{len(rows)} rows for {(doi or title)[:80]!r}; none is {export_id[:24]}…")
+            self.article.events.event(result, NOT_FOUND, f"{len(rows)} rows for {(doi or title)[:80]!r}; none is {export_id[:24]}…")
             return None
-        self._event(result, "cnki_article_found", f"row {rows.index(match) + 1} of {len(rows)}")
+        self.article.events.event(result, "cnki_article_found", f"row {rows.index(match) + 1} of {len(rows)}")
         return str(match["href"])
 
     # --- The search -------------------------------------------------------------------------------
@@ -230,7 +229,7 @@ class CnkiDownloader(PublisherBatchDownloader):
             found["rows"].extend(rows)
             if number >= pages_wanted or not self._next_page(page, result, str(data.get("page") or "")):
                 break
-        self._event(result, "cnki_search", f"{expression[:120] or found['field']} {query[:60]!r}: "
+        self.article.events.event(result, "cnki_search", f"{expression[:120] or found['field']} {query[:60]!r}: "
                                            f"{len(found['rows'])} of {found.get('total')}")
         return found
 
@@ -245,7 +244,7 @@ class CnkiDownloader(PublisherBatchDownloader):
             self._choose_field(page, result, field)
         box.fill(query[:100])  # the box takes 100 characters
         page.wait_for_timeout(600)
-        self._click_control(page, page.locator(pages.SEARCH_BUTTON).first, result, "cnki-search")
+        self.webpage.controls.click_control(page, page.locator(pages.SEARCH_BUTTON).first, result, "cnki-search")
         return True
 
     def _search_on_expert_page(self, page: Any, result: DownloadResult, expression: str, years: tuple[int, int]) -> bool:
@@ -263,11 +262,11 @@ class CnkiDownloader(PublisherBatchDownloader):
         for selector, value in zip(pages.DATE_BOXES, dates):
             if value and page.evaluate(pages.DATE_SET_JS, [selector, value]) is not True:
                 result.reason = result.state = DATE_BOXES_MISSING
-                self._event(result, DATE_BOXES_MISSING, f"{selector} on {str(page.url)[:120]}")
+                self.article.events.event(result, DATE_BOXES_MISSING, f"{selector} on {str(page.url)[:120]}")
                 return False
         page.wait_for_timeout(600)
-        self._click_control(page, page.locator(pages.EXPERT_BUTTON).first, result, "cnki-expert-search")
-        self._event(result, "cnki_expert", f"{expression[:300]}" + (f" | {dates[0] or '…'} to {dates[1] or '…'}" if any(years) else ""))
+        self.webpage.controls.click_control(page, page.locator(pages.EXPERT_BUTTON).first, result, "cnki-expert-search")
+        self.article.events.event(result, "cnki_expert", f"{expression[:300]}" + (f" | {dates[0] or '…'} to {dates[1] or '…'}" if any(years) else ""))
         return True
 
     def _keep_to_degree(self, page: Any, result: DownloadResult, degree: str) -> bool:
@@ -279,7 +278,7 @@ class CnkiDownloader(PublisherBatchDownloader):
         """The results' tab of ``kind`` clicked, then its rows waited for (``_narrow_results``)."""
         tab = page.locator(pages.KIND_TAB.format(resource=pages.KINDS[kind])).first
         return self._narrow_results(page, result, tab, kind,
-                                    lambda: self._click_control(page, tab, result, f"cnki-{kind}"))
+                                    lambda: self.webpage.controls.click_control(page, tab, result, f"cnki-{kind}"))
 
     def _narrow_results(self, page: Any, result: DownloadResult, tab: Any, kind: str, press: Any) -> bool:
         """A results' tab pressed (``press``), then its rows waited for: the total changes as the table refills (not when
@@ -293,7 +292,7 @@ class CnkiDownloader(PublisherBatchDownloader):
             present, before = False, ""
         if not present:
             result.reason = result.state = KIND_MISSING
-            self._event(result, KIND_MISSING, f"{kind}: no {pages.KINDS.get(kind) or pages.DEGREES.get(kind)} tab "
+            self.article.events.event(result, KIND_MISSING, f"{kind}: no {pages.KINDS.get(kind) or pages.DEGREES.get(kind)} tab "
                                               f"on {str(page.url)[:120]}")
             return False
         self._gap()
@@ -301,7 +300,7 @@ class CnkiDownloader(PublisherBatchDownloader):
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             page.wait_for_timeout(800)
-            if self._is_challenge_page(page) and not self._wait_for_challenge(page, result):
+            if self.webpage.kinds.is_challenge_page(page) and not self.waits.verification.wait_for_challenge(page, result):
                 return False
             try:
                 now = page.locator(pages.TOTAL).first.inner_text(timeout=1_000).strip()
@@ -313,7 +312,7 @@ class CnkiDownloader(PublisherBatchDownloader):
                 break
         if not self._results_shown(page, result):
             return False
-        self._event(result, "cnki_kind", f"{kind}: {pages.total_of(page.locator(pages.TOTAL).first.inner_text(timeout=2_000))}")
+        self.article.events.event(result, "cnki_kind", f"{kind}: {pages.total_of(page.locator(pages.TOTAL).first.inner_text(timeout=2_000))}")
         return True
 
     def _choose_field(self, page: Any, result: DownloadResult, field: str) -> None:
@@ -321,10 +320,10 @@ class CnkiDownloader(PublisherBatchDownloader):
         list (the search then goes on in the field the page shows)."""
         shown = page.evaluate(pages.FIELD_SET_JS, field)
         if shown != pages.FIELDS[field]:
-            self._event(result, "cnki_field_not_chosen", f"{field}: the box shows {shown or 'nothing'}")
+            self.article.events.event(result, "cnki_field_not_chosen", f"{field}: the box shows {shown or 'nothing'}")
 
     def _passed_verification(self, page: Any, result: DownloadResult) -> bool:
-        return not self._is_challenge_page(page) or self._wait_for_challenge(page, result)
+        return not self.webpage.kinds.is_challenge_page(page) or self.waits.verification.wait_for_challenge(page, result)
 
     def _results_shown(self, page: Any, result: DownloadResult) -> bool:
         """The results table, a total of 0, or the page's 暂无数据 seen twice in a row (a search that found nothing:
@@ -333,8 +332,8 @@ class CnkiDownloader(PublisherBatchDownloader):
         deadline = time.monotonic() + RESULTS_WAIT_SEC
         empty = 0
         while time.monotonic() < deadline:
-            if self._is_challenge_page(page):
-                if not self._wait_for_challenge(page, result):
+            if self.webpage.kinds.is_challenge_page(page):
+                if not self.waits.verification.wait_for_challenge(page, result):
                     return False
                 deadline = time.monotonic() + RESULTS_WAIT_SEC
             try:
@@ -345,14 +344,14 @@ class CnkiDownloader(PublisherBatchDownloader):
                     return True
                 empty = empty + 1 if page.locator(pages.NO_RESULTS).first.is_visible() else 0
                 if empty >= 2:
-                    self._event(result, "cnki_no_results", str(page.url)[:160])
+                    self.article.events.event(result, "cnki_no_results", str(page.url)[:160])
                     return True
             except Exception as exc:
                 if not _is_browser_error(exc):
                     raise
             page.wait_for_timeout(1_000)
-        self._event(result, "cnki_results_missing", str(page.url)[:160])
-        self._snapshot(page, result, "CNKI results not shown")
+        self.article.events.event(result, "cnki_results_missing", str(page.url)[:160])
+        self.webpage.access.snapshot(page, result, "CNKI results not shown")
         return False
 
     def _next_page(self, page: Any, result: DownloadResult, mark: str) -> bool:
@@ -366,11 +365,11 @@ class CnkiDownloader(PublisherBatchDownloader):
                 raise
             return False
         self._gap()
-        self._click_control(page, control, result, "cnki-next-page")
+        self.webpage.controls.click_control(page, control, result, "cnki-next-page")
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             page.wait_for_timeout(800)
-            if self._is_challenge_page(page) and not self._wait_for_challenge(page, result):
+            if self.webpage.kinds.is_challenge_page(page) and not self.waits.verification.wait_for_challenge(page, result):
                 return False
             try:
                 now = page.locator(".countPageMark").first.inner_text(timeout=1_000).strip()
@@ -396,9 +395,7 @@ class CnkiDownloader(PublisherBatchDownloader):
     def _start(self, page: Any, run_dir: Path) -> DownloadResult:
         """What fetch_one sets up for an item, for a search that is none (its waits and records read it)."""
         result = DownloadResult(doi="cnki-search", status="failed", state="cnki_search", article_url=pages.HOME)
-        self._item_started, self._item_result, self._run_dir = time.time(), result, run_dir
-        self._record_title = self._expected_title = self._article_host = ""
-        self._manual_school = False
+        self.article.start_paper(result, started=time.time(), run_dir=run_dir)
         self._track_article_for_adapter(page, "")
         return result
 
@@ -415,7 +412,7 @@ def search(query: str, *, field: str = "SU", pages_wanted: int = 1, config: dict
 
     from .browser.backend import supports
     from .browser.batch_session import active_batch
-    from .config import load_config
+    from .settings.config import load_config
 
     query = " ".join(str(query or "").split())
     if not query and not conditions:
@@ -447,15 +444,15 @@ def search(query: str, *, field: str = "SU", pages_wanted: int = 1, config: dict
     run_dir.mkdir(parents=True, exist_ok=True)
     downloader = CnkiDownloader(config, require_interactive_browser=True)
     batch = active_batch.get() if supports("batch_window", config) else None
-    context = batch.open(downloader) if batch is not None else downloader._launch_context()
+    context = batch.open(downloader) if batch is not None else downloader.browser_session.launch_context()
     page = batch.page if batch is not None else context.new_page()
     result = downloader._start(page, run_dir)
     try:
-        downloader._warm_session(page, result)
+        downloader.waits.navigation.warm_session(page, result)
         found = downloader.search(page, result, query, field=field, pages_wanted=pages_wanted, kind=kind,
                                   expression=expression, years=years, degree=degree)
         if found is None:
-            downloader._write_diagnostic(page, result, run_dir)
+            downloader.webpage.access.write_diagnostic(page, result, run_dir)
     except Exception as exc:
         if not _is_browser_error(exc):
             raise

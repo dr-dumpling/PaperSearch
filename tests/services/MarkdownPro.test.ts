@@ -65,7 +65,8 @@ describe("the Markdown without PaperSearch Pro", () => {
     const result = await markdownOnly();
     expect(result).toMatchObject({ markdown: { code: "markdown_pro_key_required", message: "Pro needs a key." } });
     expect(visits).toEqual([]);
-    expect(markdownMissing(result.markdown)).toEqual({ cls: "user_side", reason: "Pro 暂不可用" });
+    // Why, for the list (2026-12-11: the three causes in one wording).
+    expect(markdownMissing(result.markdown)).toEqual({ cls: "user_side", reason: "Pro 暂不可用", detail: "缺密钥" });
   });
 
   it("asks Pro when it can be used, and only then", async () => {

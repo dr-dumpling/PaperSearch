@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename, relative, resolve } from 'node:path';
 import { describe, it, expect } from '@jest/globals';
-import { DIAGNOSTICS_FOLDER, createOutputLayout, lookupOutputMetadata, organizeFiles, placeFile, removeWorkFolder, safeComponent } from '../../src/capabilities/download/outputLayout.js';
+import { DIAGNOSTICS_FOLDER, besideMainText, createOutputLayout, lookupOutputMetadata, organizeFiles, placeFile, removeWorkFolder, safeComponent,
+  savedMainText } from '../../src/capabilities/download/outputLayout.js';
 import { downloadWithFallback } from '../../src/capabilities/download/content/pdf/OpenAccessFallbackService.js';
 import { downloadBatch } from '../../src/capabilities/download/batch/batch.js';
 import { downloadSupplementsOnly } from '../../src/capabilities/download/content/supplements/fetch.js';
@@ -172,6 +173,38 @@ describe('download output layout', () => {
     expect(existsSync(createOutputLayout(dir, '10.1000/empty', metadata).paperDir)).toBe(false);
   });
 
+  it('finds a main text saved before whatever its title was cut to, and puts the files beside it (Windows, 2026-12-10)', async () => {
+    // The PDFs of a batch copied into another folder, its files and Markdown fetched there: "…synchronous" held the PDF,
+    // "…synchronous rectal cancer" was made for the files and the Markdown (the shorter folder leaves the title more room).
+    const paper = { journal: 'British Journal of Surgery', journalAbbreviation: 'Br J Surg', issued: '2026-10', year: 2026,
+      title: 'Combined versus staged resection of synchronous rectal cancer and liver metastases: a nationwide cohort study' };
+    const first = join(root(), 'a'.repeat(80));
+    const there = createOutputLayout(first, '10.1093/bjs/znag121', paper);
+    const copied = root();
+    const here = createOutputLayout(copied, '10.1093/bjs/znag121', paper);
+    expect(there.name).not.toBe(here.name);
+    const pdf = put(join(copied, there.name, `${there.name}.pdf`), 'PDF');
+    expect(savedMainText(copied, '10.1093/bjs/znag121', paper)).toBe(pdf);
+    expect(besideMainText(here, copied, pdf).paperDir).toBe(dirname(pdf));
+    expect(savedMainText(copied, '10.1093/bjs/other', { ...paper, title: 'Another paper' })).toBeUndefined();
+    const searchers = {crossref: {getPaperByDoi: async () => paper}} as any;
+    const backend = {downloadLegalDoi: async (r: any) => ({kind: 'attempt_error', identifier: r.identifier, code: 'supplements_only',
+      message: '', supplements: [{status: 'saved', label: 'S1', file: put(join(r.outputDir, 'supplements', 'S1.docx'), 's')}]})} as any;
+    const result = await downloadSupplementsOnly({source: 'crossref', paperId: '10.1093/bjs/znag121', doi: '10.1093/bjs/znag121',
+      savePath: copied}, backend, searchers);
+    expect(result.supplements?.map((file) => file.file)).toEqual([join(dirname(pdf), 'supplements', 'S1.docx')]);
+    expect(readdirSync(copied)).toEqual([there.name]);
+    expect(readFileSync(pdf, 'utf8')).toBe('PDF');
+    // A main text lying in the download folder: a folder of its own name, the main text moved in beside the files.
+    const flatRoot = root();
+    const flat = put(join(flatRoot, `${there.name}.pdf`), 'flat PDF');
+    const moved = await downloadSupplementsOnly({source: 'crossref', paperId: '10.1093/bjs/znag121', doi: '10.1093/bjs/znag121',
+      savePath: flatRoot}, backend, searchers);
+    expect(moved.path).toBe(join(flatRoot, there.name, `${there.name}.pdf`));
+    expect(existsSync(flat)).toBe(false);
+    expect(readdirSync(flatRoot)).toEqual([there.name]);
+  });
+
   it("takes a site without a supplementary-file rule as no fault: no diagnostics, nothing left behind", async () => {
     // BMJ before its rule (Windows, 2026-11-11): reported as a failure, with a diagnostics
     // folder, and the page snapshots left in the download folder.
@@ -244,6 +277,46 @@ describe('download output layout', () => {
     expect(longResult.supplements[0].file.length).toBeLessThan(240);
   });
 
+  it('names a record the indexes do not know by what its DOI\'s record says: its repository and date (Zenodo, 2026-12-09)', async () => {
+    const dir = root();
+    const naming = {repository: 'Zenodo', year: 2026, issued: '2026-12', title: 'Concurrent changes in trunk rotation'};
+    const stages = [{id: 'fixture', stage: 'doi_landing', run: async (c: any) => ({status: 'ok' as const, verified: true, message: 'fixture',
+      path: put(join(c.savePath, 'doi_10.5281_zenodo.9.pdf'), 'record bytes'), naming})}];
+    const result = await downloadWithFallback({} as any, {source: 'crossref', paperId: '10.5281/zenodo.9', doi: '10.5281/zenodo.9', savePath: dir}, stages);
+    expect(result.path).toBe(join(dir, 'Zenodo_2026-12_Concurrent changes in trunk rotation.pdf'));
+    // A repository is not a journal.
+    expect(result).toMatchObject({title: 'Concurrent changes in trunk rotation'});
+    expect(result).not.toHaveProperty('journal');
+    expect(readdirSync(dir)).toEqual(['Zenodo_2026-12_Concurrent changes in trunk rotation.pdf']);
+    // A journal the indexes knew wins.
+    const known = await downloadWithFallback({crossref: {getPaperByDoi: async () => metadata}} as any,
+      {source: 'crossref', paperId: '10.5281/zenodo.10', doi: '10.5281/zenodo.10', savePath: dir}, stages);
+    expect(known.path).toBe(join(dir, 'Nature_2026_A useful article.pdf'));
+  });
+
+  it('never reports the working folder a step saved into, filed and gone (2026-12-09: "未知期刊_未知年份/doi_….pdf")', async () => {
+    const dir = root();
+    const naming = {repository: 'Zenodo', year: 2026, issued: '2026-12', title: 'Trunk rotation'};
+    // As the tiers say it: the path they saved the PDF to.
+    const saving = (name: string, extra = {}) => [{id: 'fixture', stage: 'doi_landing', run: async (c: any) => {
+      const path = put(join(c.savePath, name), 'record bytes');
+      return {status: 'ok' as const, verified: true, message: path, path, ...extra};
+    }}];
+    const told: Array<{stage: string; message: string; path?: string}> = [];
+    const onStage = (record: any) => told.push(record);
+    const result = await downloadWithFallback({} as any, {source: 'crossref', paperId: '10.5281/zenodo.11', doi: '10.5281/zenodo.11', savePath: dir, onStage},
+      saving('doi_10.5281_zenodo.11.pdf', {naming}));
+    expect(result.path).toBe(join(dir, 'Zenodo_2026-12_Trunk rotation.pdf'));
+    expect(result.attempts).toEqual([{stage: 'doi_landing', status: 'ok', message: 'PDF saved.'}]);
+    expect(told).toEqual([expect.objectContaining({stage: 'doi_landing', message: 'PDF saved.', path: result.path})]);
+    expect(existsSync(join(dir, '未知期刊_未知年份_10.5281_zenodo.11'))).toBe(false);
+    // A message that is no path is the tier's own.
+    const other = await downloadWithFallback({} as any, {source: 'crossref', paperId: '10.1000/said', doi: '10.1000/said', savePath: dir},
+      [{id: 'fixture', stage: 'publisher_api', run: async (c: any) => ({status: 'ok' as const, verified: true, message: 'elsevier API PDF downloaded.',
+        path: put(join(c.savePath, 'api.pdf'), 'api bytes')})}]);
+    expect(other.attempts[0].message).toBe('elsevier API PDF downloaded.');
+  });
+
   it('uses the same layout for real files through single, batch and supplements-only workflows', async () => {
     const dir = root();
     const searchers = {crossref: {getPaperByDoi: async () => metadata}} as any;
@@ -276,8 +349,10 @@ describe('download output layout', () => {
     expect(moved).toHaveLength(1);
     expect(existsSync(manifest)).toBe(false);
     expect(JSON.parse(readFileSync(join(records, moved[0]), 'utf8')).files[0].file).toBe(extra.items[0].supplements![0].file);
-    expect(readdirSync(dir).sort()).toEqual(['Nature_2026_A useful article.pdf', basename(paperDir), '_run'].sort());
-    expect(readdirSync(paperDir)).toEqual(['supplements']);
+    // The PDF saved before, found by its name, moves in beside them, as a main text this download had would (2026-12-10).
+    expect(readdirSync(dir).sort()).toEqual([basename(paperDir), '_run'].sort());
+    expect(readdirSync(paperDir).sort()).toEqual(['Nature_2026_A useful article.pdf', 'supplements']);
+    expect(extra.items[0].path).toBe(join(paperDir, 'Nature_2026_A useful article.pdf'));
     // The backend wrote into the run's diagnostics; its working folder is gone afterwards.
     expect(manifest.startsWith(join(extra.runLog!, 'diagnostics'))).toBe(true);
     const runDiagnostics = join(extra.runLog!, 'diagnostics');
@@ -340,6 +415,11 @@ describe('download output layout', () => {
     const plain = put(join(layout.workDiagnosticsDir, 'g7h8i9', '10.1000_example.json'), '{}');
     expect(dirname(organizeFiles({status: 'ok', trace: {record: plain}}, layout, dir, now).trace.record as string))
       .toBe(layout.diagnosticsDir);
+    // A visit for the page alone: its record keeps its own name, beside the PDF's (wintest47).
+    const visit = put(join(layout.workDiagnosticsDir, 'j1k2l3', '10.1000_example_page-visit.json'), JSON.stringify({ state: 'access_ready' }));
+    const page = organizeFiles({status: 'ok', trace: {record: visit}}, layout, dir, now, records);
+    expect(page.trace.record).toBe(join(records, 'Nature_2026_A useful article_20261109-153012_page-visit.json'));
+    expect(readFileSync(saved.trace.record as string, 'utf8')).toContain('success');  // the PDF's record stays as it was
   });
 
   it("keeps each paper's diagnostics in the diagnostics folder, named as its PDF", () => {

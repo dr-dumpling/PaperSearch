@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 import time
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import parse_qs, unquote, urlencode, urljoin, urlparse
 
 from ...engine.batch_common import _is_browser_error, open_page
@@ -42,7 +42,7 @@ class SageAdapter(PublisherAdapter):
         return (parsed.scheme == "https" and parsed.hostname == "journals.sagepub.com"
                 and bool(_ARTICLE.match(parsed.path)))
 
-    def choose_institution(self, page: Any, result: Any) -> bool | None:
+    def choose_institution(self, page: Any, result: Any, login: Any) -> bool | None:
         """Sage's own list knows no CARSI school (2026-11-01: no CARSI federation,
         the configured school not found). When the configured school is not in it, sign in
         through OpenAthens, whose "Find your institution" does list it."""
@@ -59,7 +59,7 @@ class SageAdapter(PublisherAdapter):
             if (target.hostname == "journals.sagepub.com" and "openathens" in idp.lower()
                     and control.is_visible()):
                 open_page(page, target.geturl(), timeout_ms=30_000)
-                self.d._event(result, "sso_entry_clicked", "sage-openathens")
+                self.ctx.article.events.event(result, "sso_entry_clicked", "sage-openathens")
                 return True
         return None
 
@@ -77,8 +77,7 @@ class SageAdapter(PublisherAdapter):
                 links.append(SupplementLink(url, str(row.get("label") or "")))
         return links
 
-    def open_institution_entry(self, page: Any, result: Any) -> bool | None:
-        d = self.d
+    def open_institution_entry(self, page: Any, result: Any, login: Any) -> bool | None:
         parsed = urlparse(str(getattr(page, "url", "") or ""))
         if (parsed.hostname or "").lower() != "journals.sagepub.com" or not parsed.path.startswith("/doi/"):
             return False
@@ -93,8 +92,8 @@ class SageAdapter(PublisherAdapter):
                         # Covered by an overlay right after a Cloudflare
                         # check: the in-page anchor only toggles the panel.
                         access.evaluate("el => el.click()")
-                        d._event(result, "sage_access_click_dispatched")
-                    if d._institution_pdf_entitlement_missing(page):
+                        self.ctx.article.events.event(result, "sage_access_click_dispatched")
+                    if self.ctx.webpage.access.institution_pdf_entitlement_missing(page):
                         return False  # the panel names the school and says it does not subscribe
                     # The access panel loads asynchronously and can take
                     # well over 5 s right after a Cloudflare check. Wait for
@@ -118,8 +117,8 @@ class SageAdapter(PublisherAdapter):
                                     institution.first.evaluate("el => el.click()")  # covered, as above
                         page.wait_for_timeout(500)
                     if not page.locator('a[href*="/action/ssostart"]').count():
-                        d._event(result, "sage_institution_link_missing", self._panel_text(page))
-                        return self._open_sso_start(page, result)
+                        self.ctx.article.events.event(result, "sage_institution_link_missing", self._panel_text(page))
+                        return self._open_sso_start(page, result, login.manual_institution_target_allowed)
                     break
         # The publisher keeps this official institution link in a hidden
         # access accordion. Follow only the observed link, returning to this
@@ -134,29 +133,28 @@ class SageAdapter(PublisherAdapter):
                        for value in redirects)
             if (target.scheme == "https" and target.hostname == "journals.sagepub.com"
                     and target.path == "/action/ssostart" and result is not None
-                    and (d.federation is None or d._manual_institution_target_allowed(target.geturl()))
-                    and redirects and (home or any(d._url_matches_record(value, result.doi) for value in redirects))):
+                    and (self.ctx.article.places.federation is None or login.manual_institution_target_allowed(target.geturl()))
+                    and redirects and (home or any(self.ctx.article.identity.url_matches_record(value, result.doi) for value in redirects))):
                 if home:
                     query["redirectUri"] = [article]
                     target = target._replace(query=urlencode(query, doseq=True))
                 open_page(page, target.geturl(), timeout_ms=30_000)
-                d._event(result, "sso_entry_clicked", "sage-institution-control")
+                self.ctx.article.events.event(result, "sso_entry_clicked", "sage-institution-control")
                 return True
-        d._event(result, "sage_institution_link_unusable", str(page.url)[:160])
+        self.ctx.article.events.event(result, "sage_institution_link_unusable", str(page.url)[:160])
         return False
 
-    def _open_sso_start(self, page: Any, result: Any) -> bool:
+    def _open_sso_start(self, page: Any, result: Any, target_allowed: Callable[[str], bool]) -> bool:
         """The panel came up without its institution link (The American Surgeon in
         a batch, 2026-11-01: re-clicking "Get access" waited out the five-minute
         user wait; the same article alone listed the link). The link is the same
         on every article, so open it directly, returning to this article."""
-        d = self.d
         article = urlparse(str(page.url))._replace(fragment="").geturl()
         target = f"{SSO_START}?{urlencode({'redirectUri': article})}"
-        if result is None or (d.federation is not None and not d._manual_institution_target_allowed(target)):
+        if result is None or (self.ctx.article.places.federation is not None and not target_allowed(target)):
             return False
         open_page(page, target, timeout_ms=30_000)
-        d._event(result, "sso_entry_clicked", "sage-institution-address")
+        self.ctx.article.events.event(result, "sso_entry_clicked", "sage-institution-address")
         return True
 
     @staticmethod

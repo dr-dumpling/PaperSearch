@@ -4,6 +4,10 @@ import { homedir, tmpdir } from "os";
 import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
 import {
   CONFIG_KEYS,
+  environmentOverrides,
+  environmentOverridesSaid,
+  migrateLegacyConfigFile,
+  RETIRED_CONFIG_KEYS,
   resolveDownloadPath,
   getConfigPath,
   getConfigValue,
@@ -36,6 +40,45 @@ describe("ConfigService", () => {
       else process.env.DEFAULT_DOWNLOAD_PATH = old;
     }
   });
+  it("says which saved values the shell's environment wins over, the environment still winning (settings audit, 2026-12-11)", () => {
+    const old = { path: process.env.DEFAULT_DOWNLOAD_PATH, key: process.env.SEMANTIC_SCHOLAR_API_KEY };
+    try {
+      writeFileSync(getConfigPath(), JSON.stringify({ DEFAULT_DOWNLOAD_PATH: "/from-window", SEMANTIC_SCHOLAR_API_KEY: "saved-key-1234567" }));
+      process.env.DEFAULT_DOWNLOAD_PATH = "/from-shell";
+      process.env.SEMANTIC_SCHOLAR_API_KEY = "saved-key-1234567";
+      expect(resolveDownloadPath()).toBe("/from-shell");
+      // The same value in both is no override; a different one is, its saved value masked.
+      expect(environmentOverrides().map((entry) => [entry.key, entry.source, entry.savedButOverridden]))
+        .toEqual([["DEFAULT_DOWNLOAD_PATH", "environment", "/fro...ndow"]]);
+      expect(environmentOverridesSaid(["DEFAULT_DOWNLOAD_PATH"])).toContain("a change in the settings window does not take effect");
+      expect(environmentOverridesSaid([])).toBeUndefined();
+      delete process.env.DEFAULT_DOWNLOAD_PATH;
+      expect(environmentOverrides()).toEqual([]);
+    } finally {
+      for (const [name, value] of [["DEFAULT_DOWNLOAD_PATH", old.path], ["SEMANTIC_SCHOLAR_API_KEY", old.key]] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
+  it("drops the keys nothing read from the config file, keeping the rest (settings audit, 2026-12-11)", () => {
+    expect([...RETIRED_CONFIG_KEYS].filter((key) => (CONFIG_KEYS as readonly string[]).includes(key))).toEqual([]);
+    writeFileSync(getConfigPath(), JSON.stringify({ LOG_LEVEL: "debug", RATE_LIMIT_BURST: "5", CROSSREF_MAILTO: "a@b.org" }));
+    expect(migrateLegacyConfigFile()).toBe(true);
+    expect(readUserConfig()).toEqual({ CROSSREF_MAILTO: "a@b.org" });
+    expect(migrateLegacyConfigFile()).toBe(false);
+    expect(() => setUserConfigValue("LOG_LEVEL", "debug")).toThrow("Unsupported config key: LOG_LEVEL");
+  });
+
+  it("drops a saved OpenAIRE key: OpenAIRE is searched without one (the user, 2026-12-11)", () => {
+    expect(CONFIG_KEYS).not.toContain("OPENAIRE_API_KEY");
+    writeFileSync(getConfigPath(), JSON.stringify({ OPENAIRE_API_KEY: "eyJ.saved.token", CORE_API_KEY: "core-key" }));
+    expect(migrateLegacyConfigFile()).toBe(true);
+    expect(readUserConfig()).toEqual({ CORE_API_KEY: "core-key" });
+    expect(() => setUserConfigValue("OPENAIRE_API_KEY", "x")).toThrow("Unsupported config key: OPENAIRE_API_KEY");
+  });
+
   it("selects the configured executable with environment precedence", () => {
     const previous = process.env.PAPER_SEARCH_SCHOOL_EXECUTABLE;
     try {

@@ -47,6 +47,11 @@ export declare class ApiError extends Error {
     };
 }
 /**
+ * The message with what looks like a key masked (`key=…`, `token=…`, long runs of letters and
+ * digits); the rest stays readable. Masking the whole message made every such error unreadable.
+ */
+export declare function maskTokens(message: string): string;
+/**
  * Error Handler class for unified error processing
  */
 export declare class ErrorHandler {

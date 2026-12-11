@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from paper_search_school import config as config_mod
+from paper_search_school.settings import config as config_mod
 
 
 def test_retired_settings_leave_a_saved_config_and_are_refused(tmp_path, monkeypatch):

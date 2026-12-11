@@ -123,6 +123,20 @@ describe('GoogleScholarSearcher', () => {
     }));
   });
 
+  it('limits the years given as `search --year` (one year, a range, an open range)', async () => {
+    const axiosGet = jest.spyOn(axios, 'get').mockResolvedValue({ status: 200, data: SCHOLAR_RESULTS_HTML } as any);
+    const sent = async (year: string) => {
+      axiosGet.mockClear();
+      await searcher.search('test query', { maxResults: 2, year, forceRefresh: true } as any);
+      const params = (axiosGet.mock.calls[0]?.[1] as any).params;
+      return [params.as_ylo, params.as_yhi];
+    };
+    expect(await sent('2020-2024')).toEqual([2020, 2024]);
+    expect(await sent('2023')).toEqual([2023, 2023]);
+    expect(await sent('2018-')).toEqual([2018, '']);
+    expect(await sent('recent')).toEqual([undefined, undefined]);
+  });
+
   it('retries one 429 response and honors Retry-After', async () => {
     const rateLimitError = {
       response: {
@@ -233,6 +247,19 @@ describe('GoogleScholarSearcher', () => {
         status: 429,
         message: expect.stringContaining('anti-bot challenge')
       })
+    );
+    expect(axiosGet).toHaveBeenCalledTimes(1);
+  });
+
+  it(`reports Google's "Verifying…" page (sgsync) as blocked, not as a changed layout`, async () => {
+    const axiosGet = jest.spyOn(axios, 'get').mockResolvedValue({
+      status: 200,
+      data: '<html><head><title>Verifying...</title></head><body><script>/* runs in a browser */</script></body></html>',
+      request: { res: { responseUrl: 'https://www.google.com/sgsync?url=https%3A%2F%2Fscholar.google.com%2Fscholar&sg_fe=scife' } }
+    } as any);
+
+    await expect(searcher.search('verifying page', { maxResults: 1 })).rejects.toEqual(
+      expect.objectContaining({ name: 'ApiError', message: expect.stringContaining('anti-bot challenge') })
     );
     expect(axiosGet).toHaveBeenCalledTimes(1);
   });

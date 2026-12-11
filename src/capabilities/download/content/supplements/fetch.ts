@@ -4,13 +4,13 @@
  * 这里向后端要补充材料、把下到的文件放进论文的文件夹、批量中正文来自开放来源的篇目再补补充材料、
  * 断网后重补。
  */
-import { dirname } from "node:path";
 import { resolveDownloadPath } from "../../../../config/ConfigService.js";
-import type { Searchers } from "../../../../core/searchers.js";
-import { createOutputLayout, inPaperDir, isInside, lookupOutputMetadata, moveIntoPaperDir, organizeFiles, removeWorkFolder } from "../../outputLayout.js";
-import { schoolAttemptDetails, type SchoolBackend, type SchoolDownloadRequest } from "../../../../infrastructure/school/index.js";
+import type { Searchers } from "../../../../registry/searchers.js";
+import { besideMainText, createOutputLayout, lookupOutputMetadata, moveIntoPaperDir, organizeFiles, removeWorkFolder,
+  savedMainText } from "../../outputLayout.js";
+import { errorDetail, schoolAttemptDetails, type SchoolBackend, type SchoolDownloadRequest } from "../../../../infrastructure/school/index.js";
 import { pastNetworkLoss, type NetworkWatch } from "../../batch/networkLoss.js";
-import type { DownloadBatchItemResult } from "../../batch/batch.js";
+import type { DownloadBatchItemResult } from "../../batch/batchTypes.js";
 import type { CapturedFulltextPage, DownloadWithFallbackOptions, DownloadWithFallbackResult, SupplementFile } from "../../types.js";
 
 /**
@@ -22,6 +22,7 @@ export async function fetchSupplementsOnly(
   request: Omit<SchoolDownloadRequest, "supplements">,
   onTrace?: (trace: Record<string, unknown>) => void,
   onFulltextPage?: (page: CapturedFulltextPage) => void,
+  onFailure?: (message: string) => void,
 ): Promise<SupplementFile[] | undefined> {
   if (!backend) return undefined;
   try {
@@ -33,10 +34,13 @@ export async function fetchSupplementsOnly(
     if (outcome.kind === "attempt_error" && (!outcome.supplements ||
         (outcome.supplements.length === 0 && outcome.code !== "supplements_only"))) {
       const { code } = schoolAttemptDetails(outcome.code);
+      // Why the visit failed, for the stage's record (onFailure: the backend's own words).
+      if (outcome.message) onFailure?.(outcome.message);
       return [{ label: "", status: code === "batch_stopped" || code === "user_skipped" ? "skipped" : "failed", reason: code }];
     }
     return outcome.supplements ?? [{ label: "", status: "failed", reason: "supplements_not_reported" }];
   } catch (error) {
+    if (error instanceof Error && error.message) onFailure?.(errorDetail(`${error.name}: ${error.message}`));
     return [
       {
         label: "",
@@ -53,7 +57,8 @@ export async function fetchSupplementsOnly(
  * nor is a site without a supplementary-file rule (user, 2026-11-11). Reported to
  * the run ledger through ``request.onStage`` as the "supplements" stage.
  * ``mainPath``: the paper's main text, saved before; once a file is saved it moves
- * into the paper's folder beside them (the returned ``path``).
+ * into the paper's folder beside them (the returned ``path``). Without it, the main text an earlier download saved in
+ * the download folder, found by its name (``savedMainText``), whatever its title's cut.
  */
 export async function downloadSupplementsOnly(
   request: DownloadWithFallbackOptions,
@@ -64,13 +69,16 @@ export async function downloadSupplementsOnly(
   request = { ...request, savePath: resolveDownloadPath(request.savePath) };
   const startedAt = Date.now();
   const metadata = searchers ? await lookupOutputMetadata(searchers, request.doi ? "crossref" : request.source, request.doi || request.paperId) : {};
-  let layout = createOutputLayout(request.savePath!, request.doi || request.paperId,
-    { ...metadata, title: request.title || metadata.title }, false, { diagnosticsDir: request.diagnosticsDir });
-  // A main text already in a folder of its own (an earlier download): its files go beside it.
-  const mainDir = mainPath ? dirname(mainPath) : "";
-  if (mainDir && isInside(mainDir, request.savePath!)) layout = inPaperDir(layout, mainDir);
+  const naming = { ...metadata, title: request.title || metadata.title };
+  let layout = createOutputLayout(request.savePath!, request.doi || request.paperId, naming, false, { diagnosticsDir: request.diagnosticsDir });
+  // A main text saved before (given, or found by its name in the download folder): its files go beside it, in its folder
+  // or one of the file's own name.
+  mainPath ||= savedMainText(request.savePath!, request.doi || request.paperId, naming);
+  if (mainPath) layout = besideMainText(layout, request.savePath!, mainPath);
   let trace: Record<string, unknown> | undefined;
   let fulltextPage: DownloadWithFallbackResult["fulltextPage"];
+  /** The visit's failure as the backend said it, for the stage's record. */
+  let failure = "";
   const files = await fetchSupplementsOnly(backend, {
     identifier: request.doi || request.paperId,
     outputDir: layout.paperDir,
@@ -80,7 +88,7 @@ export async function downloadSupplementsOnly(
     ...(request.school ? { school: request.school } : {}),
     // The Markdown: the article page this visit opens is read too (no second visit).
     ...(request.fulltext ? { fulltext: "with" as const } : {}),
-  }, value => { trace = value; }, page => { fulltextPage = page; });
+  }, value => { trace = value; }, page => { fulltextPage = page; }, message => { failure = message; });
   const saved = files?.filter((f) => f.status === "saved").length ?? 0;
   const noneListed = files?.length === 0;
   // No rule for the site's supplementary files: not known whether there are any, and no fault to diagnose.
@@ -109,7 +117,7 @@ export async function downloadSupplementsOnly(
       : {
           stage: "supplements",
           status: saved ? "ok" : "error",
-          message: `${saved}/${files.length} supplementary files saved.`,
+          message: `${saved}/${files.length} supplementary files saved.` + (!saved && failure ? ` ${failure}` : ""),
           ...(saved ? {} : { code: "supplements_failed" }),
         };
   request.onStage?.({ ...attempt, ...(trace ? { trace } : {}), startedAt: new Date(startedAt).toISOString(), durationMs: Date.now() - startedAt });

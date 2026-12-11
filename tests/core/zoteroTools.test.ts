@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handleToolCall } from "../../src/core/handleToolCall.js";
 import { startFakeZotero, type FakeZotero } from "../helpers/fakeZotero.js";
+import { ZOTERO_NEXT_EN } from "../../src/capabilities/zotero/app.js";
 
 const ORIGINAL_ENV = { ...process.env };
 let zotero: FakeZotero | undefined;
@@ -36,6 +37,16 @@ describe("the Zotero tools", () => {
     const off = await call("zotero_items", { collection: "骨关节炎" });
     expect(off.data).toMatchObject({ ok: false, code: "zotero_read_off" });
     expect(off.data.next).toContain("允许此计算机上的其他应用程序与 Zotero 通讯");
+  });
+
+  it("say a collection that is not there in one language each: the line in English, next in the user's (2026-12-09)", async () => {
+    zotero = await startFakeZotero();
+    process.env.PAPER_SEARCH_ZOTERO_URL = zotero.url;
+    const unknown = await call("zotero_items", { collection: "没有的分类" });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.message).toBe("No collection \"没有的分类\" in Zotero. zotero_items without arguments lists every collection's name.");
+    expect(unknown.data).toMatchObject({ code: "zotero_collection_unknown", next: "Zotero 里没有这个分类。用 zotero_items 不带参数可以看到全部分类的名称。" });
+    expect(Object.values(ZOTERO_NEXT_EN).filter((text) => /[\u3000-\u9fff]/.test(text))).toEqual([]);
   });
 
   it("read the library: collections and tags, items, one item, duplicates, an export", async () => {
@@ -77,7 +88,9 @@ describe("the Zotero tools", () => {
 
     const before = await call("zotero_save", { papers, collection: "新分类", dryRun: true });
     expect(before.isError).toBe(false);
-    expect(before.message).toBe("将存进分类“新分类”（新建），共 1 篇：   新建 1 篇   补充材料 1 个文件 Nothing was written (dryRun).");
+    // One language each (2026-12-09): the line in English, the user's lines in data.summary.
+    expect(before.message).toBe('Would save 1 paper(s) into the collection "新分类" (to be made): new 1, supplementary file(s) 1. Nothing was written (dryRun).');
+    expect(before.data.summary).toEqual(["将存进分类“新分类”（新建），共 1 篇：", "  新建 1 篇", "  补充材料 1 个文件"]);
     expect(before.data).toMatchObject({ dryRun: true, counts: { new: 1, supplementFiles: 1 } });
     expect(zotero.items.size).toBe(0);
 

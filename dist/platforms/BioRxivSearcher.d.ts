@@ -19,6 +19,7 @@ export declare class BioRxivSearcher extends PaperSource {
      * 搜索bioRxiv/medRxiv论文
      */
     search(query: string, options?: BioRxivSearchOptions): Promise<Paper[]>;
+    private searchThroughEuropePmc;
     /**
      * 下载PDF文件
      */

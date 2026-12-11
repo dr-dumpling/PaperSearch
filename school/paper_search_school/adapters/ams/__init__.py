@@ -3,16 +3,33 @@
 The PDF of an article page ``/view/<path>.xml`` is ``/downloadpdf/view/<path>.pdf``.
 The site offers no institutional sign-in: its "Sign in" is the AMS member login
 (www.ametsoc.org/ams/log-in, user name and password only), and institutions reach
-the journals by their network address (checked 2026-11-08).
+the journals by their network address (checked 2026-11-08). The profile says so
+(``no_school_login``): the login ends at once as the site offering none.
 """
 from __future__ import annotations
 
 import re
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urlparse, urlunparse
 
-from ...engine.router import _append_ams_candidates
+from ...engine.router import _append_candidate, _clean
 from ..base import PublisherAdapter, SupplementLink, register
+
+
+def _append_ams_candidates(candidates: list[str], source_url: str) -> None:
+    normalized = _clean(source_url)
+    if not normalized:
+        return
+    parsed = urlparse(normalized)
+    host = (parsed.hostname or "").lower()
+    source_path = parsed.path.rstrip("/")
+    if parsed.scheme not in {"http", "https"} or not host.endswith("journals.ametsoc.org"):
+        return
+    if not source_path.startswith("/view/") or not source_path.lower().endswith(".xml"):
+        return
+    pdf_path = f"/downloadpdf{source_path[:-4]}.pdf"
+    _append_candidate(candidates, urlunparse((parsed.scheme, parsed.netloc, pdf_path, "", "", "")))
+
 
 _SUPPLEMENT_ROWS_JS = """() => [...document.querySelectorAll('a[href]')].map(a => ({
     href: a.href, label: (a.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 240)
@@ -80,15 +97,6 @@ class AMSAdapter(PublisherAdapter):
     publisher = "ams"
     fulltext_shown_js = FULLTEXT_SHOWN_JS
     fulltext_images_js = FULLTEXT_IMAGES_JS
-
-    def prepare_institution_choice(self, page: Any, result: Any) -> bool | None:
-        """No school to choose here: the article ends at once as having no login route
-        for the school, instead of waiting on the article page for a choice."""
-        if result is not None and not getattr(result, "_institution_not_listed", False):
-            self.d._event(result, "institution_login_unavailable",
-                          "AMS: member sign-in only; institutions by network address")
-            result._institution_not_listed = True
-        return False
 
     def supplement_links(self, page: Any, doi: str) -> list[SupplementLink]:
         return supplement_links_from_rows(page.evaluate(_SUPPLEMENT_ROWS_JS), doi)

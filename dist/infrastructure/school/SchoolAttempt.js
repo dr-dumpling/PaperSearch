@@ -1,9 +1,13 @@
-/** Only fixed product messages cross the backend boundary; never forward raw hints. */
+/**
+ * Only fixed product messages cross the backend boundary; never forward raw hints. A batch's one more try (原因不明 at
+ * its end, a blocking site's publisher after its pause) is said with its setting, 失败后自动重试, off by default: an
+ * unconditional "批量最后会再试一次" promised a try that did not come (JACC, Windows 2026-12-10).
+ */
 const MESSAGES = {
     login_required: "需要机构登录。请在 PaperSearch 专属下载环境完成登录后重试。",
     login_timeout: "等待机构登录超时。请检查下载浏览器并完成登录后重试；超时不代表没有全文权限。",
     login_paused: "这家出版社在本批中途停在了学校登录页、没有完成登录（前面的篇目经学校登录下到了），这一篇先暂停、没有下载；不代表没有权限。重新登录学校后接着下即可。",
-    login_not_reached: "程序没能进入学校登录页的输入步骤（停在出版社页面或跳转途中），这不是没有权限；记为原因不明，批量最后会再试一次。",
+    login_not_reached: "程序没能进入学校登录页的输入步骤（停在出版社页面或跳转途中），这不是没有权限；记为原因不明，可以稍后“接着下”再试（设置里开了“失败后自动重试”时，批量最后会再试一次）。",
     login_page_closed: "机构登录页面已关闭。请重新打开下载浏览器后重试。",
     browser_closed: "下载浏览器被关闭了，这一篇没有下完；需要时重新下载即可。",
     login_credentials_rejected: "机构登录凭证被拒绝。请在下载浏览器核查登录提示并手动处理；不自动重复提交。",
@@ -20,19 +24,26 @@ const MESSAGES = {
     paywall: "页面提示全文访问受限，尚不能确认机构登录或订阅状态；请核查页面，不要连续重复登录。",
     entitlement_missing: "学校登录后仍拿不到全文，学校可能没有订阅这部分内容：出版社仍限制这篇论文的全文访问。请核查机构订阅范围、年份和账号权限；不自动重复登录。",
     cloudflare_blocked: "网页需要人工安全验证。请在下载浏览器完成验证后重试。",
-    captcha_required: "出版社网站的人机验证在等待时间内没有通过（多半是短时间内访问太多，被网站拦截），本次未取得 PDF；这不代表没有权限。批量下载会先暂停这家出版社的篇目、其他照常，10 分钟后再试一次；单篇请稍后再试，或在下载浏览器里完成验证。",
-    blocked_paused: "这家出版社的网站在本批中拦截了访问（人机验证没过或访问太多），这一篇暂停后没有去试（暂停 10 分钟再试时仍被拦截，或任务已终止）；不代表没有权限。过一阵或换网络后说“接着下”即可。",
+    captcha_required: "出版社网站的人机验证在等待时间内没有通过（多半是短时间内访问太多，被网站拦截），本次未取得 PDF；这不代表没有权限。请稍后再试（批量说“接着下”），或在下载浏览器里完成验证；设置里开了“失败后自动重试”时，批量会先暂停这家出版社的篇目、其他照常，10 分钟后再试一次。",
+    // Its publisher paused and blocked again when tried once more; how else a paper is left so: blockedUntriedDetails.
+    blocked_paused: "这家出版社的网站在本批中拦截了访问（人机验证没过或访问太多），暂停 10 分钟后再试时又被拦截，本批不再试这家出版社余下的篇目，这一篇没有去试；不代表没有权限。过一阵或换网络后说“接着下”即可。",
     download_timeout: "下载等待超时。请检查下载浏览器是否在等待登录或人工验证，再重试。",
     timeout: "下载等待超时。请检查下载浏览器是否在等待登录或人工验证，再重试。",
     cancelled: "下载已取消。",
     profile_busy: "另一项下载正在使用专属下载环境，请等待其结束后重试。若上次进程异常退出，请按文档检查残留锁。",
     profile_unavailable: "无法锁定专属下载环境，请检查目录是否可写。",
+    // Switching schools needs the last school's sign-in cleared, which cannot be done while the
+    // download browser is open (orchestrator.py, action close_browser).
+    browser_busy: "换学校前要先清掉上一所学校的登录，但下载浏览器正开着。等正在进行的下载结束或关掉下载浏览器后，重新下载这一篇。",
     not_found: "未找到这篇论文的可用 PDF。",
     publisher_content_error: "出版社返回内容服务错误或没有这篇文章的页面，未取得 PDF。请核查出版社页面；此错误不代表需要重新登录。",
     publisher_unreachable: "出版社网站没有应答（连接被断开或打开超时），未取得 PDF。这不代表没有权限；稍后重试，或换一个网络再试。",
+    publisher_temporarily_unavailable: "出版社网站暂时停止服务（它自己的维护或故障页面），未取得 PDF；这不代表没有权限，稍后再试。",
     browser_operation_timeout: "页面处理超过设定的等待时间，已停止这一篇的浏览器步骤；这不代表没有全文权限。可在下载窗口设置中调整其他页面等待时间后重试。",
     browser_unresponsive: "下载浏览器长时间没有响应，已结束这一篇，批量中的其他文章照常继续；可稍后单独重试这一篇。",
     browser_connection_lost: "和下载浏览器的连接断了，这一篇没有下完；批量换一个新的浏览器接着下其他文章，这一篇可以“接着下”重下。这不代表没有权限。",
+    backend_exited: "下载后端在这一篇下到一半时退出了（浏览器卡住时后端会退出；批量里同时在下的篇目会换新的后端各重下一次），这一篇没有下完；这不代表没有权限，可以“接着下”重下。",
+    in_progress: "同一篇论文（同一个 DOI）正在下载，这一次没有再下一份；这不代表没有权限，需要时“接着下”即可。",
     unsupported_platform: "这篇文章的全文只在出版社的另一个平台上（如 EM-Consulte、ClinicalKey），PaperSearch 还没有这个平台的规则，本次未取得 PDF；这不代表没有权限：学校订阅了该平台的，可在校园网下到该平台下载。",
     article_not_yet_published: "这篇论文已录用，但出版社还没有上线全文（页面写明正式发表后才能阅读）；本次未取得 PDF，正式发表后再下载。这不代表没有权限。",
     page_not_saved: "学校订阅下载打开了这篇文章，但全文网页没存下来（页面一直在变、跳到了别处或读取超时）；这不代表没有权限，可以“接着下”再试。",
@@ -44,10 +55,11 @@ const MESSAGES = {
     publisher_institution_entry_missing: "PaperSearch 在出版社的文章页上没找到学校登录入口：多半是这本期刊的页面和 PaperSearch 的规则对不上（期刊从别的出版社并过来、网站改版等），是 PaperSearch 要补的规则（暂不支持），不代表没有权限。截图和诊断记录见 paper-search failures，可以发给我们修规则；急用可在校园网下自己下载。",
     no_institution_entry: "这个网站没有学校登录入口：文章页上只有网站自己的个人账户登录（邮箱和密码、ORCID），或者什么登录都没有（开放获取的网站常这样），程序没有去登录，也没有等你登录。这不代表学校没有订阅：开放获取的文章可以直接在网站上阅读和下载，订阅内容可以在校园网或学校 VPN 下下载。",
     pdf_not_offered: "这篇文章在网站上只有网页全文，文章页上没有任何 PDF（开放获取，不用学校登录）；勾选了 Markdown 时网页全文已存为 Markdown。这不代表没有权限，也不是下载出错。",
+    not_pdf: "开放获取的地址给的不是 PDF，而是一个网页或别的文件（如 Word 文档；不是人机验证页），也没写 PDF 的地址：可能是失效的链接，或网站只把 PDF 放在网页里。装了桌面扩展时，学校订阅下载会用浏览器再试一次。",
     access_blocked: "出版社网站拦截了当前网络（可能是当前网络被网站防护拦截，也可能是下载过多被暂停）；本次未取得 PDF，同一期刊本批后续文章直接跳过。可换网络或稍后再试。",
     rate_limited: "这家出版社一小时内的下载已到上限（防止学校因下载过多被暂停访问）；批量下载会等到可以继续时再下这一篇，单篇请稍后再试。",
     source_exception: "下载路径发生程序异常，请检查后端诊断记录；本次未取得 PDF。",
-    suspicious_pdf: "后端未确认取得有效全文，请核查下载结果。",
+    suspicious_pdf: "后端没确认拿到的是这篇的全文，文件留在运行记录的诊断文件夹；这篇算成功、PDF 待核对，请打开看一眼。",
     pdf_wrong_article: "捕获到的 PDF 首页印着另一篇文章的 DOI（常见于阅读器残留上一篇或出版社返回说明文档），已丢弃，未保存。请检查后端运行记录。",
     invalid_download_result: "下载后端返回的结果无法使用，请检查后端版本兼容性。",
     cnki_article_not_found: "在知网按题名检索没有找到这一篇（题名有改动，或知网已下架），本次未取得 PDF；可以在知网重新检索后再下载。这不代表没有权限。",
@@ -57,27 +69,49 @@ const MESSAGES = {
     cnki_verification_repeated: "知网短时间内又一次要求安全验证。为免知网封禁学校的网络，知网的检索和下载已停下，没有继续自动通过验证；请过 10 分钟以上再试。",
     download_failed: "未取得可用 PDF；后端未提供可识别的失败分类。",
 };
+const BLOCKED_UNTRIED = {
+    after_pause: MESSAGES.blocked_paused,
+    in_row: "这家出版社的网站在本批中连续 {count} 篇拦截了访问（人机验证没过或访问太多），本批不再试这家出版社余下的篇目，这一篇没有去试，也没有暂停后再试（设置里开了“失败后自动重试”时，会先暂停 10 分钟再试一次）；不代表没有权限。过一阵或换网络后说“接着下”即可。",
+    stopped: "这家出版社的网站在本批中拦截了访问（人机验证没过或访问太多），这一篇随这家出版社的篇目暂停，暂停期间你终止了任务，没有去试；不代表没有权限。过一阵或换网络后说“接着下”即可。",
+};
+export function blockedUntriedDetails(how, inRow) {
+    return { code: "blocked_paused", message: BLOCKED_UNTRIED[how].replace("{count}", String(inRow)) };
+}
+/**
+ * A note that says the batch will go on with the paper later, as it reads once the user's stop ended the paper instead.
+ * Windows, 2026-12-10: the paper waiting for its publisher's hour when 终止 was pressed kept "批量下载会等到可以继续时再下
+ * 这一篇". Undefined for a code whose note promises nothing.
+ */
+const STOPPED_NOTES = {
+    rate_limited: "这家出版社一小时内的下载已到上限（防止学校因下载过多被暂停访问）；这一篇在等待时你终止了任务，没有下载。需要时说“接着下”重下。",
+};
+export function stoppedNote(code) {
+    return code && Object.hasOwn(STOPPED_NOTES, code) ? STOPPED_NOTES[code] : undefined;
+}
 /**
  * The same outcomes in a few words, for the progress window's finished card
  * (one line each, next to the failure class); an unknown code gets ``unknown``.
+ * The user, 2026-12-11: fewer of them, merged where the user does the same about them; each merged one keeps
+ * its code's own cause in REASON_DETAILS (the list, `paper-search failures`) and in MESSAGES.
  */
 const SHORT_REASONS = {
     // 没权限 (no_access)
-    entitlement_missing: "学校没有订阅",
-    institution_federation_unavailable: "出版社没开通本校",
-    institution_not_registered: "出版社没开通本校",
+    entitlement_missing: "学校没有权限",
+    institution_federation_unavailable: "学校没有权限",
+    institution_not_registered: "学校没有权限",
     no_entitlement: "你标记过没权限",
     // 要你处理 (user_side)
     login_timeout: "等你登录超时",
     user_skipped: "你跳过或终止了",
     cancelled: "你跳过或终止了",
     batch_stopped: "你跳过或终止了",
-    login_page_closed: "浏览器被关闭",
-    browser_closed: "浏览器被关闭",
-    profile_busy: "浏览器被占用",
-    login_credentials_rejected: "密码被学校拒绝",
-    idp_account_locked: "账号被锁或密码过期",
-    idp_password_expired: "账号被锁或密码过期",
+    login_page_closed: "浏览器被关或占用",
+    browser_closed: "浏览器被关或占用",
+    profile_busy: "浏览器被关或占用",
+    browser_busy: "浏览器被关或占用",
+    login_credentials_rejected: "学校账号有问题",
+    idp_account_locked: "学校账号有问题",
+    idp_password_expired: "学校账号有问题",
     cnki_overseas_site: "换成中国大陆网络再试",
     browser_missing: "安装 Chrome",
     // 外部原因 (external)
@@ -91,59 +125,127 @@ const SHORT_REASONS = {
     challenge_timeout: "被网站拦截",
     publisher_access_blocked: "被网站拦截",
     cnki_verification_repeated: "被网站拦截",
-    publisher_content_error: "出版社网站出错",
-    publisher_unreachable: "出版社网站出错",
-    http_404: "出版社网站出错",
-    idp_login_error: "学校登录系统出错",
-    idp_no_return_to_publisher: "学校登录系统出错",
-    login_paused: "学校登录中途失效",
+    publisher_content_error: "网站出错",
+    publisher_unreachable: "网站出错",
+    publisher_temporarily_unavailable: "网站出错",
+    http_404: "网站出错",
+    idp_login_error: "网站出错",
+    idp_no_return_to_publisher: "网站出错",
+    login_paused: "学校登录已过期",
     network_unavailable: "网络中断",
     rate_limited: "达到每小时下载上限",
     article_not_yet_published: "全文还没上线",
+    doi_not_resolved: "查不到这篇",
+    doi_not_registered: "查不到这篇",
+    cnki_article_not_found: "查不到这篇",
+    cnki_caj_only: "网站没有 PDF",
+    no_institution_entry: "网站不提供学校登录",
+    pdf_not_offered: "网站没有 PDF",
+    not_pdf: "网站没有 PDF",
+    // 待适配 (unsupported)
+    unsupported_platform: "网站暂未适配",
+    unsupported_publisher: "网站暂未适配",
+    generic_institution_entry_missing: "网站暂未适配",
+    publisher_institution_entry_missing: "网站暂未适配",
+    supplements_not_supported: "网站暂未适配",
+    // 原因不明 (unexplained)
+    download_failed: "没拿到 PDF",
+    not_found: "没拿到 PDF",
+    html_page: "没拿到 PDF",
+    invalid_pdf: "没拿到 PDF",
+    invalid_download_result: "没拿到 PDF",
+    in_progress: "没拿到 PDF",
+    source_exception: "没拿到 PDF",
+    profile_unavailable: "没拿到 PDF",
+    paywall: "没拿到 PDF",
+    pdf_wrong_article: "没拿到 PDF",
+    pdf_identity_mismatch: "没拿到 PDF",
+    pdf_identity_unverified: "PDF 待核对",
+    suspicious_pdf: "PDF 待核对",
+    browser_unresponsive: "中途卡住",
+    browser_operation_timeout: "中途卡住",
+    browser_connection_lost: "中途卡住",
+    backend_exited: "中途卡住",
+    download_timeout: "中途卡住",
+    timeout: "中途卡住",
+    login_not_reached: "中途卡住",
+    login_required: "中途卡住",
+    login_retries_exhausted: "中途卡住",
+    page_not_saved: "中途卡住",
+};
+/**
+ * A merged wording's own cause, per code (the wording before 2026-12-11, or the step it stopped at): written after it in
+ * the batch's list and in `paper-search failures`, so nothing said before is lost.
+ */
+const REASON_DETAILS = {
+    entitlement_missing: "学校没有订阅",
+    institution_federation_unavailable: "出版社没开通本校",
+    institution_not_registered: "出版社没开通本校",
+    login_page_closed: "浏览器被关闭",
+    browser_closed: "浏览器被关闭",
+    profile_busy: "浏览器被占用",
+    browser_busy: "浏览器被占用",
+    login_credentials_rejected: "密码被学校拒绝",
+    idp_account_locked: "账号被锁",
+    idp_password_expired: "密码过期",
+    figshare_http_403: "附录仓储拒绝访问",
+    publisher_content_error: "出版社网站出错",
+    publisher_unreachable: "出版社网站出错",
+    publisher_temporarily_unavailable: "出版社网站出错",
+    http_404: "出版社网站出错",
+    idp_login_error: "学校登录系统出错",
+    idp_no_return_to_publisher: "学校登录系统出错",
     doi_not_resolved: "DOI 查不到",
     doi_not_registered: "DOI 查不到",
     cnki_article_not_found: "知网里没检索到",
     cnki_caj_only: "只有 CAJ 格式",
-    no_institution_entry: "网站不提供学校登录",
-    pdf_not_offered: "网站没有 PDF",
-    // 待适配 (unsupported)
+    not_pdf: "网站给的不是 PDF",
     unsupported_platform: "只在其他平台提供",
-    unsupported_publisher: "网站暂未适配",
-    generic_institution_entry_missing: "网站暂未适配",
-    publisher_institution_entry_missing: "网站暂未适配",
     supplements_not_supported: "附录暂未适配",
-    // 原因不明 (unexplained)
-    download_failed: "没取到 PDF",
-    not_found: "没取到 PDF",
-    html_page: "没取到 PDF",
-    invalid_pdf: "没取到 PDF",
-    invalid_download_result: "没取到 PDF",
-    source_exception: "没取到 PDF",
-    profile_unavailable: "没取到 PDF",
-    paywall: "没取到 PDF",
-    pdf_wrong_article: "拿错 PDF",
-    pdf_identity_mismatch: "拿错 PDF",
-    pdf_identity_unverified: "没法确认 PDF",
-    suspicious_pdf: "没法确认 PDF",
-    browser_unresponsive: "页面或浏览器卡住",
-    browser_operation_timeout: "页面或浏览器卡住",
-    browser_connection_lost: "页面或浏览器卡住",
-    download_timeout: "页面或浏览器卡住",
-    timeout: "页面或浏览器卡住",
-    login_not_reached: "没进入学校登录页",
-    login_required: "没进入学校登录页",
-    login_retries_exhausted: "没进入学校登录页",
+    pdf_wrong_article: "拿到的是另一篇，已丢弃",
+    pdf_identity_mismatch: "拿到的是另一篇，已丢弃",
+    browser_unresponsive: "页面或浏览器没响应",
+    browser_operation_timeout: "页面或浏览器没响应",
+    browser_connection_lost: "页面或浏览器没响应",
+    backend_exited: "页面或浏览器没响应",
+    download_timeout: "页面或浏览器没响应",
+    timeout: "页面或浏览器没响应",
+    login_not_reached: "停在出版社页面、没到学校登录",
+    login_required: "停在出版社页面、没到学校登录",
+    login_retries_exhausted: "停在出版社页面、没到学校登录",
     page_not_saved: "文章页没存下来",
 };
+/** ``code``'s own cause behind its merged wording; undefined where the wording says it all. */
+export function schoolReasonDetail(code) {
+    return code && Object.hasOwn(REASON_DETAILS, code) ? REASON_DETAILS[code] : undefined;
+}
+/** The wording with its code's own cause after it: "学校没有权限（出版社没开通本校）". */
+export function schoolReasonWithDetail(code, unknown) {
+    const detail = schoolReasonDetail(code);
+    const short = schoolShortReason(code, unknown);
+    return detail && detail !== short ? `${short}（${detail}）` : short;
+}
 export function schoolShortReason(code, unknown = SHORT_REASONS.download_failed) {
     return code && Object.hasOwn(SHORT_REASONS, code) ? SHORT_REASONS[code] : unknown;
 }
+const SUPPLEMENT_NOT_SAVED = "附录没下载成功";
 /**
- * 被网站拦截: the site blocked the current network, or its human verification was not passed. A
- * batch pauses the paper's publisher on it (batch.ts, user 2026-11-23).
+ * A supplementary file's failure in a few words. The main text's reasons that speak of the PDF ("没拿到 PDF") say
+ * 附录没下载成功 instead: the paper's PDF is saved (Windows, 2026-12-08: "附录未下全 1 篇：没取到 PDF 1").
  */
+export function supplementShortReason(code) {
+    const reason = schoolShortReason(code, SUPPLEMENT_NOT_SAVED);
+    return /PDF/.test(reason) ? SUPPLEMENT_NOT_SAVED : reason;
+}
+/**
+ * The site blocked the current network, or its human verification was not passed (被网站拦截). A batch pauses the
+ * paper's publisher on it (batch.ts, user 2026-11-23). By code, not by its words: figshare's refusal is said so too
+ * since 2026-12-11 and pauses nothing.
+ */
+const BLOCKED_BY_SITE = new Set(["access_blocked", "cloudflare_blocked", "captcha_required", "verification_page", "blocked_paused",
+    "http_429", "challenge_timeout", "publisher_access_blocked", "cnki_verification_repeated"]);
 export function blockedBySite(code) {
-    return !!code && Object.hasOwn(SHORT_REASONS, code) && SHORT_REASONS[code] === SHORT_REASONS.access_blocked;
+    return !!code && BLOCKED_BY_SITE.has(code);
 }
 /**
  * The kinds of verification the backend tells apart on a verification page (browser/challenge/kinds.py
@@ -169,7 +271,20 @@ export const CHALLENGE_TYPE_LABELS = {
     aj_captcha: "AJ-Captcha（知网安全验证）",
     other: "其他验证（未分出类型）",
 };
+/**
+ * A verification the program does not know (its kind "other"; the user, 2026-12-10: say so, to have it added): the
+ * code stays captcha_required, the batch handles it as any site's block; only its words differ (没认出的人机验证 in
+ * the lists, batchSummary.ts). The diagnostics keep the page (record 642).
+ */
+const UNRECOGNISED_MESSAGE = "遇到没认出的人机验证（{site}）：PaperSearch 还不认识这种验证，没能自动处理，等待时间内也没有完成，本次未取得 PDF；这不代表没有权限。" +
+    "可以在下载浏览器里完成验证后说“接着下”；这一页已存在诊断记录里（paper-search failures 可以看到），发给我们就能补上这种验证。";
+export function unrecognisedVerification(code, trace) {
+    return code === "captcha_required" && trace?.challengeType === "other";
+}
 export function schoolAttemptDetails(code, trace) {
+    if (unrecognisedVerification(code, trace)) {
+        return { code, message: UNRECOGNISED_MESSAGE.replace("{site}", trace?.challengeHost || "出版社的网站") };
+    }
     const knownCode = Object.hasOwn(MESSAGES, code) ? code : "download_failed";
     // The school's site a login stopped on is a validated host name (SchoolResultNormalizer).
     const message = MESSAGES[knownCode].replace("{host}", trace?.stoppedHost || "学校的网站");

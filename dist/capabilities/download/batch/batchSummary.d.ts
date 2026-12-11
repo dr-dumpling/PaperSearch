@@ -1,8 +1,11 @@
 import type { SchoolBackend, SchoolBatchPaper, SchoolBatchResults } from "../../../infrastructure/school/index.js";
-import type { DownloadBatchItemResult, DownloadBatchResult } from "./batch.js";
+import type { DownloadBatchItemResult, DownloadBatchResult } from "./batchTypes.js";
 import type { DownloadWithFallbackOptions, DownloadWithFallbackResult } from "../types.js";
-/** Not saved because the user stopped the batch: not a failure of the paper (2026-11-16). */
-export declare function stoppedItem(item: DownloadBatchItemResult): boolean;
+/**
+ * Not saved because the user stopped the batch: not a failure of the paper (2026-11-16). A batch of the files alone
+ * stopped during a paper's visit says so in its files (stoppedByUser), as its papers not reached do in their attempts.
+ */
+export declare function stoppedItem(item: DownloadWithFallbackResult): boolean;
 /**
  * Tell the progress window how the whole batch ended: what was saved, and
  * each failure's class and reason in a few words. Sent once, after every

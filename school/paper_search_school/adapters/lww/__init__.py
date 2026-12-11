@@ -42,10 +42,10 @@ class LWWAdapter(PublisherAdapter):
     fulltext_shown_js = ovid.FULLTEXT_SHOWN_JS
     fulltext_images_js = ovid.FULLTEXT_IMAGES_JS
 
-    def __init__(self, downloader: Any):
-        super().__init__(downloader)
-        self.journals_lww = JournalsLwwSite(downloader)
-        self.ovid = OvidSite(downloader)
+    def __init__(self, ctx: Any):
+        super().__init__(ctx)
+        self.journals_lww = JournalsLwwSite(ctx)
+        self.ovid = OvidSite(ctx)
 
     def is_article_page_url(self, url: str) -> bool | None:
         lower = (url or "").lower()
@@ -69,7 +69,7 @@ class LWWAdapter(PublisherAdapter):
         identifiers = {doi.lower(), doi.lower().partition("/")[2]} if doi else set()
         return (parsed.scheme == "https"
                 and match is not None and (not doi or match[1] in identifiers)
-                and not self.d._is_supplementary_url(url))
+                and not self.ctx.article.pdf.is_supplementary_url(url))
 
     def supplement_links(self, page: Any, doi: str) -> list[SupplementLink] | None:
         """``links.lww.com/<journal>/<id>`` in this article's Supplemental Digital
@@ -88,12 +88,12 @@ class LWWAdapter(PublisherAdapter):
                 links.append(SupplementLink(url, str(row.get("label") or "")))
         return links
 
-    def open_institution_entry(self, page: Any, result: Any) -> bool | None:
+    def open_institution_entry(self, page: Any, result: Any, login: Any) -> bool | None:
         url = str(getattr(page, "url", "") or "")
         if ovid.is_page(url):
-            return self.ovid.open_institution_entry(page, result)
+            return self.ovid.open_institution_entry(page, result, login)
         if journals_lww.is_page(url):
-            return self.journals_lww.open_institution_entry(page, result)
+            return self.journals_lww.open_institution_entry(page, result, login)
         return None
 
     def open_pdf_entry(self, page: Any, result: Any) -> bool | None:
@@ -113,5 +113,5 @@ class LWWAdapter(PublisherAdapter):
         if target.scheme != "https" or target.hostname != "login.wolterskluwer.com":
             return False
         open_page(page, target.geturl(), timeout_ms=30_000)
-        self.d._event(result, "sso_entry_clicked", "lww-openathens-institutional")
+        self.ctx.article.events.event(result, "sso_entry_clicked", "lww-openathens-institutional")
         return True

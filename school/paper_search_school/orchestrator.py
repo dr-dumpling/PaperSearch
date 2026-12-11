@@ -12,12 +12,12 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from .cache import cache_get, cache_set
-from .config import load_config
-from .identifiers import is_arxiv_identifier, normalize_doi, normalize_doi_unicode, safe_filename
+from .utils.cache import cache_get, cache_set
+from .settings.config import load_config
+from .utils.identifiers import is_arxiv_identifier, normalize_doi, normalize_doi_unicode, safe_filename
 from .engine.bridge import try_institutional
-from .log import get_logger
-from .pdf_utils import fail, is_pdf_file
+from .utils.log import get_logger
+from .utils.pdf_utils import fail, is_pdf_file
 
 log = get_logger()
 
@@ -123,6 +123,30 @@ def download_institutional(
             _INFLIGHT.discard(doi)
 
 
+def _school_named(config: dict[str, Any], entity: str) -> str:
+    """The saved name of the school whose entityID is ``entity`` (the current one when none is known); "" when it is
+    none of the saved ones."""
+    from .schools import school_switch
+    from .schools import saved as saved_schools
+
+    current = saved_schools.current(config) or {}
+    if not entity:
+        return school_switch.name(current)
+    for entry in [current, *saved_schools.saved(config)]:
+        if str(entry.get("idp_entity_id") or "").strip() == entity:
+            return school_switch.name(entry)
+    return ""
+
+
+def _with_its_school(doi: str, output_path: Path, config: dict[str, Any]) -> dict[str, Any] | None:
+    """``try_institutional`` with the school this download goes with told to the user's marks: the ones it reads are
+    that school's, and a mark made in the window meanwhile is that school's (entitlements.for_download; 2026-12-10)."""
+    from .settings import entitlements
+
+    entitlements.for_download(doi, str(config.get("idp_entity_id") or ""))
+    return try_institutional(doi, output_path, config)
+
+
 def _download_impl(doi: str, output_dir: str | Path | None, *,
                    supplements: str | None = None, user_wait: str | None = None,
                    diagnostics_dir: str | None = None, title: str | None = None,
@@ -132,7 +156,7 @@ def _download_impl(doi: str, output_dir: str | Path | None, *,
     config = load_config()
     if cnki_doi:
         config["cnki_doi"] = cnki_doi  # cnki.py: the article's fixed link in China
-    from . import school_switch
+    from .schools import school_switch
     from .schools import saved as saved_schools
 
     # Another saved school for this download alone (the user asked, or a batch's 没权限 tried with it at its end); the
@@ -144,7 +168,6 @@ def _download_impl(doi: str, output_dir: str | Path | None, *,
             return fail(doi, problem, error_type=problem, action="review_school")
         if not saved_schools.is_current(load_config(), saved_schools.current(config) or {}):
             other_school = school_switch.name(saved_schools.current(config) or {})
-            config[school_switch.MARKS_OFF] = True
     if fulltext:
         # The article's full-text page is saved while on it (engine/fulltext_page.py).
         # A main text already cached is not fetched again, so neither is its page.
@@ -164,11 +187,11 @@ def _download_impl(doi: str, output_dir: str | Path | None, *,
     if supplements in ("with", "only"):
         config["supplements"] = supplements
 
-    from .download_directory import configured as configured_download_directory
+    from .settings.download_directory import configured as configured_download_directory
 
     target_dir = Path(output_dir) if output_dir else Path(configured_download_directory() or config["output_dir"])
     target_dir.mkdir(parents=True, exist_ok=True)
-    from .progress_reporter import set_output_dir
+    from .ui.progress_reporter import set_output_dir
     set_output_dir(target_dir)
     if diagnostics_dir:
         config["diagnostics_dir"] = str(Path(diagnostics_dir).resolve())
@@ -183,7 +206,7 @@ def _download_impl(doi: str, output_dir: str | Path | None, *,
                 return cached
             # The main text is cached; only the supplementary files are fetched.
             config["supplements"] = "only"
-            extra = try_institutional(doi, output_path, config) or {}
+            extra = _with_its_school(doi, output_path, config) or {}
             if isinstance(extra.get("supplements"), list):
                 cached = {**cached, "supplements": extra["supplements"]}
             return cached
@@ -191,8 +214,8 @@ def _download_impl(doi: str, output_dir: str | Path | None, *,
     log.info(f"paper-search-school - {doi}")
     # Another school than the one the browser last signed in with: that sign-in forgotten first; a test
     # (``fresh``) always starts signed out, so that the account is what it tries (user, 2026-11-21).
-    from .cold_start import before_sign_in, signed_in_school
-    from .progress_reporter import batch_id
+    from .schools.cold_start import before_sign_in, signed_in_school
+    from .ui.progress_reporter import batch_id
 
     # 没权限时换下一所学校 (school_switch.py): the schools to try in turn, the default one first. One alone: the switch
     # off, a school named for this download, the test of one, a sign-in only, a paper of a batch (it switches once, at
@@ -222,7 +245,7 @@ def _download_impl(doi: str, output_dir: str | Path | None, *,
             return fail(doi, "the download browser is open", error_type="browser_busy", action="close_browser")
 
         try:
-            result = try_institutional(doi, output_path, config)
+            result = _with_its_school(doi, output_path, config)
         except Exception as exc:
             log.info(f"   [Institutional] route exception: {type(exc).__name__}")
             return fail(doi, "institutional route raised", error_type="source_exception", action="review_logs")
@@ -242,7 +265,7 @@ def _download_impl(doi: str, output_dir: str | Path | None, *,
         turn += 1
         following = turns[turn]
         log.info(f"   [Institutional] no access with {school_switch.name(turns[turn - 1])}; next: {school_switch.name(following)}")
-        from . import progress_reporter
+        from .ui import progress_reporter
         from .browser.batch_session import active_batch
 
         progress_reporter.update(stage="switching_school", phase=f"没权限，换{school_switch.name(following)}")
@@ -250,7 +273,6 @@ def _download_impl(doi: str, output_dir: str | Path | None, *,
         if batch is not None:
             batch.close()
         saved_schools.apply(config, following)
-        config[school_switch.MARKS_OFF] = True
         if before_sign_in(config) == "busy":
             log.info("   [Institutional] the browser kept the last school's sign-in; no other school tried")
             turn -= 1
@@ -260,8 +282,15 @@ def _download_impl(doi: str, output_dir: str | Path | None, *,
         result["school"] = school_switch.name(turns[turn]) if turn else other_school
     elif turns and turn and school_switch.no_access(result):
         result["schools_tried"] = turn + 1  # the lists say "N 所学校都没有权限"
+    if result and result.get("success"):
+        # The school the download browser is signed in with (browser_school.json), the default one too, for the run
+        # log's line beside the PDF's identity (main session, 2026-12-08: OUP's paper came the second time in one try,
+        # its school unsaid). A browser that kept the last school's sign-in ("busy") names that one.
+        used = _school_named(config, signed_in_school())
+        if used and isinstance(result.setdefault("artifacts", {}), dict):
+            result["artifacts"]["school"] = used
     # An article that re-checked a blocked journal's site: open again unless blocked again.
-    from . import blocked_journals
+    from .engine import blocked_journals
     blocked_journals.recheck_ended(doi, blocked=bool(result) and result.get("error_type") == "access_blocked")
 
     if result is None:

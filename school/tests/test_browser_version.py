@@ -47,8 +47,8 @@ class ChromeVersionTests(unittest.TestCase):
     def test_chrome_older_than_the_tested_version_is_reported(self):
         # An older engine (major version) is reported, the same rule for any browser (Edge's builds number apart
         # from Chrome's, 2026-12-05): an older build of the tested major is not.
-        for version, outdated in (("156.0.8078.81", False), ("156.0.8078.80", False), ("156.0.8000.1", False),
-                                  ("155.0.7000.1", True), ("", False)):
+        for version, outdated in (("157.0.8103.82", False), ("157.0.8103.81", False), ("157.0.8000.1", False),
+                                  ("156.0.8078.80", True), ("", False)):
             executable = mac_app(Path(tempfile.mkdtemp()), "Google Chrome", version)
             with self.subTest(version=version), patch.object(backend.sys, "platform", "darwin"), \
                     patch.object(backend, "find_chrome", return_value=executable), \
@@ -78,13 +78,13 @@ class EgoVersionTests(unittest.TestCase):
 class RecordedBrowserTests(unittest.TestCase):
     def test_the_diagnostic_keeps_the_browser(self):
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("taylor & francis"))
-        d.browser = {"backend": "chrome", "app": "Google Chrome", "version": "156.0.8078.81", "driver": "patchright 1.64.4"}
-        d._access_state = Mock(return_value=("unknown", []))
+        d.browser_session.browser = {"backend": "chrome", "app": "Google Chrome", "version": "156.0.8078.81", "driver": "patchright 1.64.4"}
+        d.webpage.access._access_state = Mock(return_value=("unknown", []))
         page = Mock(url="https://www.tandfonline.com/doi/full/10.1080/x")
         result = DownloadResult(doi="10.1080/x", status="failed", reason="pdf_not_captured", state="pdf_not_captured")
-        d._write_diagnostic(page, result, Path(tempfile.mkdtemp()))
+        d.webpage.access.write_diagnostic(page, result, Path(tempfile.mkdtemp()))
         saved = json.loads(Path(result.diagnostic_path).read_text(encoding="utf-8"))
-        self.assertEqual(saved["browser"], d.browser)
+        self.assertEqual(saved["browser"], d.browser_session.browser)
 
 
 if __name__ == "__main__":

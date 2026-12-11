@@ -1,14 +1,27 @@
 import axios from 'axios';
 import { PaperFactory } from '../models/Paper.js';
-import { PaperSource } from './PaperSource.js';
+import { PaperSource, yearRange } from './PaperSource.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
 import { downloadPdfFromUrl, safeFilename } from '../infrastructure/pdf/PdfDownload.js';
-import { PDFExtractor } from '../utils/PDFExtractor.js';
+import { PDFExtractor } from '../infrastructure/pdf/PDFExtractor.js';
 import { getCoreMaxResultsCap } from '../config/ResultCaps.js';
 const DOI_PATTERN = /^\s*(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)?(10\.\d{4,9}\/\S+)\s*$/i;
 export function coreQuery(query) {
     const doi = query.match(DOI_PATTERN)?.[1];
     return doi ? `doi:"${doi}"` : query.replace(/\//g, '\\/');
+}
+/**
+ * CORE has no year parameter (a `year` was ignored until 2026-12-07): the years go into the
+ * query as a required clause. Its words are any-of (2026-12-07: three words and one year matched
+ * 158,411 works), and words in brackets matched nothing, so the query is kept as it is.
+ */
+export function coreYears(q, year) {
+    const years = yearRange(year);
+    if (!years)
+        return q;
+    if (years[1] === years[0])
+        return `${q} +yearPublished:${years[0]}`;
+    return `${q} +yearPublished>=${years[0]}` + (years[1] ? ` +yearPublished<=${years[1]}` : '');
 }
 export class CORESearcher extends PaperSource {
     client;
@@ -48,10 +61,9 @@ export class CORESearcher extends PaperSource {
                 // The trailing slash avoids CORE's 301; a bare DOI breaks its query
                 // syntax (HTTP 500), so DOIs use the doi field and slashes are escaped.
                 const response = await this.requestWithRetry('/search/works/', {
-                    q: coreQuery(query),
+                    q: coreYears(coreQuery(query), options.year),
                     limit: requestedLimit,
-                    offset,
-                    ...(options.year ? { year: options.year } : {})
+                    offset
                 });
                 const results = Array.isArray(response?.results) ? response.results : [];
                 if (results.length === 0)

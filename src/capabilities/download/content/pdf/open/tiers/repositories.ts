@@ -1,11 +1,11 @@
 import { TIMEOUTS } from '../../../../../../config/constants.js';
 import { withTimeout } from '../../../../../../infrastructure/security/SecurityUtils.js';
-import { downloadPmcPdf, pmcidForDoi } from '../pmcCloud.js';
+import { downloadPmcPdf, pmcidForDoi } from '../../../../../../platforms/pmcCloud.js';
 import type { DownloadTier, DownloadTierContext, DownloadTierResult } from '../../DownloadTier.js';
 
 /**
  * Repository copies: PubMed Central through its official channels (see
- * pmcCloud.ts). Repository search results (CORE, OpenAIRE, PMC/Europe PMC
+ * platforms/pmcCloud.ts). Repository search results (CORE, OpenAIRE, PMC/Europe PMC
  * search) are not downloaded here: their links are landing pages or sit
  * behind bot protection, so searching cost tens of seconds per paper for no
  * PDF. Other repository copies arrive through Unpaywall's OA locations.

@@ -8,9 +8,11 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from paper_search_school.download_diagnostics import serialize_download_result, serialize_download_summary
+from paper_search_school.diagnostics.download_diagnostics import serialize_download_result, serialize_download_summary
 from paper_search_school.engine.batch import DownloadResult, PaperRecord, PublisherBatchDownloader
 from paper_search_school.publishers.profiles import ELSEVIER_PROFILE
+from tests.support.components import stand_in_methods
+from tests.thread_clock import SleepOnThisThread
 
 
 class DownloadDiagnosticsTests(unittest.TestCase):
@@ -170,9 +172,9 @@ class DownloadArtifactIntegrationTests(unittest.TestCase):
 
     def test_diagnostic_is_unmasked_and_page_capture_does_not_replace_live_result(self):
         page = Mock(url=self.result.final_url)
-        with patch.object(self.downloader, "_body_text") as body, patch.object(
-            self.downloader, "_title", return_value="Captured page title") as title:
-            self.downloader._write_diagnostic(page, self.result, self.root)
+        with patch.object(self.downloader.webpage.controls, "body_text") as body, patch.object(
+            self.downloader.webpage.controls, "title", return_value="Captured page title") as title:
+            self.downloader.webpage.access.write_diagnostic(page, self.result, self.root)
         body.assert_not_called()
         title.assert_called_once()
         # User decision 2026-10-29: diagnostic files keep everything unmasked.
@@ -187,8 +189,8 @@ class DownloadArtifactIntegrationTests(unittest.TestCase):
             with self.subTest(state=state):
                 self.result.state = self.result.reason = state
                 page = Mock(url=self.result.final_url)
-                with patch.object(self.downloader, "_access_state") as probe:
-                    self.downloader._write_diagnostic(page, self.result, self.root)
+                with patch.object(self.downloader.webpage.access, "_access_state") as probe:
+                    self.downloader.webpage.access.write_diagnostic(page, self.result, self.root)
                 probe.assert_not_called()
                 page.screenshot.assert_not_called()
                 packet = json.loads(Path(self.result.diagnostic_path).read_text())
@@ -202,8 +204,8 @@ class DownloadArtifactIntegrationTests(unittest.TestCase):
         self.result.status = "success"
         self.result.pdf_path = str(source)
         records = [PaperRecord("10.1000/missing"), PaperRecord("10.1000/fixture")]
-        with patch("paper_search_school.engine.batch.pdf_extractor.extract_text", return_value="10.1000/fixture"):
-            summary = self.downloader._write_complete_artifacts(records, [self.result], self.root,
+        with patch("paper_search_school.extractors.pdf_extractor.extract_text", return_value="10.1000/fixture"):
+            summary = self.downloader.webpage.access.write_complete_artifacts(records, [self.result], self.root,
                          missing_reasons={"10.1000/missing": "CANARY_FAILURE"})
         manifest = json.loads((self.root / "complete/manifest.json").read_text())
         self.assertEqual(manifest[1]["status"], "success")
@@ -219,16 +221,16 @@ class DownloadArtifactIntegrationTests(unittest.TestCase):
         page = Mock(spec=["url", "close", "wait_for_load_state", "on", "remove_listener"])
         page.url = "https://www.sciencedirect.com/article/fixture"
         d = self.downloader
-        d._ensure_login = Mock(return_value=True)
-        d._looks_logged_out = Mock(return_value=False)
-        d._access_decision = Mock(return_value=("in", "session", ""))  # signed in
-        d._title = Mock(return_value="CANARY_TITLE")
-        d._hold_after_login = Mock()
-        d._hold_after_run = Mock()
-        d._save_publisher_session = Mock()
-        d._capture_pdf = Mock(return_value=(b"%PDF-fixture", "https://www.sciencedirect.com/file.pdf?token=CANARY_TOKEN", None))
-        with patch("paper_search_school.engine.batch.time.sleep"), patch(
-            "paper_search_school.engine.batch.pdf_extractor.extract_from_bytes", return_value="10.1000/fixture verified article"):
+        stand_in_methods(d, _ensure_login=Mock(return_value=True))
+        d.webpage.access.looks_logged_out = Mock(return_value=False)
+        d.webpage.access.access_decision = Mock(return_value=("in", "session", ""))  # signed in
+        d.webpage.controls.title = Mock(return_value="CANARY_TITLE")
+        d.login.hold_after_login = Mock()
+        d.login.hold_after_run = Mock()
+        d.browser_session.save_publisher_session = Mock()
+        d.pdf_step.capture_pdf = Mock(return_value=(b"%PDF-fixture", "https://www.sciencedirect.com/file.pdf?token=CANARY_TOKEN", None))
+        with patch("time.sleep", new=SleepOnThisThread()), patch(
+            "paper_search_school.extractors.pdf_extractor.extract_from_bytes", return_value="10.1000/fixture verified article"):
             result = d.fetch_one(page, PaperRecord("10.1000/fixture"), self.root)
         self.assertTrue(result.ok)
         sidecar = (self.root / "10.1000_fixture.json").read_text()
@@ -245,7 +247,7 @@ class DownloadArtifactIntegrationTests(unittest.TestCase):
         self.assertNotIn("CANARY", json.dumps(output))
 
     def test_empty_manifest_still_has_batch_lookup_header(self):
-        self.downloader._write_complete_artifacts([], [], self.root)
+        self.downloader.webpage.access.write_complete_artifacts([], [], self.root)
         header = (self.root / "complete/manifest.csv").read_text(encoding="utf-8-sig")
         self.assertIn("pdf_path", header)
         self.assertIn("doi", header)

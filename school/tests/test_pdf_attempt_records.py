@@ -8,10 +8,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, Mock
 
-from paper_search_school.download_diagnostics import serialize_download_result
-from paper_search_school.engine import pdf_guard
+from paper_search_school.diagnostics.download_diagnostics import serialize_download_result
+from paper_search_school.engine.article import pdf_identity_check as pdf_guard
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
 from paper_search_school.publishers.profiles import get_publisher_profile
+from paper_search_school.engine.webpage.controls import PageControls
 
 DOI = "10.1016/s0140-6736(75)92262-x"
 ARTICLE = "https://www.thelancet.com/journals/lancet/article/PIIS0140-6736(75)92262-X/fulltext"
@@ -31,7 +32,7 @@ class TitleReadTests(unittest.TestCase):
         page = MagicMock()
         page.title.side_effect = BrowserOperationTimeout("Page.title did not return")
         page.locator.return_value.first.text_content.return_value = "  Article\n title  "
-        self.assertEqual(PublisherBatchDownloader._title(page), "Article title")
+        self.assertEqual(PageControls.title(page), "Article title")
         page.title.assert_not_called()
 
     def test_navigation_uses_the_same_bounded_title_read(self):
@@ -50,36 +51,36 @@ class TitleReadTests(unittest.TestCase):
         page.title.side_effect = BrowserOperationTimeout("Page.title did not return")
         page.locator.return_value.first.text_content.return_value = "Welcome"
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("elsevier"))
-        self.assertTrue(d._looks_like_logged_in(page, "https://fixture.example/login"))
+        self.assertTrue(d.browser_session._looks_like_logged_in(page, "https://fixture.example/login"))
         page.title.assert_not_called()
         page.locator.return_value.first.text_content.side_effect = BrowserOperationTimeout("page budget exhausted")
         with self.assertRaises(BrowserOperationTimeout):
-            d._looks_like_logged_in(page, "https://fixture.example/login")
+            d.browser_session._looks_like_logged_in(page, "https://fixture.example/login")
 
     def test_an_unavailable_title_is_optional_but_browser_interrupts_are_not(self):
         from patchright.sync_api import TimeoutError
         from paper_search_school.browser.watchdog import BrowserOperationTimeout
         page = MagicMock()
         page.locator.return_value.first.text_content.side_effect = TimeoutError("title not readable")
-        self.assertEqual(PublisherBatchDownloader._title(page), "")
+        self.assertEqual(PageControls.title(page), "")
         for exc in (BrowserOperationTimeout("page budget exhausted"), RuntimeError("program error")):
             with self.subTest(error=type(exc).__name__):
                 page.locator.return_value.first.text_content.side_effect = exc
                 with self.assertRaises(type(exc)):
-                    PublisherBatchDownloader._title(page)
+                    PageControls.title(page)
 
 
 class AttemptRecordTests(unittest.TestCase):
     def setUp(self):
         self.d = PublisherBatchDownloader({}, profile=get_publisher_profile("elsevier"))
-        self.d._is_challenge_page = Mock(return_value=False)
-        self.d._access_verdict = Mock(return_value="unknown")
+        self.d.webpage.kinds.is_challenge_page = Mock(return_value=False)
+        self.d.webpage.access.access_verdict = Mock(return_value="unknown")
         self.result = DownloadResult(doi=DOI, status="failed", article_url=ARTICLE)
         self.page = Mock(url=ARTICLE)
 
     def record(self, captured, how="url", url=SHOW_PDF):
-        self.d._record_pdf_attempt(self.result, self.page, {"how": how, "url": url, "started": time.time() - 4.2},
-                                   captured)
+        self.d.pdf_step.record_pdf_attempt(self.result, self.page, {"how": how, "url": url, "started": time.time() - 4.2},
+                                           captured)
         return self.result.pdf_attempts[-1]
 
     def test_a_pdf_address_that_showed_the_article_page(self):
@@ -92,7 +93,7 @@ class AttemptRecordTests(unittest.TestCase):
         event = next(e for e in reversed(self.result.events) if e["state"] == "pdf_attempt")
         self.assertIn("-> html page; 200 text/html", event["detail"])
         self.assertEqual(self.result.snapshots[0]["why"], "pdf attempt failed")  # the first failure is pictured
-        self.d._access_verdict.return_value = "out"
+        self.d.webpage.access.access_verdict.return_value = "out"
         self.assertEqual(self.record({"nav": nav, "bytes": None, "block_reason": None})["outcome"], "paywall")
 
     def test_pdf_login_block_and_identity_outcomes(self):
@@ -102,7 +103,7 @@ class AttemptRecordTests(unittest.TestCase):
                          "blocked (ip_blocked)")
         login = {"url": "https://www.thelancet.com/action/showLogin?uri=x", "status": 200, "type": "text/html"}
         self.assertEqual(self.record({"nav": login, "bytes": None, "block_reason": None})["outcome"], "login page")
-        self.d._last_identity = {"verdict": "other", "doi": False, "title": None, "other_dois": ["10.1016/other"]}
+        self.d.article.paper.capture.last_identity = {"verdict": "other", "doi": False, "title": None, "other_dois": ["10.1016/other"]}
         entry = self.record({"nav": pdf, "bytes": None, "block_reason": None}, how="click", url="Download PDF")
         self.assertEqual(entry["outcome"], "identity rejected")
         self.assertEqual(entry["identity"]["other_dois"], ["10.1016/other"])
@@ -111,11 +112,11 @@ class AttemptRecordTests(unittest.TestCase):
         verdict, found = pdf_guard.classify_with_evidence(synthetic_pdf("Another article\nDOI: 10.1016/other.2020.1"), DOI)
         self.assertEqual(verdict, "other")
         self.assertEqual((found["doi"], found["other_dois"]), (False, ["10.1016/other.2020.1"]))
-        self.d._capture_doi = DOI
-        self.d._expected_title = ""
-        self.assertFalse(self.d._accept_pdf_body(synthetic_pdf("Another article\nDOI: 10.1016/other.2020.1"), SHOW_PDF))
-        self.assertEqual(self.d._last_identity["verdict"], "other")
-        self.assertEqual(self.d._last_identity["other_dois"], ["10.1016/other.2020.1"])
+        self.d.article.paper.capture.doi = DOI
+        self.d.article.paper.capture.expected_title = ""
+        self.assertFalse(self.d.article.pdf.accept_pdf_body(synthetic_pdf("Another article\nDOI: 10.1016/other.2020.1"), SHOW_PDF))
+        self.assertEqual(self.d.article.paper.capture.last_identity["verdict"], "other")
+        self.assertEqual(self.d.article.paper.capture.last_identity["other_dois"], ["10.1016/other.2020.1"])
 
     def test_attempts_reach_the_diagnostic(self):
         self.record({"nav": None, "bytes": None, "block_reason": None})
@@ -128,7 +129,7 @@ class SnapshotTests(unittest.TestCase):
         self.d = PublisherBatchDownloader({}, profile=get_publisher_profile("elsevier"))
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.d._run_dir = Path(self.tmp.name)
+        self.d.article.paper.run_dir = Path(self.tmp.name)
         self.result = DownloadResult(doi=DOI, status="failed", article_url=ARTICLE)
         self.page = MagicMock()
         self.page.url = ARTICLE
@@ -137,7 +138,7 @@ class SnapshotTests(unittest.TestCase):
 
     def test_a_snapshot_keeps_url_title_and_a_masked_picture_five_at_most(self):
         for n in range(7):
-            self.d._snapshot(self.page, self.result, "pdf attempt failed" if n else "not subscribed")
+            self.d.webpage.access.snapshot(self.page, self.result, "pdf attempt failed" if n else "not subscribed")
         self.assertEqual(len(self.result.snapshots), 5)
         first = self.result.snapshots[0]
         self.assertEqual((first["why"], first["url"], first["title"]), ("not subscribed", ARTICLE, "Article"))
@@ -150,16 +151,16 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(serialize_download_result(self.result, diagnostic=True)["snapshots"][0]["why"], "not subscribed")
 
     def test_a_successful_article_keeps_no_pictures(self):
-        self.d._snapshot(self.page, self.result, "waiting for the user: school login")
+        self.d.webpage.access.snapshot(self.page, self.result, "waiting for the user: school login")
         picture = Path(self.result.snapshots[0]["screenshot"])
-        self.d._drop_snapshot_pictures(self.result)
+        self.d.webpage.access.drop_snapshot_pictures(self.result)
         self.assertFalse(picture.exists())
         self.assertNotIn("screenshot", self.result.snapshots[0])
         self.assertEqual(self.result.snapshots[0]["url"], ARTICLE)
 
     def test_a_failed_screenshot_keeps_the_url_and_title(self):
         self.page.screenshot.side_effect = RuntimeError("page closed")
-        self.d._snapshot(self.page, self.result, "login entry missing")
+        self.d.webpage.access.snapshot(self.page, self.result, "login entry missing")
         self.assertEqual(self.result.snapshots[0]["url"], ARTICLE)
         self.assertNotIn("screenshot", self.result.snapshots[0])
         self.assertEqual(self.result.events[-1]["state"], "snapshot")

@@ -9,6 +9,8 @@ from unittest.mock import Mock, patch
 
 from paper_search_school.engine.batch import DownloadResult, PaperRecord, PublisherBatchDownloader
 from paper_search_school.publishers.profiles import ACS_PROFILE, ELSEVIER_PROFILE, SPRINGER_PROFILE
+from tests.support.components import stand_in_methods
+from tests.thread_clock import SleepOnThisThread
 
 
 class PublisherSessionReuseTests(unittest.TestCase):
@@ -61,17 +63,17 @@ class PublisherSessionReuseTests(unittest.TestCase):
                 cookie('expired', 'expired-fixture', expires=1),
                 cookie('idp', 'excluded-fixture', domain='login.university.example'),
             ]
-            original._ensure_login = Mock(return_value=True)
-            original._looks_logged_out = Mock(return_value=False)
-            original._access_decision = Mock(return_value=('in', 'session', ''))  # signed in
-            original._title = Mock(return_value='Session fixture')
-            original._hold_after_login = Mock()
-            original._hold_after_run = Mock()
-            original._capture_pdf = Mock(return_value=(b'%PDF-1.7\n'+b'x'*6000, 'https://example.invalid/fixture.pdf', None))
-            original._text_matches_record = Mock(return_value=True)
-            original._accept_pdf_body = Mock(return_value=True)
-            with patch('paper_search_school.engine.batch.time.sleep'), patch(
-                'paper_search_school.engine.batch.pdf_extractor.extract_from_bytes', return_value='Session fixture'
+            stand_in_methods(original, _ensure_login=Mock(return_value=True))
+            original.webpage.access.looks_logged_out = Mock(return_value=False)
+            original.webpage.access.access_decision = Mock(return_value=('in', 'session', ''))  # signed in
+            original.webpage.controls.title = Mock(return_value='Session fixture')
+            original.login.hold_after_login = Mock()
+            original.login.hold_after_run = Mock()
+            original.pdf_step.capture_pdf = Mock(return_value=(b'%PDF-1.7\n'+b'x'*6000, 'https://example.invalid/fixture.pdf', None))
+            original.article.identity.text_matches_record = Mock(return_value=True)
+            original.article.pdf.accept_pdf_body = Mock(return_value=True)
+            with patch('time.sleep', new=SleepOnThisThread()), patch(
+                'paper_search_school.extractors.pdf_extractor.extract_from_bytes', return_value='Session fixture'
             ):
                 result = original.fetch_one(page, PaperRecord(doi='10.1000/fixture'), root/'download')
             self.assertTrue(result.ok)
@@ -85,7 +87,7 @@ class PublisherSessionReuseTests(unittest.TestCase):
             context.pages = []
             context.cookies.return_value = [cookie('live', 'fresh-fixture')]
             with patch('paper_search_school.browser.engine.get_persistent_context', return_value=context) as launch:
-                self.assertIs(restarted._launch_context(), context)
+                self.assertIs(restarted.browser_session.launch_context(), context)
             self.assertEqual(launch.call_args.args[0], root/'profile')
             restored = context.add_cookies.call_args.args[0]
             self.assertEqual([c['name'] for c in restored], ['session'])
@@ -99,7 +101,7 @@ class PublisherSessionReuseTests(unittest.TestCase):
         page = Mock()
         page.context.cookies.side_effect = RuntimeError('SECRET cookie token')
         result = DownloadResult(doi='10.1000/fixture', status='success')
-        d._save_publisher_session(page, result)
+        d.browser_session.save_publisher_session(page, result)
         self.assertEqual(result.events[-1]['state'], 'publisher_session_save_failed')
         self.assertNotIn('SECRET', json.dumps(result.events))
 

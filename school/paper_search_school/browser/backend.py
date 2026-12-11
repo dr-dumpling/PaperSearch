@@ -34,6 +34,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .chrome_switches import accept_languages, no_code_sign_clone_on_macos
 # Compatibility exports: existing launchers and cold-start tooling use these names.
 # Their implementation is owned solely by profiles.py.
 from .profiles import (
@@ -71,9 +72,9 @@ CHROME_MISSING = (f"Neither Google Chrome nor Microsoft Edge was found: install 
                   "(or set chrome_executable to the path of a Chrome installed elsewhere)")
 # What a download or CNKI search ends with when neither is found: the front end names it 需要安装 Chrome (2026-12-07).
 BROWSER_MISSING = "browser_missing"
-# The Chrome version this release was tested with (acceptance). A browser on an older engine (its major version, the
-# Chromium one, the same numbering in Chrome and Edge) is reported.
-TESTED_CHROME = "156.0.8078.80"
+# The Chrome version this release was tested with (0.9.2: the Windows release runs'; the Mac's ran 158). A browser on
+# an older engine (its major version, the Chromium one, the same numbering in Chrome and Edge) is reported.
+TESTED_CHROME = "157.0.8103.81"
 
 
 class EgoUnavailable(RuntimeError):
@@ -219,7 +220,7 @@ def _browser_candidates() -> list[tuple[str, Path]]:
         bases = ("/Applications", str(Path.home() / "Applications"))
         return [(name, Path(base) / f"{name}.app" / "Contents" / "MacOS" / name)
                 for name in ("Google Chrome", "Microsoft Edge") for base in bases]
-    if os.name == "nt":
+    if sys.platform == "win32":
         roots = windows_program_roots(os.environ)
         return [(name, Path(root) / vendor / product / "Application" / program)
                 for name, vendor, product, program in (("Google Chrome", "Google", "Chrome", "chrome.exe"),
@@ -431,7 +432,7 @@ def _reopen_ego_window(config: dict[str, Any] | None) -> bool:
 
 
 def _relay_state_file() -> Path:
-    from ..data_home import default_data_dir
+    from ..settings.data_home import default_data_dir
 
     base = default_data_dir()
     base.mkdir(parents=True, exist_ok=True)
@@ -563,6 +564,8 @@ def base_pages(context: Any) -> list:
 #: remote-debugging port on 127.0.0.1 for the other windows' drivers, and the downloads' folder every driver shares.
 PARALLEL_DOWNLOADS_KEY = "browser_parallel_downloads"
 WINDOW_CONNECT_TIMEOUT_MS = 30_000
+#: How many times another window connects, WINDOW_CONNECT_TIMEOUT_MS each, while the browser's pages hold it up.
+WINDOW_CONNECT_TRIES = 4
 _ENDPOINT_WAIT_SEC = 10.0
 
 
@@ -637,12 +640,29 @@ def connect_window(endpoint: str, downloads: str) -> tuple[Any, Any]:
     (its driver, the browser's context as this driver sees it, scoped to the pages it opens; ``new_page`` opens a
     window of its own). Every driver's downloads go to ``downloads`` (batch_session.shared_downloads): Chrome keeps one
     folder for the profile, set by the driver that connected last. The driver stays connected until the batch ends:
-    one leaving resets the profile's downloads for every window."""
-    from patchright.sync_api import sync_playwright
+    one leaving resets the profile's downloads for every window.
+
+    A driver connecting waits for every page in the browser to answer (Playwright's connectOverCDP waits for all
+    pages to be initialized), so a page hung in another window holds it up: it tries again, WINDOW_CONNECT_TRIES
+    times, as long as that window's stuck call takes to end and its tab to be closed (batch_session's
+    ``drop_stuck_page``); then the browser is unresponsive (``BrowserUnresponsive``), not an unexplained error
+    (Windows, 2026-12-08: a paper's window waited 30 s twice while two EKB pages hung, 原因不明)."""
+    from patchright.sync_api import TimeoutError as Waited, sync_playwright
+
+    from .watchdog import BrowserUnresponsive
 
     pw = sync_playwright().start()
     try:
-        browser = pw.chromium.connect_over_cdp(endpoint, timeout=WINDOW_CONNECT_TIMEOUT_MS)
+        for attempt in range(1, WINDOW_CONNECT_TRIES + 1):
+            try:
+                browser = pw.chromium.connect_over_cdp(endpoint, timeout=WINDOW_CONNECT_TIMEOUT_MS)
+                break
+            except Waited:
+                logger.info("browser_backend: a window's connection waited on the browser's pages (%d/%d)",
+                            attempt, WINDOW_CONNECT_TRIES)
+                if attempt == WINDOW_CONNECT_TRIES:
+                    raise BrowserUnresponsive(
+                        f"a window's connection: the browser's pages did not answer in {WINDOW_CONNECT_TRIES} tries") from None
         context = browser.contexts[0]
         owned = _scope_to_own_tabs(context)
         browser.new_browser_cdp_session().send("Browser.setDownloadBehavior", {
@@ -812,12 +832,6 @@ def chrome_profile_dir(user_data_dir: str | Path) -> Path:
     return path.with_name(path.name + CHROME_PROFILE_SUFFIX)
 
 
-def accept_languages(language: str) -> str:
-    """The language list a browser set to ``language`` sends: ``en-US`` -> ``en-US,en``."""
-    base = language.split("-")[0]
-    return language if base == language else f"{language},{base}"
-
-
 def _chrome_options(headless: bool, proxy: Any, args: list[str] | None,
                     config: dict[str, Any] | None) -> dict[str, Any]:
     """Launch options for the installed Chrome: its public switches only.
@@ -852,7 +866,7 @@ def _chrome_options(headless: bool, proxy: Any, args: list[str] | None,
     if downloads and not any(arg.startswith("--remote-debugging-port") for arg in switches):
         # 并行下载: the other windows' drivers come in on 127.0.0.1 (a port Chrome chooses).
         switches.append("--remote-debugging-port=0")
-    opts: dict[str, Any] = {"executable_path": str(executable), "headless": headless, "args": switches,
+    opts: dict[str, Any] = {"executable_path": str(executable), "headless": headless, "args": no_code_sign_clone_on_macos(switches),
                             # Without it the driver adds --no-sandbox, and Chrome shows a warning bar.
                             "chromium_sandbox": True}
     if downloads:

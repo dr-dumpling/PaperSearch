@@ -1,5 +1,5 @@
 """May the reader read this article? One rule for each question, the same for
-every publisher (``batch_access.py`` applies them to the open page).
+every publisher (``webpage/access.py`` applies them to the open page).
 
 A page is in one of three states:
 
@@ -270,7 +270,11 @@ _OFFER_PHRASE = re.compile(
     r"this is a preview of subscription content|full text access for subscribers"
     r"|your library or personal account may give you access|sign in to continue reading"
     r"|subscribe to (?:read|access|unlock)|get access to the full (?:version|text|article)"
-    r"|purchase instant access|you do not (?:currently )?have access to this (?:pdf|article|content)", re.I)
+    r"|purchase instant access|you do not (?:currently )?have access to this (?:pdf|article|content)"
+    # A video site's entry, signed out (wintest35): "A subscription to <site> is required to view this content. Sign in
+    # or start your free trial.", "Access restricted. Please log in or start a trial to view this content."
+    r"|\ba subscription (?:to [^.!?]{1,60} )?is required to (?:view|access|read) this content"
+    r"|please (?:log|sign) in or start a (?:free )?trial to view this content", re.I)
 
 # The publisher's own words for "this reader, or the named institution, may not
 # read this": RSC and Oxford Academic "You do not currently have access to this
@@ -286,7 +290,11 @@ _DENIAL_LINE = re.compile(
     r"(?:article|content|pdf|full text|journal|book|chapter)(?:\s+on\s+[^.!?]{2,40})?"
     r"|access (?:to this (?:article|content|chapter|book|pdf|issue)\s+)?via\s*(?P<via>[^.!?]{2,120}?)\s*is not available"
     r"(?:\s+as they do not subscribe to [^.!?]{2,80})?"
-    r"|your (?:institution|organi[sz]ation) has not (?:subscribed to this content|purchased access to this article))\.?",
+    r"|your (?:institution|organi[sz]ation) has not (?:subscribed to this content|purchased access to this article)"
+    # A video site's encyclopedia entry, signed in through the school (wintest49): "This content is not a part of your
+    # subscription. Start your free trial", no PDF button: the school's subscription lacks it.
+    r"|(?:this|the) (?:content|article|video|chapter|book) is not (?:a )?(?:part of|included in) your"
+    r" (?:(?:institution|organi[sz]ation)(?:'s|\u2019s) )?subscription(?:\.\s*start (?:your |a )?(?:free )?trial)?)\.?",
     re.I)
 _DENIAL_CONTEXT = re.compile(
     r"\b(?:if|when|whether|unless|example|message|means|contact|please|faq|frequently asked questions|help|troubleshooting)\b",

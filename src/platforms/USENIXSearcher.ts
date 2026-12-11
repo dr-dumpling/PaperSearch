@@ -1,5 +1,5 @@
 import { Paper, PaperFactory } from '../models/Paper.js';
-import { DownloadOptions, PaperSource, PlatformCapabilities, SearchOptions } from './PaperSource.js';
+import { DownloadOptions, PaperSource, PlatformCapabilities, SearchOptions, searchInfoOf, withSearchInfo } from './PaperSource.js';
 import { DBLPSearcher } from './DBLPSearcher.js';
 
 const USENIX_TERMS = [
@@ -43,10 +43,12 @@ export class USENIXSearcher extends PaperSource {
       maxResults: Math.min(Math.max(maxResults * 4, 40), 100)
     });
 
-    return dblpResults
+    const papers = dblpResults
       .filter(paper => this.isUsenixPaper(paper))
       .map(paper => this.toUsenixPaper(paper))
       .slice(0, maxResults);
+    const notApplied = searchInfoOf(dblpResults)?.notApplied;
+    return withSearchInfo(papers, notApplied ? { notApplied } : {});
   }
 
   async downloadPdf(_paperId: string, _options: DownloadOptions = {}): Promise<string> {

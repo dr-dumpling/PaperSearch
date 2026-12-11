@@ -1,12 +1,18 @@
 {
   "name": "papersearch",
-  "version": "0.9.1",
-  "description": "PaperSearch: an agent-friendly command for searching and downloading academic papers from multiple sources.",
+  "version": "0.9.2",
+  "description": "PaperSearch: search papers, check journals, trace citations, download full texts and supplements, and save them to Zotero, from one sentence to your AI.",
   "main": "dist/cli.js",
   "type": "module",
+  "icon": "./dsh/icon.svg",
   "paperSearch": {
     "proFeatures": false,
     "releaseSummaries": {
+      "0.9.2": {
+        "zh": "本版新增按学科检索：11 个学科组合、17 个新来源，AI 按问题自动选来源；搜正文片段改用 Sciverse 和 Semantic Scholar，直接给出原文段落和页码；下载后端和命令行完成结构重构，学校订阅下载判断失败原因更准、同时下载更稳，出版社登录入口和拦截页认得更全。",
+        "zh-Hant": "本版新增按學科檢索：11 個學科組合、17 個新來源，AI 按問題自動選來源；搜正文片段改用 Sciverse 和 Semantic Scholar，直接給出原文段落和頁碼；下載後端和命令列完成結構重構，學校訂閱下載判斷失敗原因更準、同時下載更穩，出版社登入入口和攔截頁認得更全。",
+        "en": "This release adds search by discipline: 11 discipline sets and 17 new sources, with the AI choosing the sources from the question; full-text snippets now come from Sciverse and Semantic Scholar, giving the original passages and page numbers; the download backend and the command line have been restructured, and school subscription downloads judge failure causes more accurately, run more reliably in parallel, and recognize more publisher sign-in entries and block pages."
+      },
       "0.9.1": {
         "zh": "本版修复 Windows 上没有 Chrome 时找不到 Microsoft Edge 的问题，并在电脑上既没有 Chrome 也没有 Edge 时提示安装 Chrome。",
         "zh-Hant": "本版修復 Windows 上沒有 Chrome 時找不到 Microsoft Edge 的問題，並在電腦上既沒有 Chrome 也沒有 Edge 時提示安裝 Chrome。",
@@ -51,16 +57,16 @@
         "zh": "本版修复学校订阅下载中收购期刊、Oxford Academic 接手的期刊、Sage 旧 DOI、BMJ 和 Taylor & Francis 的问题，出版社转到 OpenAthens 选机构页时直接进入已保存学校的登录，并将下载失败的说明统一为五类。",
         "zh-Hant": "本版修復學校訂閱下載中收購期刊、Oxford Academic 接手的期刊、Sage 舊 DOI、BMJ 和 Taylor & Francis 的問題，出版社轉到 OpenAthens 選機構頁時直接進入已儲存學校的登入，並將下載失敗的說明統一為五類。",
         "en": "This release fixes school subscription downloads for journals a publisher took over, journals Oxford Academic took over, Sage's old DOIs, BMJ and Taylor & Francis, goes straight to the saved school's sign-in when a publisher sends it to an OpenAthens institution page, and describes download failures in five classes."
-      },
-      "0.7.2": {
-        "zh": "本版在设置窗口新增“关于 PaperSearch”页和更新功能，进度窗口和设置窗口新增繁體中文、日本語、한국어 和 Français，并修复学校订阅下载中更换学校、出版社个人账号邀请、Cookie 同意框和人机验证后等待 PDF 的问题，以及进度窗口的多处显示问题。",
-        "zh-Hant": "本版在設定視窗新增「關於 PaperSearch」頁和更新功能，進度視窗和設定視窗新增繁體中文、日本語、한국어 和 Français，並修復學校訂閱下載中更換學校、出版社個人帳號邀請、Cookie 同意框和人機驗證後等待 PDF 的問題，以及進度視窗的多處顯示問題。",
-        "en": "This release adds an About PaperSearch page with updates to the settings window, adds Traditional Chinese, Japanese, Korean and French to the progress and settings windows, and fixes problems in school subscription downloads with switching schools, publishers' personal-account invitations, cookie consent banners and waiting for a PDF after a verification page, along with several display problems in the progress window."
       }
     }
   },
   "bin": {
     "paper-search": "dist/cli.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./dsh/cordis.patch.yml"
+    }
   },
   "scripts": {
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
@@ -69,7 +75,7 @@
     "start:cli": "tsx src/cli.ts",
     "dev": "tsx src/cli.ts",
     "test": "jest",
-    "lint": "eslint src/**/*.ts",
+    "lint": "eslint \"src/**/*.ts\"",
     "format": "prettier --write src/**/*.ts",
     "prepublishOnly": "npm test -- --runInBand && npm run build"
   },
@@ -86,8 +92,9 @@
     "!assets/**/*.webp",
     "!assets/**/*.mp4",
     "skills/",
+    "dsh/",
+    "locale/",
     "LICENSE",
-    "LICENSE-paper-search-mcp-nodejs",
     "NOTICE",
     ".env.example",
     "school/pyproject.toml",
@@ -112,8 +119,8 @@
   "author": "Yu Xie",
   "license": "AGPL-3.0-only",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.29.0",
     "@types/cheerio": "^0.22.35",
+    "ajv": "^8.20.0",
     "axios": "^1.7.2",
     "cheerio": "^1.1.2",
     "dotenv": "^16.4.5",
@@ -125,6 +132,7 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.29.0",
     "@types/jest": "^29.5.14",
     "@types/lru-cache": "^7.10.9",
     "@types/node": "^20.14.10",

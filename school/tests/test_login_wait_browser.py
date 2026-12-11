@@ -3,9 +3,10 @@ import os
 
 import pytest
 
-from paper_search_school.engine.login_wait import LoginWait
+from paper_search_school.engine.waits.login_deadline import LoginWait
 from paper_search_school.engine.batch import PublisherBatchDownloader
 from paper_search_school.publishers.profiles import get_publisher_profile
+from tests.support.components import set_settings
 
 
 pytestmark = pytest.mark.skipif(os.environ.get("SCHOOL_LOCAL_BROWSER_TEST") != "1",
@@ -32,30 +33,71 @@ def test_publisher_password_with_institution_route_is_not_a_school_login(site, u
             page.goto(url)
             d = PublisherBatchDownloader({'publisher_institution_federation': 'carsi'},
                                          profile=get_publisher_profile(site))
-            d.institution_query = 'Fixture University'
-            assert not d._school_password_box(page, page.url)
-            assert not d._users_login_step(page)
-            assert d._login_wait_page(page) != 'school_login'
+            set_settings(d, institution_query='Fixture University')
+            assert not d.webpage.kinds._school_password_box(page, page.url)
+            assert not d.webpage.kinds.users_login_step(page)
+            assert d.webpage.kinds.login_wait_page(page) != 'school_login'
             # A credential page on the school's IdP still requests the user,
             # even if it offers the same alternative institution link.
             page.goto('https://idp.fixture.edu/login')
-            assert d._school_password_box(page, page.url)
-            assert d._users_login_step(page)
+            assert d.webpage.kinds._school_password_box(page, page.url)
+            assert d.webpage.kinds.users_login_step(page)
             # An unknown external credential form without an institutional
             # route is left to the user; this change cannot click through it.
             page.goto('https://school-account.fixture.test/login')
             page.locator('a').evaluate('el => el.remove()')
-            assert d._users_login_step(page)
+            assert d.webpage.kinds.users_login_step(page)
             # Typing in a publisher account form is explicit user involvement.
             page.goto(url)
             page.locator('input').fill('local fixture only')
-            assert d._users_login_step(page)
+            assert d.webpage.kinds.users_login_step(page)
             # With no institution option, the publisher's own account form is its
             # personal sign-in, not the school's step (2026-11-18): the login ends
-            # there (_ended_on_personal_sign_in). Elsewhere it is left to the user.
+            # there (LoginEndings.ended_on_personal_sign_in). Elsewhere it is left to the user.
             page.goto(url)
             page.locator('a').evaluate('el => el.remove()')
-            assert d._users_login_step(page) is (not d._on_publisher_host(url))
+            assert d.webpage.kinds.users_login_step(page) is (not d.article.places.on_publisher_host(url))
+        finally:
+            context.close()
+            browser.close()
+
+
+def test_a_cross_site_frame_that_never_answers_does_not_hold_the_wait():
+    """A frame on another site busy for good (an Atypon site's chooser, its teaser frame, Windows 0.9.2-wintest35): the
+    wait reads the other frames within LoginWait.FRAME_READ_SEC and counts the user's input there."""
+    import time
+
+    from patchright.sync_api import sync_playwright
+    from paper_search_school.browser import watchdog
+
+    watchdog.install()
+    clock = [1000.0]
+
+    def serve(route):
+        if "teaser" in route.request.url:
+            route.fulfill(content_type="text/html", body="<p>Teaser</p><script>setTimeout(() => { for (;;) {} }, 100)</script>")
+        else:
+            route.fulfill(content_type="text/html", body=FORM + '<iframe src="https://teaser.other-site.test/teaser.html"></iframe>')
+
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch(channel="chrome", headless=True, args=[
+            "--disable-background-networking", "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND"])
+        context = browser.new_context(service_workers="block")
+        context.route("**/*", serve)
+        page = context.new_page()
+        try:
+            page.goto("https://login.fixture.test/main")
+            page.wait_for_timeout(500)  # the teaser's script is looping
+            assert len(page.frames) == 2
+            started = time.monotonic()
+            wait = LoginWait(1180, lambda: clock[0])
+            wait.observe(page, True)
+            page.get_by_label("Fixture account").fill("user fixture")
+            clock[0] += 10
+            wait.observe(page, True)
+            assert wait.paused
+            assert time.monotonic() - started < LoginWait.FRAME_READ_SEC + 10  # the silent frame was asked once
+            wait.close()
         finally:
             context.close()
             browser.close()
@@ -143,17 +185,17 @@ def test_idp_redirect_and_unknown_relay_are_not_human_steps_but_real_controls_ar
         try:
             for url in ('https://idp.fixture.edu/idp/profile/SAML2/POST/SSO', 'https://relay.fixture.test/sso'):
                 page.goto(url)
-                assert not d._users_login_step(page)
-                assert not d._is_human_login_page(page)
+                assert not d.webpage.kinds.users_login_step(page)
+                assert not d.webpage.kinds.is_human_login_page(page)
             page.goto('https://idp.fixture.edu/login')
             for markup in ('<input type="password">', '<input autocomplete="one-time-code">',
                            '<input name="username">', '<canvas id="qrcode" width="100" height="100"></canvas>',
                            '<input name="_shib_idp_consentOptions" type="radio"><button>Accept</button>'):
                 page.locator('body').evaluate('(el,html)=>el.innerHTML=html', markup)
-                assert d._users_login_step(page), markup
-                assert d._is_human_login_page(page), markup
+                assert d.webpage.kinds.users_login_step(page), markup
+                assert d.webpage.kinds.is_human_login_page(page), markup
             page.locator('body').evaluate('el=>el.innerHTML="Returning to the publisher"')
-            assert not d._users_login_step(page)
+            assert not d.webpage.kinds.users_login_step(page)
         finally:
             context.close()
             browser.close()
@@ -169,7 +211,7 @@ def test_a_username_first_page_is_the_schools_login_and_a_portal_search_box_is_n
         page = context.new_page()
         try:
             d = PublisherBatchDownloader({"publisher_institution_federation": "carsi"})
-            state = lambda: page.evaluate(d._SCHOOL_PAGE_STATE_JS)
+            state = lambda: page.evaluate(d.waits.deadlines._SCHOOL_PAGE_STATE_JS)
             page.set_content('<form><label>Username<input type="text" name="identifier"></label>'
                              '<input type="submit" value="Next"></form>')
             assert state()["login"] is True
@@ -186,7 +228,7 @@ def test_a_username_first_page_is_the_schools_login_and_a_portal_search_box_is_n
                              '<div class="auth-box"><h2>National ID</h2>'
                              '<input type="submit" name="sourceChoice[national]" style="display:none"></div></form>')
             assert state()["login"] is True
-            assert d._idp_controls(page) is True
+            assert d.webpage.kinds._idp_controls(page) is True
         finally:
             context.close()
             browser.close()
@@ -203,7 +245,7 @@ def test_a_portal_that_only_mentions_scanning_or_a_code_is_no_login_page():
         page = context.new_page()
         try:
             d = PublisherBatchDownloader({"publisher_institution_federation": "carsi"})
-            state = lambda: page.evaluate(d._SCHOOL_PAGE_STATE_JS)
+            state = lambda: page.evaluate(d.waits.deadlines._SCHOOL_PAGE_STATE_JS)
             page.set_content('<h1>Fixture University self-service</h1>'
                              '<p>Notice: accounts can now sign in by 扫码 in the campus app, or with a 验证码 sent by text.</p>'
                              '<img alt="logo" style="width:40px;height:40px"><input type="text" placeholder="Search">')
@@ -239,12 +281,12 @@ def test_the_schools_login_form_in_a_frame_of_its_page_is_the_users_step():
             d = PublisherBatchDownloader({"publisher_institution_federation": "carsi",
                                           "idp_entity_id": "https://idp.fixture.edu/idp/shibboleth"},
                                          profile=get_publisher_profile("elsevier"))
-            assert d._school_password_box(page, page.url)
-            assert d._login_wait_page(page) == "school_login"
+            assert d.webpage.kinds._school_password_box(page, page.url)
+            assert d.webpage.kinds.login_wait_page(page) == "school_login"
             # A publisher's page with such a frame stays as it was: only the school's side looks inside.
             page.goto("https://www.sciencedirect.com/science/article/pii/S0000")
             page.frame(url="https://idp.fixture.edu/oauth2/authorize").wait_for_load_state()
-            assert not d._school_password_box(page, page.url)
+            assert not d.webpage.kinds._school_password_box(page, page.url)
         finally:
             context.close()
             browser.close()

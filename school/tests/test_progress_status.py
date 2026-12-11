@@ -32,20 +32,29 @@ def load_isolated():
     # process. Subprocess cases below exercise the actual Typer CLI as well.
     package = ModuleType("_progress_fixture")
     package.__path__ = [str(SOURCE)]
-    modules = {package.__name__: package}
+    ui = ModuleType("_progress_fixture.ui")
+    ui.__path__ = [str(SOURCE / "ui")]
+    package.ui = ui
+    modules = {package.__name__: package, ui.__name__: ui}
     with patch.dict(sys.modules, modules):
         loaded = []
         for name in ("progress_reporter", "progress_status"):
-            spec = importlib.util.spec_from_file_location(f"{package.__name__}.{name}", SOURCE / f"{name}.py")
+            spec = importlib.util.spec_from_file_location(f"{ui.__name__}.{name}", SOURCE / "ui" / f"{name}.py")
             module = importlib.util.module_from_spec(spec)
             sys.modules[spec.name] = module
             spec.loader.exec_module(module)
-            setattr(package, name, module)
+            setattr(ui, name, module)
             loaded.append(module)
     return loaded
 
 
 pr, status = load_isolated()
+
+
+# How long a command line process of these tests may take to start, answer or end: an upper bound only, met when a
+# test fails. The command takes a tenth of a second; on a Mac under load 30-180 it once took more than the 8 s
+# allowed before (2026-12-10).
+PROCESS_WAIT_SEC = 30
 
 
 class Watch:
@@ -117,29 +126,30 @@ class ProgressStatusTests(unittest.TestCase):
         tmp.replace(self.file)
 
     def command(self, *args, standalone=False):
-        target = [str(SOURCE / "progress_status.py")] if standalone else ["-m", "paper_search_school.cli", "progress"]
+        target = [str(SOURCE / "ui" / "progress_status.py")] if standalone else ["-m", "paper_search_school.entrypoints.cli", "progress"]
         return [sys.executable, "-B", *target, *args]
 
     def run_cli(self, *args, standalone=False, code=0):
         result = subprocess.run(self.command(*args, standalone=standalone), env=self.env,
-                                capture_output=True, text=True, timeout=8, cwd=ROOT)
+                                capture_output=True, text=True, timeout=PROCESS_WAIT_SEC, cwd=ROOT)
         self.assertEqual(result.returncode, code, result.stderr + result.stdout)
         return result
 
     def watch(self, *args):
-        watch = Watch(subprocess.Popen(self.command("--json", "--watch", "--timeout", "3", "--interval", "0.1", *args),
+        # Each watch ends at its task's end; its own time is a bound too.
+        watch = Watch(subprocess.Popen(self.command("--json", "--watch", "--timeout", str(PROCESS_WAIT_SEC), "--interval", "0.1", *args),
                                        env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=ROOT))
         def cleanup():
             if watch.process.poll() is None:
                 watch.process.kill()
-            watch.finish(timeout=3)
+            watch.finish(timeout=PROCESS_WAIT_SEC)
             watch.process.stdout.close()
             watch.process.stderr.close()
         self.addCleanup(cleanup)
         return watch
 
     def read_line(self, watch):
-        line = watch.next_line(timeout=5)
+        line = watch.next_line(timeout=PROCESS_WAIT_SEC)
         self.assertIsNotNone(line, "watch did not flush a status in time")
         self.assertTrue(line, "watch exited without a status")
         return json.loads(line)
@@ -284,7 +294,7 @@ class ProgressStatusTests(unittest.TestCase):
 
     def test_cli_dead_owner_overrides_wait_and_never_writes(self):
         owner = subprocess.Popen([sys.executable, "-B", "-c", "pass"])
-        owner.wait(timeout=3)
+        owner.wait(timeout=PROCESS_WAIT_SEC)
         self.write(owner_pid=owner.pid, updated_at=(datetime.now() - timedelta(days=1)).isoformat())
         before = self.file.read_bytes()
         result = self.run_cli("--json", "--watch", "--run-id", self.record["run_id"], code=1)
@@ -342,7 +352,7 @@ class ProgressStatusTests(unittest.TestCase):
         self.assertEqual(self.read_line(process)["stage"], "fetching_pdf")
         self.write(stage="saved_pending_verification", revision=3, status="done")
         self.assertEqual(self.read_line(process)["stage"], "saved_pending_verification")
-        stdout, stderr = process.finish(timeout=4)
+        stdout, stderr = process.finish(timeout=PROCESS_WAIT_SEC)
         self.assertEqual(process.returncode, 0, stderr)
         self.assertEqual(stdout, "")
 
@@ -357,7 +367,7 @@ class ProgressStatusTests(unittest.TestCase):
         self.assertEqual(self.read_line(process)["stage"], "fetching_pdf")
         self.write(stage="saved_pending_verification", status="done", revision=3)
         self.assertEqual(self.read_line(process)["stage"], "saved_pending_verification")
-        stdout, stderr = process.finish(timeout=3)
+        stdout, stderr = process.finish(timeout=PROCESS_WAIT_SEC)
         self.assertEqual(process.returncode, 0, stderr)
         self.assertEqual(stdout, "")
 
@@ -373,7 +383,7 @@ class ProgressStatusTests(unittest.TestCase):
                 self.assertEqual(output["status"], "run_changed")
                 self.assertEqual(output["expected_run_id"], old)
                 self.assertNotIn("identifier", output)
-                process.finish(timeout=3)
+                process.finish(timeout=PROCESS_WAIT_SEC)
                 self.assertEqual(process.returncode, 4)
 
     def test_watch_idle_binds_arrival_then_stops_on_failure(self):
@@ -383,7 +393,7 @@ class ProgressStatusTests(unittest.TestCase):
         self.assertEqual(self.read_line(process)["stage"], "waiting_login")
         self.write(stage="failed", revision=2, status="done")
         self.assertEqual(self.read_line(process)["stage"], "failed")
-        process.finish(timeout=3)
+        process.finish(timeout=PROCESS_WAIT_SEC)
         self.assertEqual(process.returncode, 1)
 
     def test_watch_timeout_is_bounded_and_distinct_from_task_failure(self):

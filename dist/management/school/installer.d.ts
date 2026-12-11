@@ -11,6 +11,8 @@ export declare const INSTALL_STEPS: readonly ["preflight", "uv", "python", "back
 export type InstallStep = (typeof INSTALL_STEPS)[number];
 export interface InstallOptions {
     browser: InstallBrowser;
+    /** This run installs the extension for the first time (no finished install before it): the only one that turns it on. */
+    firstInstall?: boolean;
     /** Do not ask before installing or before replacing another configured backend, nor about system notifications
      * (the current setting is kept). */
     yes: boolean;
@@ -103,7 +105,14 @@ export declare class InstallError extends Error {
     constructor(step: InstallStep | "update", message: string, logFile: string);
 }
 export declare function readInstallRecord(paths: RuntimePaths): InstallRecord | undefined;
-export declare function installSchool(host: InstallerHost, options: InstallOptions, context: InstallContext): Promise<{
+/**
+ * ``browser`` left out (``school install`` without --browser, setup's question): the one the extension was installed
+ * with, chrome for a first install (settings audit, 2026-12-11: an ego user's reinstall was put back on chrome).
+ */
+export type InstallRequest = Omit<InstallOptions, "browser" | "firstInstall"> & {
+    browser?: InstallBrowser;
+};
+export declare function installSchool(host: InstallerHost, request: InstallRequest, context: InstallContext): Promise<{
     status: "installed" | "already_installed" | "cancelled";
     record?: InstallRecord;
     paths: RuntimePaths;

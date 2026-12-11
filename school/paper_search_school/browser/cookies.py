@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from ..log import get_logger
+from ..utils.log import get_logger
 
 log = get_logger()
 
@@ -31,7 +31,6 @@ PUBLISHER_DOMAINS = [
     "sciencemag.org",
     "tandfonline.com",
     "pnas.org",
-    "jstor.org",
     "acs.org",
     "rsc.org",
     "cambridge.org",
@@ -79,7 +78,7 @@ def _is_publisher_cookie(cookie: dict[str, Any]) -> bool:
 
 def load_saved_cookies(config: dict[str, Any]) -> list[dict[str, Any]]:
     """Load previously saved publisher cookies, filtering out expired ones."""
-    from ..config import DATA_DIR
+    from ..settings.config import DATA_DIR
     cookie_file = Path(config.get("cache_dir", str(DATA_DIR / "cache"))) / "publisher_cookies.json"
     if not cookie_file.exists():
         return []
@@ -151,7 +150,7 @@ def merge_cookies(new_cookies: list[dict[str, Any]], config: dict[str, Any], *,
 
     Returns the merged cookie list.
     """
-    from ..config import DATA_DIR
+    from ..settings.config import DATA_DIR
 
     cache_dir = Path(config.get("cache_dir", str(DATA_DIR / "cache")))
     cookie_file = cache_dir / "publisher_cookies.json"

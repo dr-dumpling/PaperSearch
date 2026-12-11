@@ -4,10 +4,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
-from paper_search_school.download_diagnostics import serialize_download_result
+from paper_search_school.diagnostics.download_diagnostics import serialize_download_result
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
 from paper_search_school.engine.bridge import _FAILURE_KINDS, _failure_reason_code
 from paper_search_school.publishers.profiles import get_publisher_profile
+from tests.support.components import item_download
 
 
 def page(url):
@@ -18,38 +19,38 @@ class LoginWaitPageTests(unittest.TestCase):
     def downloader(self, school="Hong Mu-lan University"):
         d = PublisherBatchDownloader({"publisher_institution_federation": "carsi"},
                                      profile=get_publisher_profile("taylor & francis"), institution_query=school)
-        d._is_human_login_page = Mock(return_value=False)
-        d._school_password_box = Mock(return_value=False)
+        d.webpage.kinds.is_human_login_page = Mock(return_value=False)
+        d.webpage.kinds._school_password_box = Mock(return_value=False)
         return d
 
     def test_the_kinds_of_page_a_wait_can_end_on(self):
         d = self.downloader()
         # Neurological Research, cold start: the wait ran out on the article itself.
-        self.assertEqual(d._login_wait_page(page("https://www.tandfonline.com/doi/full/10.1080/01616412.2026.2757106")),
+        self.assertEqual(d.webpage.kinds.login_wait_page(page("https://www.tandfonline.com/doi/full/10.1080/01616412.2026.2757106")),
                          "publisher")
         chooser = page("https://www.tandfonline.com/action/ssostart?redirectUri=%2Fdoi%2Ffull%2F10.1080%2Fx")
-        self.assertEqual(d._login_wait_page(chooser), "institution_chooser")
-        self.assertEqual(self.downloader(school="")._login_wait_page(chooser), "school_choice")
-        d._school_password_box = Mock(return_value=True)
-        self.assertEqual(d._login_wait_page(page("https://cas.example.edu.cn/esc-sso/login/page")), "school_login")
+        self.assertEqual(d.webpage.kinds.login_wait_page(chooser), "institution_chooser")
+        self.assertEqual(self.downloader(school="").webpage.kinds.login_wait_page(chooser), "school_choice")
+        d.webpage.kinds._school_password_box = Mock(return_value=True)
+        self.assertEqual(d.webpage.kinds.login_wait_page(page("https://cas.example.edu.cn/esc-sso/login/page")), "school_login")
         closed = page("about:blank")
         closed.is_closed.return_value = True
-        self.assertEqual(d._login_wait_page(closed), "closed")
+        self.assertEqual(d.webpage.kinds.login_wait_page(closed), "closed")
 
     def test_a_failed_login_records_where_its_wait_ended(self):
         d = self.downloader()
-        d._login_block_reason = Mock(return_value=None)
-        d._write_diagnostic = Mock()
+        d.login.endings.login_block_reason = Mock(return_value=None)
+        d.webpage.access.write_diagnostic = Mock()
         result = DownloadResult(doi="10.1080/01616412.2026.2757106", status="failed")
         result._user_wait_expired = True
-        d._login_failed(page("https://www.tandfonline.com/doi/full/10.1080/01616412.2026.2757106"), result,
-                        Path(tempfile.mkdtemp()))
+        item_download(d)._login_failed(page("https://www.tandfonline.com/doi/full/10.1080/01616412.2026.2757106"), result,
+                                       Path(tempfile.mkdtemp()))
         self.assertEqual((result.reason, result.login_wait_page), ("sso_required", "publisher"))
         self.assertEqual([(e["state"], e["detail"]) for e in result.events], [("login_wait_ended", "publisher")])
-        d._write_diagnostic.assert_called_once()
+        d.webpage.access.write_diagnostic.assert_called_once()
         # A login that ended without waiting on the user records no wait page.
         result = DownloadResult(doi="10.1080/x", status="failed")
-        d._login_failed(page("https://www.tandfonline.com/doi/full/10.1080/x"), result, Path(tempfile.mkdtemp()))
+        item_download(d)._login_failed(page("https://www.tandfonline.com/doi/full/10.1080/x"), result, Path(tempfile.mkdtemp()))
         self.assertEqual(result.login_wait_page, "")
 
 
@@ -67,9 +68,14 @@ class FailureKindTests(unittest.TestCase):
         self.assertEqual(_failure_kind(self.result("sso_required", "school_login"))[0], "login_timeout")
         self.assertEqual(_failure_kind(self.result("sso_required", "school_choice"))[0], "login_timeout")
         self.assertEqual(_failure_kind(self.result("sso_required", "publisher"))[0], "login_not_reached")
-        # The chooser never named the school: no route at the publisher.
-        self.assertEqual(_failure_kind(self.result("sso_required", "institution_chooser"))[0],
-                         "institution_federation_unavailable")
+        # A chooser whose list was never read without the school says nothing of access (audit 12-07–12-11: 16 papers
+        # said 没权限 so); its list read without it, the school chosen nowhere, is no route at the publisher.
+        self.assertEqual(_failure_kind(self.result("sso_required", "institution_chooser"))[0], "login_not_reached")
+        read = self.result("sso_required", "institution_chooser")
+        read._institution_not_listed = True
+        self.assertEqual(_failure_kind(read)[0], "institution_federation_unavailable")
+        read.events = [{"state": "institution_selected", "detail": "Hong Mu-lan University"}]
+        self.assertEqual(_failure_kind(read)[0], "login_not_reached")
         # Oxford Academic's own login flow ends as login_timeout; the same rule applies.
         self.assertEqual(_failure_kind(self.result("login_timeout", "publisher"))[0], "login_not_reached")
         # Without the page (records written before), the old reading stays.
@@ -96,14 +102,14 @@ class DenialEvidenceTests(unittest.TestCase):
     def test_the_publishers_words_are_kept_when_the_school_is_not_subscribed(self):
         import json
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("elsevier"))
-        d._access_state = Mock(return_value=("logged_in_no_entitlement", ["Brought to you by:Hong Mu-Lan University"]))
+        d.webpage.access._access_state = Mock(return_value=("logged_in_no_entitlement", ["Brought to you by:Hong Mu-Lan University"]))
         sciencedirect = Mock(url="https://www.sciencedirect.com/science/chapter/edited-volume/abs/pii/B9780443222535000285")
         sciencedirect.locator.return_value.inner_text.return_value = (
             "Brought to you by:\nHong Mu-Lan University\n"
             "Hong Mu-lan University does not subscribe to this content on ScienceDirect.\nPurchase chapter")
         result = DownloadResult(doi="10.1016/b978-0-443-22253-5.00028-5", status="failed",
                                 reason="institution_pdf_entitlement_missing", state="institution_pdf_entitlement_missing")
-        d._write_diagnostic(sciencedirect, result, Path(tempfile.mkdtemp()))
+        d.webpage.access.write_diagnostic(sciencedirect, result, Path(tempfile.mkdtemp()))
         # The rule, the page's words and why they are the school's (2026-11-02).
         words = ('denial line: "Hong Mu-lan University does not subscribe to this content on ScienceDirect."'
                  " (the institution's session)")
@@ -112,7 +118,7 @@ class DenialEvidenceTests(unittest.TestCase):
         self.assertIn({"state": "entitlement_denied", "detail": words}, [{k: e[k] for k in ("state", "detail")} for e in saved["events"]])
         # Other failures add nothing.
         other = DownloadResult(doi="10.1/x", status="failed", reason="pdf_not_captured", state="pdf_not_captured")
-        d._write_diagnostic(sciencedirect, other, Path(tempfile.mkdtemp()))
+        d.webpage.access.write_diagnostic(sciencedirect, other, Path(tempfile.mkdtemp()))
         self.assertEqual(other.events, [])
 
 

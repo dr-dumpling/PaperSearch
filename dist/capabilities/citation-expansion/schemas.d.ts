@@ -5,20 +5,20 @@ export declare const CitationLookupSchema: z.ZodEffects<z.ZodObject<{
     doi: z.ZodOptional<z.ZodString>;
     arxivId: z.ZodOptional<z.ZodString>;
 }, "strip", z.ZodTypeAny, {
-    paperId?: string | undefined;
     doi?: string | undefined;
+    paperId?: string | undefined;
     arxivId?: string | undefined;
 }, {
-    paperId?: string | undefined;
     doi?: string | undefined;
+    paperId?: string | undefined;
     arxivId?: string | undefined;
 }>, {
-    paperId?: string | undefined;
     doi?: string | undefined;
+    paperId?: string | undefined;
     arxivId?: string | undefined;
 }, {
-    paperId?: string | undefined;
     doi?: string | undefined;
+    paperId?: string | undefined;
     arxivId?: string | undefined;
 }>;
 //# sourceMappingURL=schemas.d.ts.map

@@ -1,4 +1,4 @@
-import type { Searchers } from "../../../../core/searchers.js";
+import type { Searchers } from "../../../../registry/searchers.js";
 import { type PdfIdentityStatus } from "../../../../infrastructure/pdf/PdfIdentity.js";
 import type { DownloadTier } from "./DownloadTier.js";
 import type { DownloadWithFallbackOptions, DownloadWithFallbackResult } from "../../types.js";

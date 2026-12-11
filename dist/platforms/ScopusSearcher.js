@@ -12,13 +12,23 @@
  * Scopus is the largest abstract and citation database of peer-reviewed literature
  */
 import axios from "axios";
-import { PaperSource, } from "./PaperSource.js";
+import { PaperSource, yearRange, fourDigits, } from "./PaperSource.js";
 import { PaperFactory } from "../models/Paper.js";
 import { RateLimiter } from "../infrastructure/rate-limit/RateLimiter.js";
 import { ErrorHandler } from "../infrastructure/http/ErrorHandler.js";
 import { QuotaManager } from "../utils/QuotaManager.js";
 import { TIMEOUTS, USER_AGENT } from "../config/constants.js";
 import { logDebug } from "../utils/Logger.js";
+/** The years as Scopus's query takes them: `PUBYEAR = 2020`, or the years after one before the range and before one after it. */
+export function scopusYears(year) {
+    const range = yearRange(year);
+    if (!range)
+        return "";
+    const [from, to] = range;
+    if (from === to)
+        return ` AND PUBYEAR = ${fourDigits(from)}`;
+    return ` AND PUBYEAR > ${from - 1}` + (to === undefined ? "" : ` AND PUBYEAR < ${to + 1}`);
+}
 export class ScopusSearcher extends PaperSource {
     client;
     rateLimiter;
@@ -76,18 +86,7 @@ export class ScopusSearcher extends PaperSource {
             if (customOptions.subject) {
                 searchQuery += ` AND SUBJAREA(${customOptions.subject})`;
             }
-            if (options.year) {
-                if (options.year.includes("-")) {
-                    const [startYear, endYear] = options.year.split("-");
-                    searchQuery += ` AND PUBYEAR > ${parseInt(startYear) - 1}`;
-                    if (endYear) {
-                        searchQuery += ` AND PUBYEAR < ${parseInt(endYear) + 1}`;
-                    }
-                }
-                else {
-                    searchQuery += ` AND PUBYEAR = ${options.year}`;
-                }
-            }
+            searchQuery += scopusYears(options.year);
             if (customOptions.openAccess) {
                 searchQuery += " AND OPENACCESS(1)";
             }
@@ -171,7 +170,7 @@ export class ScopusSearcher extends PaperSource {
                 abstract: "", // Abstract not included in search results, need separate API call
                 doi: entry["prism:doi"],
                 publishedDate: entry["prism:coverDate"]
-                    ? new Date(entry["prism:coverDate"])
+                    ? this.parseDate(entry["prism:coverDate"])
                     : null,
                 url: paperUrl,
                 source: "scopus",
@@ -235,7 +234,7 @@ export class ScopusSearcher extends PaperSource {
                 abstract: coredata["dc:description"] || "",
                 doi: coredata["prism:doi"],
                 publishedDate: coredata["prism:coverDate"]
-                    ? new Date(coredata["prism:coverDate"])
+                    ? this.parseDate(coredata["prism:coverDate"])
                     : null,
                 url: coredata["prism:doi"]
                     ? `https://doi.org/${coredata["prism:doi"]}`

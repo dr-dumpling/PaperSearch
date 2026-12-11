@@ -1,3 +1,7 @@
+import { handleGetPaperCitations, handleGetPaperReferences } from './handler.js';
+import { CitationLookupSchema } from './schemas.js';
+import type { ToolDefinition } from '../../registry/tools.js';
+
 const CITATION_LOOKUP_PROPERTIES = {
   paperId: {
     type: 'string',
@@ -38,3 +42,9 @@ export const GET_PAPER_REFERENCES_TOOL = {
 };
 
 export const CITATION_EXPANSION_TOOLS = [GET_PAPER_CITATIONS_TOOL, GET_PAPER_REFERENCES_TOOL];
+
+/** The citation tools, each with its arguments and handler (core/tools.ts collects them). */
+export const CITATION_EXPANSION_TOOL_DEFINITIONS = {
+  get_paper_citations: { tool: GET_PAPER_CITATIONS_TOOL, schema: CitationLookupSchema, handle: async (args) => handleGetPaperCitations(args) },
+  get_paper_references: { tool: GET_PAPER_REFERENCES_TOOL, schema: CitationLookupSchema, handle: async (args) => handleGetPaperReferences(args) },
+} satisfies Record<string, ToolDefinition>;

@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import MagicMock
 from types import SimpleNamespace
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 from unittest.mock import ANY, Mock, patch
 
 from paper_search_school.adapters import PublisherAdapter, adapter_class
@@ -10,6 +10,8 @@ from paper_search_school.adapters import base
 from paper_search_school.adapters.wiley import WileyAdapter
 from paper_search_school.engine.batch import PublisherBatchDownloader
 from paper_search_school.publishers.profiles import get_publisher_profile
+import time
+from tests.thread_clock import SleepOnThisThread
 
 
 # The school as setup saves it from the CARSI member list.
@@ -78,26 +80,26 @@ class GenericPublisherTests(unittest.TestCase):
         own = {name for name in vars(type(d.adapter)) if not name.startswith("__")}
         self.assertEqual(own, {"publisher", "fulltext_shown_js", "fulltext_images_js"})
         self.assertIs(type(d.adapter).__mro__[1], PublisherAdapter)
-        self.assertIsNone(d.adapter.open_institution_entry(Mock(), None))
-        self.assertFalse(d._uses_article_pdf_validation())
+        self.assertIsNone(d.adapter.open_institution_entry(Mock(), None, d.login.for_adapters))
+        self.assertFalse(d.article.pdf.uses_article_pdf_validation())
         jama = PublisherBatchDownloader({}, profile=get_publisher_profile("jama"))
-        self.assertTrue(jama._uses_article_pdf_validation())  # JAMA keeps its own rule, now in its adapter
+        self.assertTrue(jama.article.pdf.uses_article_pdf_validation())  # JAMA keeps its own rule, now in its adapter
 
     def test_springer_adapter_adds_supplements_only(self):
         from paper_search_school.adapters.springer import SpringerNatureAdapter
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("springer"))
         self.assertIs(type(d.adapter), SpringerNatureAdapter)
-        self.assertIsNone(d.adapter.open_institution_entry(Mock(), None))
-        self.assertTrue(d._uses_article_pdf_validation())  # Springer keeps its own rule
+        self.assertIsNone(d.adapter.open_institution_entry(Mock(), None, d.login.for_adapters))
+        self.assertTrue(d.article.pdf.uses_article_pdf_validation())  # Springer keeps its own rule
 
     def test_wiley_answers_through_its_adapter(self):
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("wiley"))
-        self.assertTrue(d._uses_article_pdf_validation())
-        self.assertTrue(d._article_pdf_url_matches(
+        self.assertTrue(d.article.pdf.uses_article_pdf_validation())
+        self.assertTrue(d.article.pdf.article_pdf_url_matches(
             "https://acrjournals.onlinelibrary.wiley.com/doi/pdfdirect/10.1002/art.70156", "10.1002/art.70156"))
-        self.assertFalse(d._article_pdf_url_matches(
+        self.assertFalse(d.article.pdf.article_pdf_url_matches(
             "https://onlinelibrary.wiley.com/doi/pdfdirect/10.1002/other", "10.1002/art.70156"))
-        self.assertEqual(d._get_login_url(), "https://onlinelibrary.wiley.com/")
+        self.assertEqual(d.browser_session._get_login_url(), "https://onlinelibrary.wiley.com/")
 
     def test_an_article_page_the_template_cannot_give_comes_from_the_adapter(self):
         # APS's journal codes (PhysRevLett -> prl): the adapter's answer, not a name check in the model.
@@ -121,18 +123,18 @@ class GenericPublisherTests(unittest.TestCase):
                                   aps.adapter.profile_pdf_candidates("10.1103/" + value, url))
 
     def test_the_shared_login_page_comes_from_the_adapter_not_the_name(self):
-        # Parallel login over a proxy pool opens this page once (batch_runs.py).
+        # Parallel login over a proxy pool opens this page once (browser_session.py).
         for key, url in (("springer", "https://link.springer.com/institutional-login"),
                          ("ieee", "https://ieeexplore.ieee.org/"), ("acs", "https://pubs.acs.org/")):
-            self.assertEqual(PublisherBatchDownloader({}, profile=get_publisher_profile(key))._get_login_url(), url)
+            self.assertEqual(PublisherBatchDownloader({}, profile=get_publisher_profile(key)).browser_session._get_login_url(), url)
         from dataclasses import replace
         macs = replace(get_publisher_profile("nejm"), name="MACS Press")  # "acs" in the name is not ACS
-        self.assertEqual(PublisherBatchDownloader({}, profile=macs)._get_login_url(), "https://nejm.org/")
+        self.assertEqual(PublisherBatchDownloader({}, profile=macs).browser_session._get_login_url(), "https://nejm.org/")
         # Without one in the rules: the publisher's own site, from its article address or first domain.
         # (Sage's from its article address since 2026-11-22: journals.sagepub.com, where its sign-in is.)
         for key, url in (("sage", "https://journals.sagepub.com/"), ("thieme", "https://www.thieme-connect.de/"),
                          ("bmj", "https://bmj.com/")):
-            self.assertEqual(PublisherBatchDownloader({}, profile=get_publisher_profile(key))._get_login_url(), url)
+            self.assertEqual(PublisherBatchDownloader({}, profile=get_publisher_profile(key)).browser_session._get_login_url(), url)
 
 
 
@@ -145,7 +147,7 @@ class ElsevierJournalSiteTests(unittest.TestCase):
 
     def test_lancet_article_paths_are_journal_site_articles(self):
         # The Lancet family: /journals/<code>/article/PII<PII>/<view>.
-        from paper_search_school.engine.router import elsevier_journal_article, extract_elsevier_pii
+        from paper_search_school.adapters.elsevier.pii import elsevier_journal_article, extract_elsevier_pii
         self.assertEqual(elsevier_journal_article(self.LANCET), ("S2665-9913(25)00091-8", "fulltext"))
         self.assertEqual(elsevier_journal_article(self.LANCET.replace("/fulltext", "/abstract"))[1], "abstract")
         self.assertEqual(extract_elsevier_pii("/action/showPdf?pii=S2665-9913%2825%2900091-8"), "S2665991325000918")
@@ -154,7 +156,7 @@ class ElsevierJournalSiteTests(unittest.TestCase):
 
     def test_cell_press_series_paths_with_two_segments_are_articles(self):
         # Molecular Therapy and Trends journals: /<series>/<journal>/fulltext/<PII>.
-        from paper_search_school.engine.router import elsevier_journal_article
+        from paper_search_school.adapters.elsevier.pii import elsevier_journal_article
         mt = "https://www.cell.com/molecular-therapy-family/molecular-therapy/fulltext/S1525-0016(26)00767-7?_returnURL=x"
         self.assertEqual(elsevier_journal_article(mt), ("S1525-0016(26)00767-7", "fulltext"))
         self.assertEqual(elsevier_journal_article(
@@ -193,42 +195,43 @@ class ElsevierJournalSiteTests(unittest.TestCase):
                                 article_url="https://doi.org/10.1016/j.ajhg.2025.01.014")
         adapter = Mock(); adapter.is_other_article.return_value = True
         from unittest.mock import patch
-        with patch.object(type(d), "adapter", new=adapter), patch.object(d, "_dismiss_cookie_banners"), \
-                patch("paper_search_school.engine.batch.time.sleep"):
-            d._return_from_other_article(page, result)
-            d._return_from_other_article(page, result)
+        with patch.object(type(d), "adapter", new=adapter), patch.object(d.webpage.controls, "dismiss_cookie_banners"), \
+                patch("time.sleep", new=SleepOnThisThread()):
+            d.waits.navigation.return_from_other_article(page, result)
+            d.waits.navigation.return_from_other_article(page, result)
         page.goto.assert_called_once_with(result.article_url, wait_until="commit", timeout=60_000)
         self.assertEqual([e["state"] for e in result.events].count("other_article_return"), 1)
         adapter.is_other_article.return_value = False
         page2 = Mock(url="https://www.cell.com/ajhg/fulltext/S0002-9297(25)00014-3")
         fresh = DownloadResult(doi=result.doi, status="failed", article_url=result.article_url)
         with patch.object(type(d), "adapter", new=adapter):
-            d._return_from_other_article(page2, fresh)
+            d.waits.navigation.return_from_other_article(page2, fresh)
         page2.goto.assert_not_called()
 
     def test_journal_site_article_pages_belong_to_the_publisher(self):
         d = self.downloader()
         for url in (self.FULLTEXT, self.ABSTRACT, "https://www.cell.com/article/S1550-4131%2825%2900486-3/fulltext",
                     self.LANCET):
-            self.assertTrue(d._is_success_article_url(url), url)
-            self.assertTrue(d._on_publisher_host(url), url)
+            self.assertTrue(d.article.identity.is_success_article_url(url), url)
+            self.assertTrue(d.article.places.on_publisher_host(url), url)
         for url in ("https://oarsijournal.com/", "https://idp.example.edu/article/S1063-4584(22)00770-1/x",
                     "http://oarsijournal.com/article/S1063-4584(22)00770-1/fulltext"):
-            self.assertFalse(d._on_publisher_host(url), url)
-        self.assertTrue(d._is_success_article_url("https://www.sciencedirect.com/science/article/pii/S1063458422007701"))
+            self.assertFalse(d.article.places.on_publisher_host(url), url)
+        self.assertTrue(d.article.identity.is_success_article_url("https://www.sciencedirect.com/science/article/pii/S1063458422007701"))
 
     def test_full_text_on_a_journal_site_is_access_and_not_a_user_login_page(self):
         d = self.downloader(publisher_institution_federation="carsi")
         page = MagicMock(); page.url = self.FULLTEXT
         page.locator.return_value.count.return_value = 0
-        self.assertFalse(d._is_human_login_page(page))
+        self.assertFalse(d.webpage.kinds.is_human_login_page(page))
         # A full-text view says nothing either way (The Lancet with a personal
         # account, 2026-11-02): the shared rule and then the PDF decide.
         self.assertIsNone(d.adapter.looks_logged_out(page, self.FULLTEXT, ""))
         self.assertIs(d.adapter.looks_logged_out(page, self.ABSTRACT, ""), True)
 
     def test_formatted_pii_and_the_journals_own_pdf_first(self):
-        from paper_search_school.engine.router import build_pdf_candidates, extract_elsevier_pii
+        from paper_search_school.adapters.elsevier.pii import extract_elsevier_pii
+        from paper_search_school.engine.router import build_pdf_candidates
         from paper_search_school.publishers.profiles import get_publisher_profile
         self.assertEqual(extract_elsevier_pii(self.FULLTEXT), "S1063458422007701")
         self.assertEqual(extract_elsevier_pii("https://www.cell.com/action/showPdf?pii=S1550-4131%2825%2900486-3"), "S1550413125004863")
@@ -245,7 +248,7 @@ class ElsevierJournalSiteTests(unittest.TestCase):
         own = "https://www.oarsijournal.com/action/showPdf?pii=S1063-4584(22)00770-1"
         page.evaluate.side_effect = [[reference, other, "", own], True]
         result = SimpleNamespace(events=[])
-        d._event = lambda r, state, detail="": r.events.append((state, detail))
+        d.article.events.event = lambda r, state, detail="": r.events.append((state, detail))
         self.assertIs(d.adapter.open_pdf_entry(page, result), True)
         self.assertEqual(page.evaluate.call_args.args[1], 3)
         page.evaluate.side_effect = [[reference, other]]
@@ -262,13 +265,13 @@ class ElsevierJournalSiteTests(unittest.TestCase):
         d = self.downloader(publisher_institution_federation="carsi")
         page = MagicMock(); page.url = self.ABSTRACT
         result = SimpleNamespace(events=[])
-        d._event = lambda r, state, detail="": r.events.append({"state": state, "detail": detail})
+        d.article.events.event = lambda r, state, detail="": r.events.append({"state": state, "detail": detail})
         target = "https://www.sciencedirect.com/science/article/pii/S0168827824002770"
         self.assertEqual(d.adapter.login_page_url(page), target)
-        self.assertIs(d._open_adapter_login_page(page, result), True)
+        self.assertIs(d.login.entry_finder.open_adapter_login_page(page, result), True)
         page.goto.assert_called_once()
         self.assertEqual(page.goto.call_args.args[0], target)
-        self.assertIs(d._open_adapter_login_page(page, result), False)  # once per item
+        self.assertIs(d.login.entry_finder.open_adapter_login_page(page, result), False)  # once per item
         page.url = self.FULLTEXT
         self.assertIsNone(d.adapter.login_page_url(page))
 
@@ -276,32 +279,65 @@ class ElsevierJournalSiteTests(unittest.TestCase):
         d = self.downloader(publisher_institution_federation="carsi")
         page = MagicMock(); page.url = self.ABSTRACT
         result = SimpleNamespace(events=[], article_url="https://doi.org/10.1016/j.jhep.2024.04.009")
-        d._event = lambda r, state, detail="": r.events.append({"state": state, "detail": detail})
-        d._wait_past_redirect_page = Mock()
-        d._open_adapter_login_page(page, result)
+        d.article.events.event = lambda r, state, detail="": r.events.append({"state": state, "detail": detail})
+        d.waits.navigation.wait_past_redirect_page = Mock()
+        d.login.entry_finder.open_adapter_login_page(page, result)
         sciencedirect = page.goto.call_args.args[0]
         page.url = sciencedirect
-        d._has_publisher_institution_session = Mock(return_value=False)
-        d._article_access_available = Mock(return_value=False)
-        self.assertFalse(d._return_from_login_site(page, result))  # not signed in there yet
+        d.webpage.access.has_publisher_institution_session = Mock(return_value=False)
+        d.webpage.access.article_access_available = Mock(return_value=False)
+        self.assertFalse(d.login.return_from_login_site(page, result))  # not signed in there yet
         # Full-text access without the school's session (ClinicalKey, a personal account) also counts.
-        d._article_access_available = Mock(return_value=True)
-        with patch("paper_search_school.engine.batch.time.sleep"):
-            self.assertTrue(d._return_from_login_site(page, result))
+        d.webpage.access.article_access_available = Mock(return_value=True)
+        with patch("time.sleep", new=SleepOnThisThread()):
+            self.assertTrue(d.login.return_from_login_site(page, result))
             self.assertEqual(page.goto.call_args.args[0], result.article_url)
             # The journal site shows the full text: it goes on there.
             page.url = self.FULLTEXT
-            d._looks_logged_out = Mock(return_value=False)
-            self.assertFalse(d._return_from_login_site(page, result))
+            d.webpage.access.looks_logged_out = Mock(return_value=False)
+            self.assertFalse(d.login.return_from_login_site(page, result))
             # It shows only the abstract: back to ScienceDirect's article, once.
             page.url = self.ABSTRACT
-            d._looks_logged_out = Mock(return_value=True)
-            self.assertTrue(d._return_from_login_site(page, result))
+            d.webpage.access.looks_logged_out = Mock(return_value=True)
+            self.assertTrue(d.login.return_from_login_site(page, result))
             self.assertEqual(page.goto.call_args.args[0], sciencedirect)
             page.url = self.ABSTRACT
-            self.assertFalse(d._return_from_login_site(page, result))
+            self.assertFalse(d.login.return_from_login_site(page, result))
         self.assertEqual([e["state"] for e in result.events if e["state"].startswith("login_site")],
                          ["login_site_left", "login_site_fallback"])
+
+    def test_the_fallback_is_the_login_sites_article_not_a_step_on_the_way(self):
+        # jacc.org via ScienceDirect (Windows, 2026-12-10): signed in, the access was read on id.elsevier.com's one-time
+        # resume address, kept as the way back; jacc.org's PDF 403, the second visit to it said "Sorry".
+        d = self.downloader(publisher_institution_federation="carsi")
+        page = MagicMock(); page.url = self.ABSTRACT
+        result = SimpleNamespace(events=[], article_url="https://doi.org/10.1016/j.jhep.2024.04.009")
+        d.article.events.event = lambda r, state, detail="": r.events.append({"state": state, "detail": detail})
+        d.waits.navigation.wait_past_redirect_page = Mock()
+        d.login.entry_finder.open_adapter_login_page(page, result)
+        sciencedirect = page.goto.call_args.args[0]
+        page.url = "https://id.elsevier.com/as/vCkPRYT4Kt/resume/as/authorization.ping"
+        d.webpage.access.has_publisher_institution_session = Mock(return_value=True)
+        with patch("time.sleep", new=SleepOnThisThread()):
+            self.assertTrue(d.login.return_from_login_site(page, result))
+            self.assertEqual(page.goto.call_args.args[0], result.article_url)
+            page.url = self.ABSTRACT
+            d.webpage.access.looks_logged_out = Mock(return_value=True)
+            self.assertTrue(d.login.return_from_login_site(page, result))
+        self.assertEqual(page.goto.call_args.args[0], sciencedirect)
+
+    def test_a_chooser_after_this_items_school_was_chosen_is_no_answer_of_access(self):
+        # The same item: its login wait ended on that "Sorry" page, taken for the institution chooser, and the paper was
+        # written 出版社没开通本校 though ScienceDirect then gave its full text. A chooser whose list was read without the
+        # school still is; one whose list was never read is not (audit 12-07–12-11).
+        from paper_search_school.engine.bridge import _FAILURE_KINDS, _failure_reason_code
+        result = SimpleNamespace(state="sso_required", reason="sso_required", login_wait_page="institution_chooser",
+                                 events=[])
+        self.assertEqual(_failure_reason_code(result, _FAILURE_KINDS), "login_not_reached")
+        result._institution_not_listed = True
+        self.assertEqual(_failure_reason_code(result, _FAILURE_KINDS), "institution_federation_unavailable")
+        result.events = [{"state": "institution_selected", "detail": "Hong Mu-lan University (entityID)"}]
+        self.assertEqual(_failure_reason_code(result, _FAILURE_KINDS), "login_not_reached")
 
     def test_ard_moved_from_bmj_to_elsevier(self):
         from paper_search_school.publishers.profiles import infer_publisher_profile
@@ -350,30 +386,30 @@ class ElsevierJournalSiteTests(unittest.TestCase):
             p.evaluate.return_value = probe
             return p
         gate = {"gate": "Access through Hong Mu-lan University"}
-        self.assertEqual(d._access_verdict(page(self.FULLTEXT, "Download PDF", **gate)), "out")
-        self.assertEqual(d._access_verdict(page(self.FULLTEXT)), "unknown")  # the PDF decides
+        self.assertEqual(d.webpage.access.access_verdict(page(self.FULLTEXT, "Download PDF", **gate)), "out")
+        self.assertEqual(d.webpage.access.access_verdict(page(self.FULLTEXT)), "unknown")  # the PDF decides
         cell_abstract = "https://www.cell.com/cell-metabolism/abstract/S1550-4131(25)00486-3"
-        self.assertEqual(d._access_verdict(page(cell_abstract)), "out")
+        self.assertEqual(d.webpage.access.access_verdict(page(cell_abstract)), "out")
         sd_abs = "https://www.sciencedirect.com/science/article/abs/pii/S1550413125004863"
         # "View PDF" of another article in the "Referred to by" box is not access.
-        self.assertEqual(d._access_verdict(page(sd_abs, "Referred to by\nView PDF")), "out")
+        self.assertEqual(d.webpage.access.access_verdict(page(sd_abs, "Referred to by\nView PDF")), "out")
         sd_gated = "https://www.sciencedirect.com/science/article/pii/S1550413125004863"
-        self.assertEqual(d._access_verdict(page(sd_gated, "View PDF", **gate)), "out")
+        self.assertEqual(d.webpage.access.access_verdict(page(sd_gated, "View PDF", **gate)), "out")
         # Back from the IdP, still loading: nothing either way; the PDF decides.
         loading = page(sd_gated, "Referred to by\nView PDF")
-        self.assertEqual(d._access_verdict(loading), "unknown")
-        self.assertTrue(d._article_access_available(loading))
+        self.assertEqual(d.webpage.access.access_verdict(loading), "unknown")
+        self.assertTrue(d.webpage.access.article_access_available(loading))
         # ScienceDirect's access label by the title: ready.
         for label in ("Full text access", "Open access", "Open archive"):
-            self.assertEqual(d._access_verdict(page(sd_gated, "Research article", badges=[label])), "in", label)
+            self.assertEqual(d.webpage.access.access_verdict(page(sd_gated, "Research article", badges=[label])), "in", label)
 
     def test_no_pdf_control_is_clicked_while_get_access_is_shown(self):
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("bmj"))
         page = MagicMock(); page.url = "https://journals.example/article/1"
         page.evaluate.return_value = True
         result = SimpleNamespace(events=[])
-        d._event = lambda r, state, detail="": r.events.append((state, detail))
-        self.assertIs(d._click_pdf_entry(page, result, doi="10.1136/x"), False)
+        d.article.events.event = lambda r, state, detail="": r.events.append((state, detail))
+        self.assertIs(d.pdf_step.click_pdf_entry(page, result, doi="10.1136/x"), False)
         page.locator.assert_not_called()
         self.assertEqual(result.events[-1][0], "pdf_entry_gated")
 
@@ -382,9 +418,9 @@ class SpringerChooserTests(unittest.TestCase):
         # Cold start, 2026-11-01: nature.com's "Access through your institution"
         # leads to wayf.springernature.com, which was taken for another site.
         d = PublisherBatchDownloader(dict(CARSI_SCHOOL), profile=get_publisher_profile("springer"))
-        self.assertTrue(d._manual_institution_target_allowed(
+        self.assertTrue(d.login.school_search.manual_institution_target_allowed(
             "https://wayf.springernature.com?redirect_uri=https%3A%2F%2Fwww.nature.com%2Farticles%2Fs41591-026-04722-x"))
-        self.assertFalse(d._manual_institution_target_allowed("https://wayf.example.org/?redirect_uri=x"))
+        self.assertFalse(d.login.school_search.manual_institution_target_allowed("https://wayf.example.org/?redirect_uri=x"))
 
 
 class IEEEAdapterTests(unittest.TestCase):
@@ -392,7 +428,7 @@ class IEEEAdapterTests(unittest.TestCase):
 
     def adapter(self):
         d = PublisherBatchDownloader(dict(CARSI_SCHOOL), profile=get_publisher_profile("ieee"))
-        d._event = Mock()
+        d.article.events.event = Mock()
         return d
 
     def page(self, search_visible, entry_visible=True):
@@ -407,17 +443,17 @@ class IEEEAdapterTests(unittest.TestCase):
     def test_institutional_sign_in_opens_the_search(self):
         d = self.adapter()
         page, entry = self.page([False, False, True])
-        self.assertIs(d.adapter.open_institution_entry(page, SimpleNamespace(events=[])), True)
+        self.assertIs(d.adapter.open_institution_entry(page, SimpleNamespace(events=[]), d.login.for_adapters), True)
         entry.click.assert_called_once()
-        d._event.assert_called_once()
+        d.article.events.event.assert_called_once()
 
     def test_an_open_search_or_another_site_is_not_an_entry(self):
         d = self.adapter()
         page, entry = self.page([True])
-        self.assertIs(d.adapter.open_institution_entry(page, SimpleNamespace(events=[])), False)
+        self.assertIs(d.adapter.open_institution_entry(page, SimpleNamespace(events=[]), d.login.for_adapters), False)
         entry.click.assert_not_called()
         page.url = "https://www.ieee.org/"
-        self.assertIsNone(d.adapter.open_institution_entry(page, SimpleNamespace(events=[])))
+        self.assertIsNone(d.adapter.open_institution_entry(page, SimpleNamespace(events=[]), d.login.for_adapters))
 
 
 class ArticleTitleTests(unittest.TestCase):
@@ -425,18 +461,18 @@ class ArticleTitleTests(unittest.TestCase):
 
     def downloader(self, title):
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("wiley"))
-        d._title = lambda page: title
-        d._body_text = lambda page, limit=2000: ""
-        d._institution_pdf_entitlement_missing = lambda page: False
+        d.webpage.controls.title = lambda page: title
+        d.webpage.controls.body_text = lambda page, limit=2000: ""
+        d.webpage.access.institution_pdf_entitlement_missing = lambda page: False
         d.adapter.looks_logged_out = Mock(return_value=False)  # open access
         return d
 
     def test_an_articles_own_title_is_no_login_page(self):
         # Wiley's title marker "Identity" in "Professional Identity Formation" (2026-11-02).
         d = self.downloader("How Preceptors Can Cultivate Professional Identity Formation")
-        self.assertFalse(d._looks_logged_out(Mock(url=self.ARTICLE)))
+        self.assertFalse(d.webpage.access.looks_logged_out(Mock(url=self.ARTICLE)))
         login = Mock(url="https://onlinelibrary.wiley.com/action/ssostart?redirectUri=%2Fdoi%2F10.1002%2Fjac5.70308")
-        self.assertTrue(self.downloader("Identity Provider Login")._looks_logged_out(login))
+        self.assertTrue(self.downloader("Identity Provider Login").webpage.access.looks_logged_out(login))
 
 
 if __name__ == "__main__":
@@ -505,7 +541,7 @@ class GatewayErrorPageTests(unittest.TestCase):
     def downloader(self):
         from paper_search_school.engine.batch import PublisherBatchDownloader
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("lww"))
-        d._wait_past_redirect_page = Mock()
+        d.waits.navigation.wait_past_redirect_page = Mock()
         return d
 
     def test_the_article_is_opened_again_after_the_proxys_error_page(self):
@@ -513,35 +549,124 @@ class GatewayErrorPageTests(unittest.TestCase):
         from paper_search_school.engine.batch import DownloadResult
         d = self.downloader()
         page = Mock(url="https://www.ovid.com/10.1097/MCG.0000000000002460")
-        d._body_text = Mock(side_effect=[self.ENVOY, "Metabolic Syndrome Is Associated With Worsened ... " * 10])
+        d.webpage.controls.body_text = Mock(side_effect=[self.ENVOY, "Metabolic Syndrome Is Associated With Worsened ... " * 10])
         result = DownloadResult(doi="10.1097/mcg.0000000000002460", status="failed",
                                 article_url="https://doi.org/10.1097/mcg.0000000000002460")
-        with patch("paper_search_school.engine.batch_login.time.sleep"):
-            d._reopen_after_gateway_error(page, result)
+        with patch("paper_search_school.engine.login.login_steps.time.sleep", new=SleepOnThisThread()):
+            d.waits.navigation.reopen_after_gateway_error(page, result)
         page.goto.assert_called_once()
         self.assertEqual(page.goto.call_args.args[0], result.article_url)
         self.assertEqual([e["state"] for e in result.events], ["gateway_error_page"])
 
     def test_the_same_error_twice_is_the_publishers_error(self):
-        from paper_search_school.engine.batch import DownloadResult, PublisherContentError
+        from paper_search_school.engine.batch import DownloadResult
+        from paper_search_school.engine.batch_common import PublisherServerError as PublisherContentError
         d = self.downloader()
         page = Mock(url="https://www.ovid.com/10.1097/MCG.0000000000002460")
-        d._body_text = Mock(return_value=self.ENVOY)
+        d.webpage.controls.body_text = Mock(return_value=self.ENVOY)
         result = DownloadResult(doi="10.1097/mcg.0000000000002460", status="failed",
                                 article_url="https://doi.org/10.1097/mcg.0000000000002460")
-        with patch("paper_search_school.engine.batch_login.time.sleep"):
+        with patch("paper_search_school.engine.login.login_steps.time.sleep", new=SleepOnThisThread()):
             with self.assertRaises(PublisherContentError):
-                d._reopen_after_gateway_error(page, result)
+                d.waits.navigation.reopen_after_gateway_error(page, result)
         page.goto.assert_called_once()
+
+    GOOGLE = ("Error: Server Error\nThe server encountered a temporary error and could not complete your request.\n"
+              "Please try again in 30 seconds.")
+
+    def test_a_front_servers_page_in_other_words_is_known_by_its_status_or_title(self):
+        # PLOS behind Google's front end (Windows, 2026-12-10): "502 Server Error", 379 bytes, none of the words above.
+        d = self.downloader()
+        page = Mock()
+        d.webpage.controls.body_text = Mock(return_value=self.GOOGLE)
+        for state in ({"status": 502, "title": "502 Server Error"}, {"status": 0, "title": "502 Server Error"},
+                      {"status": 503, "title": ""}, {"status": 0, "title": "Service Unavailable"}):
+            with self.subTest(state=state):
+                page.evaluate.return_value = state
+                self.assertTrue(d.webpage.kinds.gateway_error_text(page))
+        page.evaluate.return_value = {"status": 502, "title": "502 Server Error"}
+        self.assertEqual(d.webpage.kinds.gateway_error_text(page),
+                         "HTTP 502 | 502 Server Error | " + " ".join(self.GOOGLE.split()))
+        for state in ({"status": 200, "title": "PLOS Biology"}, {"status": 404, "title": "Page not found"}):
+            with self.subTest(state=state):
+                page.evaluate.return_value = state
+                self.assertEqual(d.webpage.kinds.gateway_error_text(page), "")
+        # A page of more than a few lines is no front server's page, whatever its status.
+        page.evaluate.return_value = {"status": 500, "title": "An article"}
+        d.webpage.controls.body_text = Mock(return_value="The article's own text, as its site shows it. " * 10)
+        self.assertEqual(d.webpage.kinds.gateway_error_text(page), "")
+
+    COOKIES = ("Client Request Error Journals & Books Cookies Required Cookies required for authentication weren't found. "
+               "Please ensure that your web browser supports Cookies for functionality and authentication. If that "
+               "doesn't solve the problem, our support team will be happy to help. Error code: ATN-20 About the site "
+               "Remote access Contact and support Terms and conditions Privacy policy Cookie settings")
+
+    def test_a_sites_own_error_page_is_known_by_its_address_or_its_title(self):
+        # Windows, 2026-12-11: a page titled "Error" at /Error?500 and at the article's own address was read for the
+        # files and the full text (没有附录, 文章页没有正文); "Client Request Error" at /user/error/ATN-20 after three
+        # windows opened the site at once was said 原因不明 · 没取到 PDF.
+        d = self.downloader()
+        cases = (("https://pubs.example.org/Error?500;http://pubs.example.org:80/journal/article/55/4/2674",
+                  {"status": 200, "title": "Error"}, "We are sorry, an error has occurred. Return to the home page."),
+                 ("https://pubs.example.org/journal/article/55/4/2674/421150/a-title", {"status": 0, "title": "Error"},
+                  "We are sorry, an error has occurred. Return to the home page."),
+                 ("https://www.example.com/user/error/ATN-20?errorContext=arp-1", {"status": 400, "title": "Client Request Error"},
+                  self.COOKIES),
+                 ("https://www.example.com/user/error/ATN-20?errorContext=arp-1", {"status": 200, "title": "A journal"},
+                  self.COOKIES),
+                 ("https://www.example.com/content", {"status": 200, "title": "Server Error | A publisher"}, self.COOKIES))
+        for url, state, text in cases:
+            with self.subTest(url=url, title=state["title"]):
+                page = Mock(url=url)
+                page.evaluate.return_value = state
+                d.webpage.controls.body_text = Mock(return_value=text)
+                said = d.webpage.kinds.gateway_error_text(page)
+                self.assertTrue(said.startswith(" | ".join(p for p in (f"HTTP {state['status']}" if state["status"] >= 400 else "",
+                                                                       state["title"], urlparse(url).path) if p)), said)
+        # Not one: an article whose title names an error, a long page under the title, a block or a limit under it (an
+        # address not recognised: its own block, 被网站拦截; a 429: the site's limit).
+        cases = (("https://www.example.com/doi/10.1/error-analysis", {"status": 200, "title": "Error analysis of a method"},
+                  "The article's text."),
+                 ("https://www.example.com/doi/10.1/x", {"status": 200, "title": "Error"}, "The article's text. " * 120),
+                 ("https://www.example.com/doi/10.1/x", {"status": 200, "title": "Error"},
+                  "The IP address of 203.0.113.7 has not been recognised to access this page. Please contact us."),
+                 ("https://www.example.com/error/429", {"status": 429, "title": "Error"}, "Please slow down."),
+                 ("https://www.example.com/error", {"status": 200, "title": "Attention Required"},
+                  "We have received a high number of requests from this session."))
+        for url, state, text in cases:
+            with self.subTest(url=url, title=state["title"]):
+                page = Mock(url=url)
+                page.evaluate.return_value = state
+                d.webpage.controls.body_text = Mock(return_value=text)
+                self.assertEqual(d.webpage.kinds.gateway_error_text(page), "")
+
+    def test_the_sites_home_page_for_the_article_opens_the_article_once_more(self):
+        # Windows, 2026-12-11: three windows opened the site at once; one DOI's way there ended on the site's home page
+        # (原因不明 · 没取到 PDF), and the article opened a minute later.
+        from paper_search_school.engine.batch import DownloadResult
+        d = self.downloader()
+        d.webpage.controls.body_text = Mock(return_value="Search for peer-reviewed journal articles " * 20)
+        for url, reopened in (("https://www.example.com/", True), ("https://www.example.com", True),
+                              ("https://www.example.com/?q=1", False), ("https://www.example.com/science/article/pii/S1", False)):
+            with self.subTest(url=url):
+                page = Mock(url=url)
+                page.evaluate.return_value = {"status": 200, "title": "A site"}
+                result = DownloadResult(doi="10.1016/j.x.2025.100059", status="failed",
+                                        article_url="https://doi.org/10.1016/j.x.2025.100059")
+                with patch("paper_search_school.engine.login.login_steps.time.sleep", new=SleepOnThisThread()):
+                    d.waits.navigation.reopen_after_gateway_error(page, result)
+                self.assertEqual(page.goto.call_count, int(reopened))
+                self.assertEqual([(e["state"], e["detail"]) for e in result.events],
+                                 [("home_page_for_article", url)] if reopened else [])
 
     def test_an_ordinary_page_is_left_alone(self):
         d = self.downloader()
         page = Mock()
         for text in ("Sign in to continue. 502 bad gateway " + "article text " * 40, "Journal of Hypertension"):
-            d._body_text = Mock(return_value=text)
-            self.assertEqual(d._gateway_error_text(page), "")
-        d._body_text = Mock(return_value="502 Bad Gateway nginx")
-        self.assertTrue(d._gateway_error_text(page))
+            d.webpage.controls.body_text = Mock(return_value=text)
+            self.assertEqual(d.webpage.kinds.gateway_error_text(page), "")
+        d.webpage.controls.body_text = Mock(return_value="502 Bad Gateway nginx")
+        self.assertTrue(d.webpage.kinds.gateway_error_text(page))
 
 
 class RedirectPageTests(unittest.TestCase):
@@ -564,7 +689,7 @@ class RedirectPageTests(unittest.TestCase):
 
         page = Page()
         result = DownloadResult(doi="10.1016/s2665-9913(25)00091-8", status="failed")
-        d._wait_past_redirect_page(page, result)
+        d.waits.navigation.wait_past_redirect_page(page, result)
         self.assertIn("thelancet.com", page.url)
         self.assertEqual([e["state"] for e in result.events], ["redirect_page_passed"])
         self.assertFalse(d.adapter.is_redirect_page("https://www.sciencedirect.com/science/article/pii/S2665991325000918"))
@@ -595,59 +720,59 @@ class ElsevierNotSubscribedTests(unittest.TestCase):
 
     def test_the_not_subscribed_banner_is_an_entitlement_denial(self):
         d = self.downloader()
-        self.assertTrue(d._institution_pdf_entitlement_missing(self.page(self.BODY)))
-        self.assertEqual(d._login_block_reason(self.page(self.BODY)), "institution_pdf_entitlement_missing")
+        self.assertTrue(d.webpage.access.institution_pdf_entitlement_missing(self.page(self.BODY)))
+        self.assertEqual(d.login.endings.login_block_reason(self.page(self.BODY)), "institution_pdf_entitlement_missing")
 
     def test_the_banner_needs_its_own_line_and_a_recognised_school(self):
         d = self.downloader()
         quoted = self.BODY.replace("Hong Mu-Lan University does not subscribe to this content on ScienceDirect.",
                                    "If a page says your school does not subscribe to this content on ScienceDirect, ask the library.")
-        self.assertFalse(d._institution_pdf_entitlement_missing(self.page(quoted)))
+        self.assertFalse(d.webpage.access.institution_pdf_entitlement_missing(self.page(quoted)))
         anonymous = self.BODY.replace("Brought to you by:\nHong Mu-Lan University\n", "")
-        self.assertFalse(d._institution_pdf_entitlement_missing(self.page(anonymous)))
+        self.assertFalse(d.webpage.access.institution_pdf_entitlement_missing(self.page(anonymous)))
         # Without the session, the banner counts once it names the configured school.
         named = PublisherBatchDownloader(dict(CARSI_SCHOOL), profile=get_publisher_profile("elsevier"))
-        self.assertTrue(named._institution_pdf_entitlement_missing(self.page(anonymous)))
+        self.assertTrue(named.webpage.access.institution_pdf_entitlement_missing(self.page(anonymous)))
         other = anonymous.replace("Hong Mu-Lan University does", "Peking University does")
-        self.assertFalse(named._institution_pdf_entitlement_missing(self.page(other)))
-        self.assertTrue(named._looks_logged_out(self.page(other)))  # another school's denial: sign in
+        self.assertFalse(named.webpage.access.institution_pdf_entitlement_missing(self.page(other)))
+        self.assertTrue(named.webpage.access.looks_logged_out(self.page(other)))  # another school's denial: sign in
 
     def test_book_chapter_pages_are_scienceDirect_items(self):
         # The chapter URL was not an article page: the login loop reloaded it forever.
         d = self.downloader()
         chapter = "https://www.sciencedirect.com/science/chapter/monograph/abs/pii/B9780443445347000107?via%3Dihub"
-        self.assertTrue(d._is_success_article_url(chapter))
-        self.assertEqual(d._access_verdict(self.page("", chapter)), "out")  # the abstract-only view
-        self.assertTrue(d._institution_pdf_entitlement_missing(self.page(self.BODY, chapter)))
+        self.assertTrue(d.article.identity.is_success_article_url(chapter))
+        self.assertEqual(d.webpage.access.access_verdict(self.page("", chapter)), "out")  # the abstract-only view
+        self.assertTrue(d.webpage.access.institution_pdf_entitlement_missing(self.page(self.BODY, chapter)))
         full = self.page("", chapter.replace("/abs/", "/"))
         full.evaluate.return_value = {"badges": ["Full text access"]}
-        self.assertEqual(d._access_verdict(full), "in")
+        self.assertEqual(d.webpage.access.access_verdict(full), "in")
 
     def test_another_institutions_session_is_not_the_schools(self):
         # Login state E: the page names a session, but not the configured school's.
         d = PublisherBatchDownloader(dict(CARSI_SCHOOL), profile=get_publisher_profile("elsevier"))
-        d._item_result = SimpleNamespace(events=[])
-        d._event = lambda r, state, detail="": r.events.append({"state": state, "detail": detail})
+        d.article.paper.item_result = SimpleNamespace(events=[])
+        d.article.events.event = lambda r, state, detail="": r.events.append({"state": state, "detail": detail})
         for body, ours in [("Brought to you by:\nHong Mu-Lan University\nScienceDirect", True),
                            ("Brought to you by: Hong Mu-lan University Library", True),
                            ("Brought to you by: 红木兰大学(Hong Mu-lan University) (Hong Mu-lan University)", True),
                            ("Brought to you by:\nPeking University\nScienceDirect", False),
                            ("Access provided by Tsinghua University and Hong Mu-lan University", True)]:
             with self.subTest(body=body):
-                self.assertIs(d._has_publisher_institution_session(self.page(body)), ours)
-        self.assertEqual([e["detail"] for e in d._item_result.events if e["state"] == "institution_session_other"],
+                self.assertIs(d.webpage.access.has_publisher_institution_session(self.page(body)), ours)
+        self.assertEqual([e["detail"] for e in d.article.paper.item_result.events if e["state"] == "institution_session_other"],
                          ["peking university"])
         # Once this paper chose the school itself, the publisher's name for it is accepted.
-        d._item_result.events.append({"state": "institution_selected", "detail": "Hong Mu-lan University"})
-        self.assertTrue(d._has_publisher_institution_session(self.page("Brought to you by: HMLU")))
+        d.article.paper.item_result.events.append({"state": "institution_selected", "detail": "Hong Mu-lan University"})
+        self.assertTrue(d.webpage.access.has_publisher_institution_session(self.page("Brought to you by: HMLU")))
         # Without a configured school any session counts, as before.
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("elsevier"))
-        self.assertTrue(d._has_publisher_institution_session(self.page("Brought to you by: Peking University")))
+        self.assertTrue(d.webpage.access.has_publisher_institution_session(self.page("Brought to you by: Peking University")))
 
     def test_brought_to_you_by_with_a_colon_is_an_institution_session(self):
         d = self.downloader()
-        self.assertTrue(d._has_publisher_institution_session(self.page("Brought to you by: Hong Mu-Lan University ScienceDirect")))
-        self.assertFalse(d._has_publisher_institution_session(self.page("Brought to you by: ")))
+        self.assertTrue(d.webpage.access.has_publisher_institution_session(self.page("Brought to you by: Hong Mu-Lan University ScienceDirect")))
+        self.assertFalse(d.webpage.access.has_publisher_institution_session(self.page("Brought to you by: ")))
 
 
 class ElsevierDoiPathJournalSiteTests(unittest.TestCase):
@@ -668,7 +793,7 @@ class ElsevierDoiPathJournalSiteTests(unittest.TestCase):
         self.assertEqual(journal_site.doi_article(self.URL.replace("/doi/", "/doi/pdfdirect/"))[1], "pdf")
         self.assertIsNone(journal_site.doi_article("https://www.sciencedirect.com/doi/" + self.DOI))
         self.assertIsNone(journal_site.doi_article("https://www.jacc.org/toc/jacc/88/14"))
-        self.assertTrue(self.downloader()._is_success_article_url(self.URL))
+        self.assertTrue(self.downloader().article.identity.is_success_article_url(self.URL))
 
     def test_get_access_signs_in_on_sciencedirect(self):
         from unittest.mock import patch
@@ -676,7 +801,7 @@ class ElsevierDoiPathJournalSiteTests(unittest.TestCase):
         d = self.downloader()
         page = Mock(url=self.URL)
         page.evaluate.return_value = {"gate": "Get Access"}
-        self.assertEqual(d._access_verdict(page), "out")
+        self.assertEqual(d.webpage.access.access_verdict(page), "out")
         elsevier._record_pii.cache_clear()
         with patch("paper_search_school.adapters.elsevier.journal_site._get_elsevier_pii", return_value="S0735109726068920"):
             self.assertEqual(d.adapter.login_page_url(page),
@@ -731,16 +856,24 @@ class LoginSiteArticleAfterFailedPdfTests(unittest.TestCase):
         d = PublisherBatchDownloader(dict(CARSI_SCHOOL), profile=get_publisher_profile("elsevier"), login_timeout_sec=300)
         result = DownloadResult(doi=self.DOI, status="failed", article_url="https://doi.org/" + self.DOI)
         result._pdf_retry_login = retry
-        d._item_result = result
-        for name in ("_dismiss_cookie_banners", "_click_openathens_entry", "_challenge_shell", "_is_challenge_page",
-                     "_follow_federated_login_option", "_click_optional_continue", "_check_user_decision",
-                     "_ended_on_personal_sign_in", "_is_human_login_page", "_check_federation_school_links",
-                     "_federation_list_lacks_ours", "_openathens_lacks_school", "_accept_publisher_terms",
-                     "_accept_idp_confirmation", "_skip_personal_account_offer", "_wait_past_redirect_page"):
-            setattr(d, name, Mock(return_value=False))
-        d._select_institution = Mock(return_value=False)
-        d._stuck_on_school_site = Mock(return_value="")
-        d._snapshot = Mock()
+        d.article.paper.item_result = result
+        for name in ("accept_publisher_terms", "skip_personal_account_offer"):
+            setattr(d.login, name, Mock(return_value=False))
+        d.login.school_sign_in.accept_idp_confirmation = Mock(return_value=False)
+        for name in ("ended_on_personal_sign_in", "_federation_list_lacks_ours", "_openathens_lacks_school"):
+            setattr(d.login.endings, name, Mock(return_value=False))
+        for name in ("click_openathens_entry", "follow_federated_login_option"):
+            setattr(d.login.entry_finder, name, Mock(return_value=False))
+        d.login.choose_school.check_federation_school_links = Mock(return_value=False)
+        d.login.school_search.click_optional_continue = Mock(return_value=False)
+        d.waits.navigation.wait_past_redirect_page = Mock(return_value=False)
+        d.waits.user_requests.check_user_decision = Mock(return_value=False)
+        for name in ("challenge_shell", "is_challenge_page", "is_human_login_page"):
+            setattr(d.webpage.kinds, name, Mock(return_value=False))
+        d.webpage.controls.dismiss_cookie_banners = Mock(return_value=False)
+        d.login.choose_school.select_institution = Mock(return_value=False)
+        d.waits.deadlines.stuck_on_school_site = Mock(return_value="")
+        d.webpage.access.snapshot = Mock()
         page = MagicMock()
         page.url = self.JACC
         page.is_closed.return_value = False
@@ -752,16 +885,18 @@ class LoginSiteArticleAfterFailedPdfTests(unittest.TestCase):
         return d, result, page
 
     def login(self, d, result, page):
-        from paper_search_school.engine import batch, batch_login
+        from paper_search_school.engine.login import entry_finder, login_steps as batch_login, login_flow
         from tests.thread_clock import this_thread_only
         clock = [1000.0]
         fake_time, fake_sleep = this_thread_only(lambda: clock[0], lambda s: clock.__setitem__(0, clock[0] + s))
 
         def go(target, url, **kwargs):
             target.url = url
-        with patch.object(batch.time, "time", fake_time), patch.object(batch.time, "sleep", fake_sleep), \
-                patch.object(batch_login, "open_page", side_effect=go), patch.object(batch_login, "settle"):
-            return d._complete_login_from_current_page(page, result), clock[0] - 1000.0
+        with patch.object(time, "time", fake_time), patch.object(time, "sleep", fake_sleep), \
+                patch.object(batch_login, "open_page", side_effect=go), patch.object(batch_login, "settle"), \
+                patch.object(entry_finder, "open_page", side_effect=go), \
+                patch.object(login_flow, "open_page", side_effect=go), patch.object(login_flow, "settle"):
+            return d.login.complete_login_from_current_page(page, result), clock[0] - 1000.0
 
     def test_the_login_sites_open_article_ends_the_login_there(self):
         d, result, page = self.downloader(self.OPEN)
@@ -773,7 +908,7 @@ class LoginSiteArticleAfterFailedPdfTests(unittest.TestCase):
         self.assertIn("login_page_opened", states)
         self.assertNotIn("login_site_left", states)
         self.assertNotIn("page_wait_ended", states)
-        d._select_institution.assert_not_called()  # no school to choose on an article it gives
+        d.login.choose_school.select_institution.assert_not_called()  # no school to choose on an article it gives
         self.assertEqual([e["detail"] for e in result.events if e["state"] == "login_site_article_readable"],
                          [f"{self.SD} | in (reader): badge: Open access"])
 
@@ -783,7 +918,7 @@ class LoginSiteArticleAfterFailedPdfTests(unittest.TestCase):
         self.assertFalse(signed_in)
         self.assertLess(waited, 5)
         self.assertEqual(page.url, self.SD)
-        self.assertEqual(d._login_block_reason(page), "institution_pdf_entitlement_missing")
+        self.assertEqual(d.login.endings.login_block_reason(page), "institution_pdf_entitlement_missing")
         states = [e["state"] for e in result.events]
         self.assertIn("institution_pdf_entitlement_missing", states)
         self.assertNotIn("login_site_left", states)
@@ -796,25 +931,25 @@ class LoginSiteArticleAfterFailedPdfTests(unittest.TestCase):
                 d, result, page = self.downloader(sciencedirect)
                 signed_in, waited = self.login(d, result, page)
                 self.assertFalse(signed_in)
-                self.assertGreaterEqual(waited, d.page_wait_sec)
-                self.assertTrue(d._select_institution.called)
+                self.assertGreaterEqual(waited, d.waits.deadlines.page_wait_sec)
+                self.assertTrue(d.login.choose_school.select_institution.called)
                 self.assertNotIn("login_site_article_readable", [e["state"] for e in result.events])
 
     def test_only_the_login_sites_page_counts_and_only_after_a_failed_pdf(self):
         d, result, page = self.downloader(self.OPEN)
         page.url = self.SD
-        self.assertFalse(d._article_access_available(page))  # the login was not sent here
+        self.assertFalse(d.webpage.access.article_access_available(page))  # the login was not sent here
         result._login_site_from = self.JACC
-        self.assertTrue(d._article_access_available(page))
+        self.assertTrue(d.webpage.access.article_access_available(page))
         page.url = self.JACC  # the page whose PDF failed: its reader access is not asked again
-        self.assertFalse(d._article_access_available(page))
+        self.assertFalse(d.webpage.access.article_access_available(page))
         # Outside the login after a failed PDF the journal's site decides, as before.
         d, result, page = self.downloader(self.OPEN, retry=False)
         result._login_site_from = self.JACC
         page.url = self.SD
-        with patch("paper_search_school.engine.batch_login.open_page") as opened, \
-                patch("paper_search_school.engine.batch_login.settle"):
-            self.assertTrue(d._return_from_login_site(page, result))
+        with patch("paper_search_school.engine.login.login_steps.open_page") as opened, \
+                patch("paper_search_school.engine.login.login_steps.settle"):
+            self.assertTrue(d.login.return_from_login_site(page, result))
         self.assertEqual(opened.call_args.args[1], result.article_url)
         self.assertEqual([e["state"] for e in result.events], ["login_site_left"])
 
@@ -857,12 +992,12 @@ class ScienceDirectWithoutTheSchoolTests(unittest.TestCase):
 
     def site(self, session, control):
         from paper_search_school.adapters.elsevier.sciencedirect import ScienceDirectSite
-        d = Mock()
-        d._access_gate_visible.return_value = False
-        d._has_publisher_institution_session.return_value = session
+        ctx = Mock()
+        ctx.webpage.access.access_gate_visible.return_value = False
+        ctx.webpage.access.has_publisher_institution_session.return_value = session
         page = Mock(url=self.URL)
         page.evaluate.return_value = control
-        return ScienceDirectSite(d), page
+        return ScienceDirectSite(ctx), page
 
     def test_full_text_without_the_school_is_read_and_the_pdf_step_signs_in(self):
         # "Full text access" is the reader's access: the PDF is tried. Without the
@@ -873,13 +1008,13 @@ class ScienceDirectWithoutTheSchoolTests(unittest.TestCase):
         page = MagicMock(); page.url = self.URL
         page.locator.return_value.inner_text.return_value = "Research article\nYou have access to this article through ClinicalKey"
         page.evaluate.return_value = {"badges": ["Full text access"]}
-        self.assertEqual(d._access_verdict(page), "in")
+        self.assertEqual(d.webpage.access.access_verdict(page), "in")
 
     def test_without_the_articles_pdf_control_nothing_else_is_clicked(self):
         site, page = self.site(session=True, control=None)
         result = Mock()
         self.assertIs(site.open_pdf_entry(page, result), False)
-        site.d._event.assert_called_with(result, "pdf_button_missing", "sciencedirect")
+        site.ctx.article.events.event.assert_called_with(result, "pdf_button_missing", "sciencedirect")
 
 
 
@@ -898,14 +1033,14 @@ class ScienceDirectSignedOutTests(unittest.TestCase):
         d = self.downloader()
         page = Mock(url=self.CHOOSER)
         page.locator.return_value.count.return_value = 0
-        self.assertFalse(d._is_human_login_page(page))
+        self.assertFalse(d.webpage.kinds.is_human_login_page(page))
         page.locator.return_value.count.return_value = 1  # a password field there is the user's
-        self.assertTrue(d._is_human_login_page(page))
+        self.assertTrue(d.webpage.kinds.is_human_login_page(page))
         self.assertFalse(d.adapter.is_institution_chooser(
             "https://auth.elsevier.com/ShibAuth/institutionLogin?entityID=https://idp.example.edu/idp/shibboleth"))
 
     def test_the_school_is_told_from_its_namesakes_in_elseviers_list(self):
-        score = self.downloader()._institution_match_score
+        score = self.downloader().article.places.institution_match_score
         self.assertEqual(score(self.HMLU), 3)
         for other in ("National Hong Mu-lan University", "The Fifth Affiliated Hospital of Hong Mu-lan University",
                       "红木兰大学(Hong Mu-lan University) (Guangzhou Library)"):
@@ -914,51 +1049,51 @@ class ScienceDirectSignedOutTests(unittest.TestCase):
         self.assertEqual(score("Hong Mu-lan University (Guangzhou)"), 2)
         self.assertEqual(score("Hong Mu-Lan University, Library"), 2)  # LibLynx (De Gruyter), 2026-11-02
         d = self.downloader()
-        d._institution_names = lambda: ("红木兰理工大学", "Hong Mu-lan University of Science and Technology")
+        d.article.places.institution_names = lambda: ("红木兰理工大学", "Hong Mu-lan University of Science and Technology")
         long_name = "红木兰理工大学(Hong Mu-lan University of Science and Technology) (Hong Mu-lan University of Science and Technology)"
-        self.assertEqual(d._institution_match_score(long_name), 3)
-        self.assertEqual(d._institution_match_score(
+        self.assertEqual(d.article.places.institution_match_score(long_name), 3)
+        self.assertEqual(d.article.places.institution_match_score(
             "Hong Mu-lan University of Science and Technology Medical College Union Hospital"), 1)
 
     def test_a_list_still_filling_in_is_not_taken_for_one_without_the_school(self):
         """2026-11-21: a second after the name was typed only the school's IP entry was listed."""
         d = self.downloader()
-        d._event, d._click_optional_continue = Mock(), Mock()
+        d.article.events.event, d.login.school_search.click_optional_continue = Mock(), Mock()
         ip_only = [{"i": 0, "t": "Hong Mu-lan University", "ids": '{"entityId":null,"derivedFlowType":"EIA"}'}]
         both = ip_only + [{"i": 1, "t": self.HMLU, "ids": '{"entityId":"https://idp.hmlu.edu.cn/idp/shibboleth"}'}]
         result = SimpleNamespace(events=[])
         page = Mock(url=self.CHOOSER)
         clock = [1000.0]
-        with patch("paper_search_school.engine.batch_institution.time.time", lambda: clock[0]):
+        with patch("paper_search_school.engine.login.choose_school.time.time", lambda: clock[0]):
             page.evaluate.side_effect = [ip_only]
-            self.assertFalse(d._click_unique_institution_entry(page, result, self.CHOOSER))
+            self.assertFalse(d.login.school_search.click_unique_institution_entry(page, result, self.CHOOSER))
             self.assertFalse(getattr(result, "_institution_not_listed", False))  # too soon to say
             clock[0] += 2
             page.evaluate.side_effect = [both, True]
-            self.assertTrue(d._click_unique_institution_entry(page, result, self.CHOOSER))  # its sign-in came
+            self.assertTrue(d.login.school_search.click_unique_institution_entry(page, result, self.CHOOSER))  # its sign-in came
             self.assertEqual(page.evaluate.call_args.args[1][1], 1)
             # The same IP-only list unchanged for the settle time: the publisher has no sign-in for it.
             result = SimpleNamespace(events=[])
             page.evaluate.side_effect = [ip_only, ip_only]
-            self.assertFalse(d._click_unique_institution_entry(page, result, self.CHOOSER))
-            clock[0] += d.LIST_SETTLE_SEC
-            self.assertFalse(d._click_unique_institution_entry(page, result, self.CHOOSER))
+            self.assertFalse(d.login.school_search.click_unique_institution_entry(page, result, self.CHOOSER))
+            clock[0] += d.login.school_search.LIST_SETTLE_SEC
+            self.assertFalse(d.login.school_search.click_unique_institution_entry(page, result, self.CHOOSER))
             self.assertTrue(result._institution_not_listed)
 
     def test_an_entry_that_goes_on_by_itself_gets_no_continue_click(self):
         from patchright.sync_api import TimeoutError as PlaywrightTimeout
         d = self.downloader()
-        d._event, d._click_optional_continue = Mock(), Mock()
+        d.article.events.event, d.login.school_search.click_optional_continue = Mock(), Mock()
         listed = [{"i": 0, "t": self.HMLU}, {"i": 1, "t": "National Hong Mu-lan University"}]
         page = Mock(url=self.CHOOSER)
         page.evaluate.side_effect = [listed, True]
-        self.assertTrue(d._click_unique_institution_entry(page, SimpleNamespace(events=[]), self.CHOOSER))
+        self.assertTrue(d.login.school_search.click_unique_institution_entry(page, SimpleNamespace(events=[]), self.CHOOSER))
         self.assertEqual(page.evaluate.call_args.args[1][1], 0)
-        d._click_optional_continue.assert_not_called()  # the page went on to the school
+        d.login.school_search.click_optional_continue.assert_not_called()  # the page went on to the school
         page.evaluate.side_effect = [listed, True]
         page.wait_for_url.side_effect = PlaywrightTimeout("still on the list")
-        self.assertTrue(d._click_unique_institution_entry(page, SimpleNamespace(events=[]), self.CHOOSER))
-        d._click_optional_continue.assert_called_once()
+        self.assertTrue(d.login.school_search.click_unique_institution_entry(page, SimpleNamespace(events=[]), self.CHOOSER))
+        d.login.school_search.click_optional_continue.assert_called_once()
 
 
 class AnotherSignInOnTheListTests(unittest.TestCase):
@@ -973,7 +1108,7 @@ class AnotherSignInOnTheListTests(unittest.TestCase):
     def downloader(self):
         d = PublisherBatchDownloader({**CARSI_SCHOOL, "idp_entity_id": self.SAVED},
                                      profile=get_publisher_profile("sage"), institution_query="Hong Mu-lan University")
-        d._event, d._click_optional_continue = Mock(side_effect=lambda r, s, x="": r.events.append({"state": s, "detail": x})), Mock()
+        d.article.events.event, d.login.school_search.click_optional_continue = Mock(side_effect=lambda r, s, x="": r.events.append({"state": s, "detail": x})), Mock()
         return d
 
     def searched(self):
@@ -985,18 +1120,18 @@ class AnotherSignInOnTheListTests(unittest.TestCase):
         found = recent + [{"i": 5, "t": "Hong Mu-lan University", "h": self.CHOOSER + "#",
                            "ids": f"{self.CHOOSER}# /action/ssostart?idp={self.OTHER}&redirectUri=/doi/10.1177/x"}]
         page, result, clock = Mock(url=self.CHOOSER), self.searched(), [1000.0]
-        with patch("paper_search_school.engine.batch_institution.time.time", lambda: clock[0]):
+        with patch("paper_search_school.engine.login.choose_school.time.time", lambda: clock[0]):
             page.evaluate.side_effect = [recent]
-            self.assertFalse(d._click_unique_institution_entry(page, result, self.CHOOSER))  # the search not in yet
+            self.assertFalse(d.login.school_search.click_unique_institution_entry(page, result, self.CHOOSER))  # the search not in yet
             clock[0] += 1
             page.evaluate.side_effect = [found]
-            self.assertFalse(d._click_unique_institution_entry(page, result, self.CHOOSER))
+            self.assertFalse(d.login.school_search.click_unique_institution_entry(page, result, self.CHOOSER))
             clock[0] += 1
             page.evaluate.side_effect = [recent]  # its list closed: the recent entry alone again
-            self.assertFalse(d._click_unique_institution_entry(page, result, self.CHOOSER))
-            clock[0] += d.LIST_SETTLE_SEC
+            self.assertFalse(d.login.school_search.click_unique_institution_entry(page, result, self.CHOOSER))
+            clock[0] += d.login.school_search.LIST_SETTLE_SEC
             page.evaluate.side_effect = [recent]
-            self.assertFalse(d._click_unique_institution_entry(page, result, self.CHOOSER))
+            self.assertFalse(d.login.school_search.click_unique_institution_entry(page, result, self.CHOOSER))
         self.assertTrue(result._institution_not_listed)
         self.assertIn("listed only with another of its sign-ins", result.events[-1]["detail"])
         self.assertEqual(page.evaluate.call_count, 4)  # read only: nothing marked or clicked
@@ -1005,15 +1140,15 @@ class AnotherSignInOnTheListTests(unittest.TestCase):
         d = self.downloader()
         recent = [{"i": 0, "t": "Hong Mu-lan University", "h": "", "ids": ""}]
         page, result, clock = Mock(url=self.CHOOSER), self.searched(), [1000.0]
-        with patch("paper_search_school.engine.batch_institution.time.time", lambda: clock[0]):
+        with patch("paper_search_school.engine.login.choose_school.time.time", lambda: clock[0]):
             page.evaluate.side_effect = [recent]
-            self.assertFalse(d._click_unique_institution_entry(page, result, self.CHOOSER))
-            clock[0] += d.LIST_SETTLE_SEC
+            self.assertFalse(d.login.school_search.click_unique_institution_entry(page, result, self.CHOOSER))
+            clock[0] += d.login.school_search.LIST_SETTLE_SEC
             page.evaluate.side_effect = [recent, True]
-            self.assertTrue(d._click_unique_institution_entry(page, result, self.CHOOSER))
+            self.assertTrue(d.login.school_search.click_unique_institution_entry(page, result, self.CHOOSER))
         # Where nothing was searched it is taken at once, as before.
         page.evaluate.side_effect = [recent, True]
-        self.assertTrue(d._click_unique_institution_entry(page, SimpleNamespace(events=[]), self.CHOOSER))
+        self.assertTrue(d.login.school_search.click_unique_institution_entry(page, SimpleNamespace(events=[]), self.CHOOSER))
 
     def test_the_saved_sign_in_listed_beside_it_is_taken(self):
         d = self.downloader()
@@ -1022,17 +1157,17 @@ class AnotherSignInOnTheListTests(unittest.TestCase):
                   {"i": 4, "t": "Hong Mu-lan University", "ids": f"/action/ssostart?idp={self.SAVED}"}]
         page = Mock(url=self.CHOOSER)
         page.evaluate.side_effect = [listed, True]
-        self.assertTrue(d._click_unique_institution_entry(page, self.searched(), self.CHOOSER))
+        self.assertTrue(d.login.school_search.click_unique_institution_entry(page, self.searched(), self.CHOOSER))
         self.assertEqual(page.evaluate.call_args.args[1][1], 4)
 
     def test_a_sign_in_named_in_the_entrys_onclick(self):
         d = self.downloader()
         onclick = "App.SeamlessAccess.saveInstitution(this, '{}')"
-        self.assertEqual(d._institution_entry_score({"t": "Hong Mu-lan University", "ids": onclick.format(self.OTHER)},
-                                                    self.SAVED), 1)
-        self.assertEqual(d._institution_entry_score({"t": "Hong Mu-lan University", "ids": onclick.format(self.SAVED)},
-                                                    self.SAVED), 4)
-        self.assertIn("el.getAttribute('onclick')", d._ENTRIES_JS)
+        self.assertEqual(d.article.places.institution_entry_score({"t": "Hong Mu-lan University", "ids": onclick.format(self.OTHER)},
+                                                                  self.SAVED), 1)
+        self.assertEqual(d.article.places.institution_entry_score({"t": "Hong Mu-lan University", "ids": onclick.format(self.SAVED)},
+                                                                  self.SAVED), 4)
+        self.assertIn("el.getAttribute('onclick')", d.login.school_search.ENTRIES_JS)
 
 
 class JournalSiteOwnLoginTests(unittest.TestCase):
@@ -1057,10 +1192,10 @@ class JournalSiteOwnLoginTests(unittest.TestCase):
                          ["https://ard.eular.org/article/S0003-4967(25)00053-6/fulltext"])
         self.assertEqual(sciencedirect, "https://www.sciencedirect.com/science/article/pii/S0003496725000536")
         result = SimpleNamespace(events=[])
-        d._event = lambda r, state, detail="": r.events.append({"state": state, "detail": detail})
+        d.article.events.event = lambda r, state, detail="": r.events.append({"state": state, "detail": detail})
         opened = []
         page.goto.side_effect = lambda url, **kw: opened.append(url)
-        while d._open_adapter_login_page(page, result):
+        while d.login.entry_finder.open_adapter_login_page(page, result):
             page.url = self.ABSTRACT  # each login came back to the abstract
         self.assertEqual(opened, [own, sciencedirect])
         page.wait_for_selector.assert_called_once()  # looked for once per page
@@ -1070,13 +1205,13 @@ class JournalSiteOwnLoginTests(unittest.TestCase):
 
     def test_a_remembered_school_is_found_under_any_of_its_names(self):
         d = self.downloader()
-        d._event = Mock()
+        d.article.events.event = Mock()
         labels = ["红木兰大学(Hong Mu-lan University) (Hong Mu-Lan University)", "your organization ↗"]
         entries = [Mock(**{"is_visible.return_value": True, "inner_text.return_value": "Access through " + label})
                    for label in labels]
         page = Mock(url="https://id.elsevier.com/as/authorization.oauth2?platSite=LT%2Fgeneric")
         page.get_by_role.side_effect = lambda role, name: Mock(**{"all.return_value": entries if role == "button" else []})
-        self.assertTrue(d._assist_configured_institution(page, SimpleNamespace(events=[])))
+        self.assertTrue(d.login.choose_school._assist_configured_institution(page, SimpleNamespace(events=[])))
         entries[0].click.assert_called_once()
         entries[1].click.assert_not_called()
 
@@ -1091,41 +1226,44 @@ class SchoolChooserRulesTests(unittest.TestCase):
 
     def test_the_same_school_listed_twice_with_the_same_link_is_one_school(self):
         d = self.downloader()
-        d._event, d._click_optional_continue, d._left_page = Mock(), Mock(), Mock(return_value=True)
+        d.article.events.event, d.login.school_search.click_optional_continue, d.webpage.controls.left_page = Mock(), Mock(), Mock(return_value=True)
         link = "/shibboleth-login-redirect?returnUrl=https://oup-sp.sams-sigma.com/x"
         page = Mock(url="https://oup2-ds.sams-sigma.com/?entityID=x")
         page.evaluate.side_effect = [[{"i": 0, "t": "Hong Mu-lan University", "h": link},
                                       {"i": 7, "t": "Hong Mu-lan University", "h": link}], True]
-        self.assertTrue(d._click_unique_institution_entry(page, SimpleNamespace(events=[]), page.url))
+        self.assertTrue(d.login.school_search.click_unique_institution_entry(page, SimpleNamespace(events=[]), page.url))
         # Two entries by the name with links of their own: the first, then the next on the next turn (user,
         # 2026-11-22: "同名学校的话，那就直接选一个……如果这个不行的话，再向下一个"); none left, nothing chosen.
         two = [{"i": 0, "t": "Hong Mu-lan University", "h": link}, {"i": 7, "t": "Hong Mu-lan University", "h": link + "&other"}]
         for turn, index in ((0, 0), (1, 7)):
             with self.subTest(turn=turn):
-                d.config["institution_entry_turn"] = turn
+                d.article.settings.config["institution_entry_turn"] = turn
                 page.evaluate.reset_mock()
                 page.evaluate.side_effect = [two, True]
                 result = SimpleNamespace(events=[])
-                self.assertTrue(d._click_unique_institution_entry(page, result, page.url))
+                self.assertTrue(d.login.school_search.click_unique_institution_entry(page, result, page.url))
                 self.assertEqual(page.evaluate.call_args_list[1].args[1][1], index)
                 self.assertEqual(result._same_name_entries, 2)
                 self.assertTrue(any(c.args[1] == "institution_same_name_choice" and f"{turn + 1}/2: Hong Mu-lan" in c.args[2]
-                                    for c in d._event.call_args_list))
-        d.config["institution_entry_turn"] = 2
+                                    for c in d.article.events.event.call_args_list))
+        d.article.settings.config["institution_entry_turn"] = 2
         page.evaluate.side_effect = [two]
-        self.assertFalse(d._click_unique_institution_entry(page, SimpleNamespace(events=[]), page.url))
+        self.assertFalse(d.login.school_search.click_unique_institution_entry(page, SimpleNamespace(events=[]), page.url))
 
     def test_a_remembered_school_page_that_moves_on_by_itself_is_no_error(self):
         # 2026-11-01: OpenAthens forwarded to the remembered school while it was clicked.
         from patchright.sync_api import TimeoutError as PlaywrightTimeout
         d = self.downloader()
-        d._event = Mock()
+        d.article.events.event = Mock()
+        # The entry gone with the page: not a click that never came (2026-12-10), nothing said.
         entry = Mock(**{"is_visible.return_value": True, "inner_text.return_value": "Hong Mu-lan University",
-                        "click.side_effect": PlaywrightTimeout("Locator.click: Timeout 5000ms exceeded.")})
+                        "click.side_effect": PlaywrightTimeout("Locator.click: Timeout 5000ms exceeded."),
+                        "count.return_value": 0})
         page = Mock(url="https://wayfinder.openathens.net/?return=x")
         page.get_by_role.side_effect = lambda role, name: Mock(**{"all.return_value": [entry] if role == "button" else []})
-        d._click_unique_institution_entry = Mock(return_value=False)
-        self.assertFalse(d._assist_configured_institution(page, SimpleNamespace(events=[])))
+        d.login.school_search.click_unique_institution_entry = Mock(return_value=False)
+        self.assertFalse(d.login.choose_school._assist_configured_institution(page, SimpleNamespace(events=[])))
+        self.assertNotIn("remembered_entry_not_clicked", [c.args[1] for c in d.article.events.event.call_args_list])
 
     def test_openathens_without_the_school_ends_the_login_at_once(self):
         d = PublisherBatchDownloader(dict(CARSI_SCHOOL),
@@ -1136,20 +1274,20 @@ class SchoolChooserRulesTests(unittest.TestCase):
             p.get_by_text.return_value.first.is_visible.return_value = not found
             p.locator.return_value.first.input_value.return_value = typed
             return p
-        self.assertTrue(d._openathens_lacks_school(page("Hong Mu-lan University")))
-        self.assertFalse(d._openathens_lacks_school(page("Hong Mu-lan University", found=True)))
-        self.assertFalse(d._openathens_lacks_school(page("Someone typing")))  # the user's own search
+        self.assertTrue(d.login.endings._openathens_lacks_school(page("Hong Mu-lan University")))
+        self.assertFalse(d.login.endings._openathens_lacks_school(page("Hong Mu-lan University", found=True)))
+        self.assertFalse(d.login.endings._openathens_lacks_school(page("Someone typing")))  # the user's own search
         # A name with a leading "The": the login ends only once it was searched without it too (2026-11-17).
         d = PublisherBatchDownloader({**CARSI_SCHOOL, "school_name_en": "The Hong Mu-lan University"},
                                      profile=get_publisher_profile("sage"), institution_query="红木兰大学")
-        self.assertFalse(d._openathens_lacks_school(page("The Hong Mu-lan University")))
-        self.assertTrue(d._openathens_lacks_school(page("Hong Mu-lan University")))
+        self.assertFalse(d.login.endings._openathens_lacks_school(page("The Hong Mu-lan University")))
+        self.assertTrue(d.login.endings._openathens_lacks_school(page("Hong Mu-lan University")))
 
     def test_openathens_find_your_institution_is_a_chooser(self):
         d = self.downloader()
-        self.assertTrue(d._is_federation_chooser("https://login.openathens.net/auth?t=%2Fsaml%2F2%2Fsso"))
-        self.assertTrue(d._is_federation_chooser("https://wayfinder.openathens.net/?return=x"))
-        self.assertFalse(d._is_federation_chooser("https://login.openathens.net/saml/2/sso"))
+        self.assertTrue(d.article.places.is_federation_chooser("https://login.openathens.net/auth?t=%2Fsaml%2F2%2Fsso"))
+        self.assertTrue(d.article.places.is_federation_chooser("https://wayfinder.openathens.net/?return=x"))
+        self.assertFalse(d.article.places.is_federation_chooser("https://login.openathens.net/saml/2/sso"))
 
 class ElsevierLookupAndRedirectTests(unittest.TestCase):
     """2026-10-31: a lost PII lookup sent a jacc.org article to type the school into the
@@ -1185,18 +1323,18 @@ class ElsevierLookupAndRedirectTests(unittest.TestCase):
         busy = Mock(status_code=429, headers={"Retry-After": "1"})
         ok = Mock(status_code=200)
         ok.json.return_value = {"message": {"alternative-id": ["S0735109726068920"]}}
-        with patch("requests.get", side_effect=[busy, ok]) as get, patch.object(journal_site.time, "sleep") as sleep:
+        with patch("requests.get", side_effect=[busy, ok]) as get, patch.object(journal_site.time, "sleep", new=SleepOnThisThread()) as sleep:
             self.assertEqual(journal_site._get_elsevier_pii("10.1016/j.jacc.2026.06.019"), "S0735109726068920")
         self.assertEqual(get.call_count, 2)
         sleep.assert_called_once_with(1.0)
 
     def test_broad_input_selectors_only_on_a_page_that_asks_for_an_institution(self):
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("elsevier"))
-        self.assertIn("input", d.profile.institution_input_selectors)
-        d._page_has_institution_chooser = Mock(return_value=False)  # an article page with a search box
-        self.assertNotIn("input", d._institution_search_selectors(Mock()))
-        d._page_has_institution_chooser = Mock(return_value=True)
-        self.assertIn("input", d._institution_search_selectors(Mock()))
+        self.assertIn("input", d.article.settings.profile.institution_input_selectors)
+        d.webpage.kinds.page_has_institution_chooser = Mock(return_value=False)  # an article page with a search box
+        self.assertNotIn("input", d.login.school_search.institution_search_selectors(Mock()))
+        d.webpage.kinds.page_has_institution_chooser = Mock(return_value=True)
+        self.assertIn("input", d.login.school_search.institution_search_selectors(Mock()))
 
     def test_elsevier_ids_sign_in_round_trip_is_waited_past(self):
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("elsevier"))
@@ -1209,13 +1347,13 @@ class ElsevierLookupAndRedirectTests(unittest.TestCase):
             "https://www.sciencedirect.com/science/article/pii/S0168827824002770/pdfft?crasolve=1&r=a53"))
         page = Mock(url=ping)
         page.wait_for_timeout.side_effect = lambda ms: setattr(page, "url", "https://www.sciencedirect.com/x/pdfft")
-        d._challenge_shell = Mock(return_value=False)
-        d._event = Mock()
-        d._wait_past_redirect_page(page, SimpleNamespace(events=[]))
+        d.webpage.kinds.challenge_shell = Mock(return_value=False)
+        d.article.events.event = Mock()
+        d.waits.navigation.wait_past_redirect_page(page, SimpleNamespace(events=[]))
         self.assertEqual(page.wait_for_timeout.call_count, 1)
         page.url, page.wait_for_timeout.call_count = ping, 0
-        d._challenge_shell = Mock(return_value=True)  # a verification there: the challenge wait handles it
-        d._wait_past_redirect_page(page, SimpleNamespace(events=[]))
+        d.webpage.kinds.challenge_shell = Mock(return_value=True)  # a verification there: the challenge wait handles it
+        d.waits.navigation.wait_past_redirect_page(page, SimpleNamespace(events=[]))
         self.assertEqual(page.wait_for_timeout.call_count, 0)
 
 
@@ -1247,9 +1385,9 @@ class RSCAdapterTests(unittest.TestCase):
             self.assertFalse(d.adapter.is_institution_chooser(url), url)
         page = Mock(url=self.WAYF)
         page.locator.return_value.count.return_value = 0  # no password field
-        self.assertFalse(d._is_human_login_page(page))
+        self.assertFalse(d.webpage.kinds.is_human_login_page(page))
         page.locator.return_value.count.return_value = 1  # a password field there is the user's
-        self.assertTrue(d._is_human_login_page(page))
+        self.assertTrue(d.webpage.kinds.is_human_login_page(page))
 
     def test_a_signed_in_school_and_rscs_denial_are_recognised(self):
         d = PublisherBatchDownloader(dict(CARSI_SCHOOL), profile=get_publisher_profile("rsc"))
@@ -1257,19 +1395,19 @@ class RSCAdapterTests(unittest.TestCase):
         page = Mock(url=article)
         page.locator.return_value.inner_text.return_value = ""
         page.evaluate.return_value = {"labels": ["Hong Mu-lan University"]}  # the header's institution panel
-        self.assertTrue(d._has_publisher_institution_session(page))
+        self.assertTrue(d.webpage.access.has_publisher_institution_session(page))
         page.evaluate.return_value = {"labels": ["Sign in via your Institution"]}
-        self.assertFalse(d._has_publisher_institution_session(page))
-        self.assertFalse(d._has_publisher_institution_session(Mock(url="https://sso.rsc.org/WAYF")))
+        self.assertFalse(d.webpage.access.has_publisher_institution_session(page))
+        self.assertFalse(d.webpage.access.has_publisher_institution_session(Mock(url="https://sso.rsc.org/WAYF")))
         box = "  You do not currently have access to this content. "
         page.evaluate.return_value = {"labels": ["Hong Mu-lan University"], "denial_boxes": [box]}
-        self.assertTrue(d._institution_pdf_entitlement_missing(page))
+        self.assertTrue(d.webpage.access.institution_pdf_entitlement_missing(page))
         page.evaluate.return_value = {"labels": ["Hong Mu-lan University"],
                                       "denial_boxes": ["You do not currently have access to this content. Sign in below."]}
-        self.assertFalse(d._institution_pdf_entitlement_missing(page))
+        self.assertFalse(d.webpage.access.institution_pdf_entitlement_missing(page))
         page.evaluate.return_value = {"denial_boxes": [box]}  # not signed in: sign in
-        self.assertFalse(d._institution_pdf_entitlement_missing(page))
-        self.assertTrue(d._looks_logged_out(page))
+        self.assertFalse(d.webpage.access.institution_pdf_entitlement_missing(page))
+        self.assertTrue(d.webpage.access.looks_logged_out(page))
 
 
 class AtyponSiteTests(unittest.TestCase):
@@ -1288,6 +1426,24 @@ class AtyponSiteTests(unittest.TestCase):
         page.locator.return_value.inner_text.return_value = ""
         page.evaluate.side_effect = lambda script, *a: links if script == atypon._SSOSTART_LINKS_JS else (probe or {})
         return page
+
+    def test_a_file_linked_twice_with_its_names_case_differing_is_taken_once(self):
+        # An Atypon site, Windows 2026-12-08: the same zip by its name and as "Download, ZIP", the same bytes.
+        from paper_search_school.adapters.platforms.atypon import AtyponAdapter
+
+        class OnItsSite(AtyponAdapter):
+            site_hosts = frozenset({"journals.example.org"})
+
+        adapter = OnItsSite.__new__(OnItsSite)
+        page = Mock(url="https://journals.example.org/doi/10.9999/23M1569332")
+        page.evaluate.return_value = [
+            {"href": "https://journals.example.org/doi/suppl/10.9999/23M1569332/suppl_file/PuncturedFEM_v0_2_5.zip",
+             "label": "PuncturedFEM_v0_2_5.zip"},
+            {"href": "https://journals.example.org/doi/suppl/10.9999/23M1569332/suppl_file/puncturedfem_v0_2_5.zip",
+             "label": "Download, ZIP (1.76 MB)"},
+            {"href": "https://journals.example.org/doi/suppl/10.9999/23M1569332/suppl_file/other.pdf", "label": "other.pdf"}]
+        links, _ = adapter._listed_supplements(page, "10.9999/23m1569332")
+        self.assertEqual([link.label for link in links], ["PuncturedFEM_v0_2_5.zip", "other.pdf"])
 
     def test_publishers_route_to_their_atypon_adapters(self):
         self.assertEqual(type(self.downloader().adapter).__name__, "AHAJournalsAdapter")
@@ -1309,11 +1465,11 @@ class AtyponSiteTests(unittest.TestCase):
         # SIGN IN" leads to /action/ssostart (2026-11-03).
         d = self.downloader("10.1056/nejmoa2605812")
         self.assertEqual(type(d.adapter).__name__, "NEJMAdapter")
-        d._event = Mock()
+        d.article.events.event = Mock()
         url = "https://www.nejm.org/doi/10.1056/NEJMoa2605812"
         page = self.page(url, ["/sign-in?uri=/doi/10.1056/NEJMoa2605812"])
         with patch("paper_search_school.adapters.platforms.atypon.open_page") as opened:
-            self.assertIs(d.adapter.open_institution_entry(page, SimpleNamespace(doi="10.1056/nejmoa2605812", events=[])),
+            self.assertIs(d.adapter.open_institution_entry(page, SimpleNamespace(doi="10.1056/nejmoa2605812", events=[]), d.login.for_adapters),
                           True)
         opened.assert_called_once_with(
             page, "https://www.nejm.org/action/ssostart?redirectUri=%2Fdoi%2F10.1056%2FNEJMoa2605812", timeout_ms=30_000)
@@ -1330,12 +1486,12 @@ class AtyponSiteTests(unittest.TestCase):
         d = self.downloader(doi)
         self.assertEqual(type(d.adapter).__name__, "NeurologyAdapter")
         self.assertTrue(d.adapter.is_article_page_url(url))
-        self.assertTrue(d._on_publisher_host(url))
+        self.assertTrue(d.article.places.on_publisher_host(url))
         from paper_search_school.publishers.profiles import infer_publisher_profile_from_url
         self.assertEqual(infer_publisher_profile_from_url(url).name, "Neurology")
-        d._event = Mock()
+        d.article.events.event = Mock()
         with patch("paper_search_school.adapters.platforms.atypon.open_page") as opened:
-            self.assertIs(d.adapter.open_institution_entry(self.page(url, []), SimpleNamespace(doi=doi, events=[])), True)
+            self.assertIs(d.adapter.open_institution_entry(self.page(url, []), SimpleNamespace(doi=doi, events=[]), d.login.for_adapters), True)
         opened.assert_called_once_with(
             ANY, "https://continuum.aan.com/action/ssostart?redirectUri=%2Fdoi%2F10.1212%2Fcont.0000000000001619",
             timeout_ms=30_000)
@@ -1358,8 +1514,8 @@ class AtyponSiteTests(unittest.TestCase):
         url = "https://www.neurology.org/doi/10.1212/NXI.0000000000200676"
         link = ["/action/ssostart?redirectUri=%2Fdoi%2F10.1212%2FNXI.0000000000200676"]
         page = self.page(url, link, probe={"badges": ["open access"]})  # the access icon by the title
-        self.assertEqual(d._access_verdict(page), "in")
-        self.assertEqual(d._access_verdict(self.page(url, link)), "out")  # the access box's institution login
+        self.assertEqual(d.webpage.access.access_verdict(page), "in")
+        self.assertEqual(d.webpage.access.access_verdict(self.page(url, link)), "out")  # the access box's institution login
 
     def test_only_this_articles_supplement_files_are_taken(self):
         d = self.downloader()
@@ -1398,8 +1554,8 @@ class AtyponSiteTests(unittest.TestCase):
         chooser = Mock(url="https://www.ahajournals.org/action/ssostart?redirectUri=%2Fdoi%2Fx")
         chooser.locator.return_value.is_visible.return_value = False  # no federation dropdown
         self.assertTrue(d.adapter.is_institution_chooser(chooser.url))
-        self.assertIsNone(d.adapter.choose_institution(chooser, SimpleNamespace(events=[])))
-        self.assertFalse(d.adapter.choose_institution(Mock(url=self.ARTICLE), SimpleNamespace(events=[])))
+        self.assertIsNone(d.adapter.choose_institution(chooser, SimpleNamespace(events=[]), d.login.for_adapters))
+        self.assertFalse(d.adapter.choose_institution(Mock(url=self.ARTICLE), SimpleNamespace(events=[]), d.login.for_adapters))
         self.assertTrue(d.adapter.is_article_page_url(self.ARTICLE))
         self.assertFalse(d.adapter.is_article_page_url("https://www.ahajournals.org.evil.example/doi/10.1161/x"))
 
@@ -1420,24 +1576,51 @@ class WorldScientificChooserTests(unittest.TestCase):
         # Asked before the later block rules, as when the engine named the publisher.
         page = Mock(url=self.CHOOSER)
         page.is_closed.return_value = False
-        d._title, d._body_text = Mock(return_value=""), Mock(return_value="Loading")
-        d._publisher_access_blocked = Mock(return_value=False)
-        d._is_challenge_page = Mock(return_value=False)
-        d._institution_pdf_entitlement_missing = Mock(side_effect=AssertionError("asked after the chooser"))
-        self.assertEqual(d._login_block_reason(page), "sso_redirect_stalled")
+        d.webpage.controls.title, d.webpage.controls.body_text = Mock(return_value=""), Mock(return_value="Loading")
+        d.webpage.kinds.publisher_access_blocked = Mock(return_value=False)
+        d.webpage.kinds.is_challenge_page = Mock(return_value=False)
+        d.webpage.access.institution_pdf_entitlement_missing = Mock(side_effect=AssertionError("asked after the chooser"))
+        self.assertEqual(d.login.endings.login_block_reason(page), "sso_redirect_stalled")
 
 
-class AMSEntryTests(unittest.TestCase):
-    def test_no_institutional_sign_in_ends_the_login_at_once(self):
-        """journals.ametsoc.org: "Sign in" is the AMS member login only (2026-11-08)."""
-        d = PublisherBatchDownloader({}, profile=get_publisher_profile("ams"))
-        d._event = Mock()
-        result = SimpleNamespace(events=[])
-        self.assertIs(d.adapter.prepare_institution_choice(Mock(), result), False)
-        self.assertTrue(result._institution_not_listed)
-        self.assertEqual(d._event.call_args.args[1], "institution_login_unavailable")
-        self.assertIs(d.adapter.prepare_institution_choice(Mock(), result), False)
-        self.assertEqual(d._event.call_count, 1)
+class NoSchoolLoginTests(unittest.TestCase):
+    """Sites without any school login (the profile's ``no_school_login``): the login ends at once as the site offering
+    none, ``no_institution_entry``, not as the school's lack of access (user 2026-11-18; review 2026-12-08)."""
+
+    def end(self, key, doi, carsi=True):
+        from paper_search_school.engine.batch import DownloadResult
+        config = dict(CARSI_SCHOOL) if carsi else {}
+        d = PublisherBatchDownloader(config, profile=get_publisher_profile(key))
+        result = DownloadResult(doi=doi, status="failed")
+        page = Mock(url=f"https://example.org/{doi}")
+        page.evaluate.side_effect = AssertionError("nothing is looked for on the page")
+        page.locator.side_effect = AssertionError("nothing is looked for on the page")
+        return d.login._complete_login_steps(page, result), result
+
+    NONE = ("ams", "ams-math", "aaahq", "int-res")
+    SOME = ("wiley",)
+    ENDED = (("ams", "10.1175/JCLI-D-23-0001.1", True), ("aaahq", "10.2308/TAR-2023-0001", False))  # with and without a federation
+
+    def test_the_sites_are_registered_with_their_reason(self):
+        for key in self.NONE:
+            with self.subTest(key):
+                self.assertTrue(get_publisher_profile(key).no_school_login)
+        for key in self.SOME:
+            with self.subTest(key):
+                self.assertEqual(get_publisher_profile(key).no_school_login, "")
+
+    def test_the_login_ends_at_once_as_the_site_offering_none(self):
+        # journals.ametsoc.org: "Sign in" is the AMS member login only (2026-11-08): no longer 出版社没开通本校.
+        for key, doi, carsi in self.ENDED:
+            with self.subTest(key):
+                signed_in, result = self.end(key, doi, carsi)
+                self.assertIs(signed_in, False)
+                self.assertEqual(result.reason, "no_institution_entry")
+                ended = [e for e in result.events if e["state"] == "no_institution_entry"]
+                self.assertEqual(len(ended), 1)
+                self.assertIn(get_publisher_profile(key).no_school_login, ended[0]["detail"])
+                self.assertFalse(getattr(result, "_institution_not_listed", False))
+                self.assertFalse(any(e["state"] == "sso_start" for e in result.events))
 
 
 class IOPServerErrorPageTests(unittest.TestCase):
@@ -1446,9 +1629,9 @@ class IOPServerErrorPageTests(unittest.TestCase):
     def downloader(self, titles):
         from paper_search_school.engine.batch import PublisherBatchDownloader
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("iop"))
-        d._wait_past_redirect_page = Mock()
-        d._body_text = Mock(return_value="We value your privacy " * 30)  # no proxy error body
-        d._title = Mock(side_effect=titles)
+        d.waits.navigation.wait_past_redirect_page = Mock()
+        d.webpage.controls.body_text = Mock(return_value="We value your privacy " * 30)  # no proxy error body
+        d.webpage.controls.title = Mock(side_effect=titles)
         return d
 
     def result(self):
@@ -1459,20 +1642,20 @@ class IOPServerErrorPageTests(unittest.TestCase):
         # Classical and Quantum Gravity: "IOPscience::.. Error!" in place of the article (Windows, 2026-11-25).
         d = self.downloader(["IOPscience::.. Error!", "Periapsis shift in the Zipoy–Voorhees spacetime - IOPscience"])
         page, result = Mock(url=self.ARTICLE), self.result()
-        with patch("paper_search_school.engine.batch_login.time.sleep"):
-            d._reopen_after_gateway_error(page, result)
+        with patch("paper_search_school.engine.login.login_steps.time.sleep", new=SleepOnThisThread()):
+            d.waits.navigation.reopen_after_gateway_error(page, result)
         page.goto.assert_called_once()
         self.assertEqual(page.goto.call_args.args[0], self.ARTICLE)
         self.assertEqual([(e["state"], e["detail"]) for e in result.events],
                          [("gateway_error_page", "IOPscience::.. Error!")])
 
     def test_the_error_page_twice_is_the_publishers_error(self):
-        from paper_search_school.engine.batch import PublisherContentError
+        from paper_search_school.engine.batch_common import PublisherContentError
         d = self.downloader(["IOPscience::.. Error!"] * 2)
         page = Mock(url=self.ARTICLE)
-        with patch("paper_search_school.engine.batch_login.time.sleep"):
+        with patch("paper_search_school.engine.login.login_steps.time.sleep", new=SleepOnThisThread()):
             with self.assertRaises(PublisherContentError):
-                d._reopen_after_gateway_error(page, self.result())
+                d.waits.navigation.reopen_after_gateway_error(page, self.result())
         page.goto.assert_called_once()
 
     def test_other_iopscience_pages_are_not_its_error_page(self):
@@ -1480,7 +1663,7 @@ class IOPServerErrorPageTests(unittest.TestCase):
             d = self.downloader([title])
             self.assertEqual(d.adapter.server_error_page(Mock()), "")
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("lww"))
-        d._title = Mock(return_value="IOPscience::.. Error!")
+        d.webpage.controls.title = Mock(return_value="IOPscience::.. Error!")
         self.assertEqual(d.adapter.server_error_page(Mock()), "")  # IOP's page, not another publisher's
 
 
@@ -1499,39 +1682,39 @@ class IOPEntryTests(unittest.TestCase):
 
     def downloader(self):
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("iop"))
-        d._event = Mock()
+        d.article.events.event = Mock()
         return d
 
     def test_the_access_wall_opens_myiopscience_sign_in_for_this_article(self):
         from urllib.parse import urlencode
         d = self.downloader()
-        d._body_text = Mock(return_value="Access this article")
+        d.webpage.controls.body_text = Mock(return_value="Access this article")
         page = Mock(url=self.ARTICLE)
-        self.assertIs(d.adapter.open_institution_entry(page, SimpleNamespace(events=[])), True)
+        self.assertIs(d.adapter.open_institution_entry(page, SimpleNamespace(events=[]), d.login.for_adapters), True)
         signin = "https://myiopscience.iop.org/signin?" + urlencode({"origin": "deeplink", "target": self.ARTICLE})
         page.goto.assert_called_once_with(signin, wait_until="commit", timeout=30_000)
         page.goto.side_effect = RuntimeError("offline")
-        self.assertIsNone(d.adapter.open_institution_entry(page, SimpleNamespace(events=[])))
-        self.assertEqual(d._event.call_args[0][1], "sso_entry_error")
+        self.assertIsNone(d.adapter.open_institution_entry(page, SimpleNamespace(events=[]), d.login.for_adapters))
+        self.assertEqual(d.article.events.event.call_args[0][1], "sso_entry_error")
 
     def test_an_accepted_manuscript_without_access_box_signs_in_once(self):
         d = self.downloader()
-        d._body_text = Mock(return_value="ACCEPTED MANUSCRIPT\nThree-dimensional computational evaluation\nPDF")
+        d.webpage.controls.body_text = Mock(return_value="ACCEPTED MANUSCRIPT\nThree-dimensional computational evaluation\nPDF")
         page = Mock(url=self.ARTICLE)
-        self.assertIs(d.adapter.open_institution_entry(page, SimpleNamespace(events=[])), True)
+        self.assertIs(d.adapter.open_institution_entry(page, SimpleNamespace(events=[]), d.login.for_adapters), True)
         self.assertIn("myiopscience.iop.org/signin?origin=deeplink", page.goto.call_args.args[0])
         tried = SimpleNamespace(events=[{"state": "sso_entry_clicked", "detail": page.goto.call_args.args[0]}])
-        self.assertIsNone(d.adapter.open_institution_entry(page, tried))
-        self.assertIsNone(d.adapter.open_institution_entry(page, None))
+        self.assertIsNone(d.adapter.open_institution_entry(page, tried, d.login.for_adapters))
+        self.assertIsNone(d.adapter.open_institution_entry(page, None, d.login.for_adapters))
 
     def test_other_pages_are_left_to_the_engine(self):
         d = self.downloader()
-        d._body_text = Mock(return_value="Full text")
-        self.assertIsNone(d.adapter.open_institution_entry(Mock(url=self.ARTICLE), None))
-        d._body_text = Mock(return_value="Access this article")
+        d.webpage.controls.body_text = Mock(return_value="Full text")
+        self.assertIsNone(d.adapter.open_institution_entry(Mock(url=self.ARTICLE), None, d.login.for_adapters))
+        d.webpage.controls.body_text = Mock(return_value="Access this article")
         athens = Mock(url="https://login.openathens.net/auth?target=https://iopscience.iop.org/article/10.1088/x")
-        self.assertIsNone(d.adapter.open_institution_entry(athens, None))
-        self.assertFalse(d._click_sso_entry(athens, None))  # the engine clicks nothing on a federation page
+        self.assertIsNone(d.adapter.open_institution_entry(athens, None, d.login.for_adapters))
+        self.assertFalse(d.login.entry_finder.click_sso_entry(athens, None))  # the engine clicks nothing on a federation page
         athens.goto.assert_not_called()
 
 
@@ -1542,23 +1725,23 @@ class IEEEOwnControlsTests(unittest.TestCase):
 
     def downloader(self):
         d = PublisherBatchDownloader({}, profile=get_publisher_profile("ieee"), institution_query="Example University")
-        d._event = Mock()
+        d.article.events.event = Mock()
         return d
 
     def test_the_institution_control_is_clicked_only_on_an_article_offering_it(self):
         d = self.downloader()
-        d._body_text = Mock(return_value="Sign in to continue reading")
+        d.webpage.controls.body_text = Mock(return_value="Sign in to continue reading")
         page = Mock(url=self.ARTICLE)
         page.evaluate.return_value = {"text": "Institutional Sign In", "href": ""}
         self.assertIs(d.adapter.click_institution_control(page, SimpleNamespace(events=[])), True)
-        self.assertEqual(d._event.call_args[0][1], "sso_entry_clicked")
+        self.assertEqual(d.article.events.event.call_args[0][1], "sso_entry_clicked")
         page.evaluate.return_value = None
         self.assertIs(d.adapter.click_institution_control(page, None), False)
         for url in ("https://ieeexplore.ieee.org/servlet/wayf.jsp", "https://www.example.org/document/1"):
             page = Mock(url=url)
             self.assertIs(d.adapter.click_institution_control(page, None), False)
             page.evaluate.assert_not_called()
-        d._body_text = Mock(return_value="Abstract")
+        d.webpage.controls.body_text = Mock(return_value="Abstract")
         page = Mock(url=self.ARTICLE)
         self.assertIs(d.adapter.click_institution_control(page, None), False)
         page.evaluate.assert_not_called()
@@ -1570,23 +1753,24 @@ class IEEEOwnControlsTests(unittest.TestCase):
         page = MagicMock(url=self.ARTICLE)
         box = page.locator.return_value.first
         box.is_visible.return_value = True
-        self.assertIs(d.adapter.fill_institution_search(page, SimpleNamespace(events=[])), True)
+        self.assertIs(d.adapter.fill_institution_search(page, SimpleNamespace(events=[]), d.login.for_adapters), True)
         box.type.assert_called_once_with("Example University", timeout=5_000)
-        self.assertEqual([c[0][1] for c in d._event.call_args_list], ["institution_search", "institution_selected"])
+        self.assertEqual([c[0][1] for c in d.article.events.event.call_args_list], ["institution_search", "institution_selected"])
         box.is_visible.return_value = False
-        self.assertIs(d.adapter.fill_institution_search(page, SimpleNamespace(events=[])), False)
+        self.assertIs(d.adapter.fill_institution_search(page, SimpleNamespace(events=[]), d.login.for_adapters), False)
 
 
 class ThiemeEntryRequiredTests(unittest.TestCase):
     def test_a_school_login_without_thiemes_entry_ends_at_once(self):
         from paper_search_school.engine.batch import DownloadResult
         d = PublisherBatchDownloader(dict(CARSI_SCHOOL), profile=get_publisher_profile("thieme"))
-        for name in ("_institution_pdf_entitlement_missing", "_dismiss_cookie_banners",
-                     "_click_sso_entry", "_is_human_login_page"):
-            setattr(d, name, Mock(return_value=False))
+        d.login.entry_finder.click_sso_entry = Mock(return_value=False)
+        d.webpage.access.institution_pdf_entitlement_missing = Mock(return_value=False)
+        d.webpage.kinds.is_human_login_page = Mock(return_value=False)
+        d.webpage.controls.dismiss_cookie_banners = Mock(return_value=False)
         page = Mock(url="https://www.thieme-connect.de/products/ejournals/abstract/10.1055/a-1234-5678")
         result = DownloadResult(doi="10.1055/a-1234-5678", status="failed")
-        self.assertFalse(d._complete_login_from_current_page(page, result))
+        self.assertFalse(d.login.complete_login_from_current_page(page, result))
         self.assertEqual(result.reason, "publisher_institution_entry_missing")
         self.assertFalse(PublisherBatchDownloader({}, profile=get_publisher_profile("karger"))
                          .adapter.requires_institution_entry)
@@ -1597,13 +1781,13 @@ class APSEntryTests(unittest.TestCase):
 
     def test_without_the_federated_sign_in_the_entry_is_reported_missing(self):
         d = PublisherBatchDownloader(dict(CARSI_SCHOOL), profile=get_publisher_profile("aps"))
-        d._event = Mock()
+        d.article.events.event = Mock()
         page = Mock(url=self.ARTICLE)
         page.evaluate.return_value = None  # no /auth/openathens/login link
-        self.assertIs(d.adapter.open_institution_entry(page, SimpleNamespace(events=[])), False)
-        self.assertEqual(d._event.call_args[0][1], "aps_institution_entry_missing")
+        self.assertIs(d.adapter.open_institution_entry(page, SimpleNamespace(events=[]), d.login.for_adapters), False)
+        self.assertEqual(d.article.events.event.call_args[0][1], "aps_institution_entry_missing")
         athens = Mock(url="https://wayfinder.openathens.net/?return=x")
-        self.assertIsNone(d.adapter.open_institution_entry(athens, None))  # the engine clicks nothing there
+        self.assertIsNone(d.adapter.open_institution_entry(athens, None, d.login.for_adapters))  # the engine clicks nothing there
         athens.evaluate.assert_not_called()
         self.assertTrue(d.adapter.returns_to_record_article)
 
@@ -1647,11 +1831,11 @@ class SilverchairArticlePageTests(unittest.TestCase):
                        (karger, "https://karger.com/drm/article/doi/10.1159/drm/ackag031/1234567/Maternal-Diabetes"),
                        (karger, "https://karger.com/drm/article-abstract/241/3/215/1234567/Title")):
             with self.subTest(url):
-                self.assertTrue(d._is_success_article_url(url))
+                self.assertTrue(d.article.identity.is_success_article_url(url))
         for d, url in ((rsc, "https://pubs.rsc.org/institutional-login"), (karger, "https://karger.com/drm"),
                        (karger, "https://karger.com/drm/article/doi/10.1159/drm/ackag031")):
             with self.subTest(url):
-                self.assertFalse(d._is_success_article_url(url))
+                self.assertFalse(d.article.identity.is_success_article_url(url))
 
 
 class SilverchairSupplementTests(unittest.TestCase):

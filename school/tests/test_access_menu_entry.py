@@ -39,19 +39,19 @@ class HiddenInstitutionLinkTests(unittest.TestCase):
     def setUp(self):
         self.d = PublisherBatchDownloader({"publisher_institution_federation": "carsi"},
                                           profile=get_publisher_profile("jama"), institution_query="Example University")
-        self.d._is_human_login_page = Mock(return_value=False)
-        self.d._has_visible_editable_input = Mock(return_value=False)
+        self.d.webpage.kinds.is_human_login_page = Mock(return_value=False)
+        self.d.webpage.controls.has_visible_editable_input = Mock(return_value=False)
         self.page = Mock(url=JAMA_ARTICLE)
         self.page.locator.return_value.count.return_value = 0  # no institution field
         self.result = DownloadResult(doi="10.1001/jama.2026.20039", status="failed")
 
     def test_the_hidden_sign_in_link_is_opened_by_its_address(self):
         self.page.evaluate.return_value = {"href": JAMA_SIGN_IN, "label": "Sign In", "shown": False}
-        self.assertTrue(self.d._follow_hidden_institution_link(self.page, self.result))
+        self.assertTrue(self.d.login.entry_finder._follow_hidden_institution_link(self.page, self.result))
         self.page.goto.assert_called_once_with(JAMA_SIGN_IN, wait_until="commit", timeout=30_000)
         self.assertEqual(self.result.events[-1]["state"], "sso_entry_clicked")
         self.assertIn("hidden institution link", self.result.events[-1]["detail"])
-        self.assertFalse(self.d._follow_hidden_institution_link(self.page, self.result))  # once per page
+        self.assertFalse(self.d.login.entry_finder._follow_hidden_institution_link(self.page, self.result))  # once per page
 
     def test_an_address_choosing_an_idp_or_another_site_is_refused(self):
         for href in ("https://jamanetwork.com/signinshibboleth?entityID=https%3A%2F%2Fidp.other.example",
@@ -59,23 +59,23 @@ class HiddenInstitutionLinkTests(unittest.TestCase):
             with self.subTest(href=href):
                 result = DownloadResult(doi="10.1001/x", status="failed")
                 self.page.evaluate.return_value = {"href": href, "label": "Sign In", "shown": False}
-                self.assertFalse(self.d._follow_hidden_institution_link(self.page, result))
+                self.assertFalse(self.d.login.entry_finder._follow_hidden_institution_link(self.page, result))
                 self.page.goto.assert_not_called()
 
     def test_never_while_the_user_types_or_on_an_untrusted_page(self):
         self.page.evaluate.return_value = {"href": JAMA_SIGN_IN, "label": "Sign In", "shown": False}
-        self.d._has_visible_editable_input.return_value = True
-        self.assertFalse(self.d._follow_hidden_institution_link(self.page, self.result))
-        self.d._has_visible_editable_input.return_value = False
+        self.d.webpage.controls.has_visible_editable_input.return_value = True
+        self.assertFalse(self.d.login.entry_finder._follow_hidden_institution_link(self.page, self.result))
+        self.d.webpage.controls.has_visible_editable_input.return_value = False
         self.page.url = JAMA_ARTICLE.replace("https:", "http:")
-        self.assertFalse(self.d._follow_hidden_institution_link(self.page, self.result))
+        self.assertFalse(self.d.login.entry_finder._follow_hidden_institution_link(self.page, self.result))
         self.page.goto.assert_not_called()
 
     def test_not_on_login_pages_or_other_sites(self):
         for url in ("https://jamanetwork.com/signinshibboleth?returnUrl=x", "https://idp.school.example/login"):
             with self.subTest(url=url):
                 self.page.url = url
-                self.assertFalse(self.d._follow_hidden_institution_link(self.page, self.result))
+                self.assertFalse(self.d.login.entry_finder._follow_hidden_institution_link(self.page, self.result))
         self.page.evaluate.assert_not_called()
 
 
@@ -112,22 +112,22 @@ class AccessMenuEntryTests(unittest.TestCase):
         self.html = ("<title>Article</title><h1>Article</h1>"
                      "<button onclick=\"document.getElementById('menu').hidden=false\">GET ACCESS</button>" + MENU)
         self.page.goto(ARTICLE)
-        self.assertTrue(self.d._looks_logged_out(self.page))  # "GET ACCESS"
-        self.assertTrue(self.d._click_sso_entry(self.page, self.result))
+        self.assertTrue(self.d.webpage.access.looks_logged_out(self.page))  # "GET ACCESS"
+        self.assertTrue(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
         self.assertEqual(self.page.url, CHOOSER)
         self.assertEqual(self.requests, [ARTICLE, CHOOSER])
         states = [e["state"] for e in self.result.events]
         self.assertEqual(states[-2:], ["access_menu_opened", "sso_entry_clicked"])
 
     def test_the_access_menu_comes_before_an_earlier_sign_in_menu(self):
-        """SIAM: "Register / Sign In" (a toggle that also leads to the personal
+        """An Atypon site: "Register / Sign In" (a toggle that also leads to the personal
         sign-in) comes first on the page, "Get Access" holds the institution entry
         (2026-11-08)."""
         self.html = ("<title>Article</title><h1>Article</h1>"
                      f'<a href="{LOGIN_PAGE}" data-toggle="dropdown">Register / Sign In</a>'
                      "<button onclick=\"document.getElementById('menu').hidden=false\">Get Access</button>" + MENU)
         self.page.goto(ARTICLE)
-        self.assertTrue(self.d._click_sso_entry(self.page, self.result))
+        self.assertTrue(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
         self.assertEqual(self.page.url, CHOOSER)
         self.assertEqual(self.requests, [ARTICLE, CHOOSER])
         self.assertEqual(self.result.events[0]["detail"], "Get Access")
@@ -137,7 +137,7 @@ class AccessMenuEntryTests(unittest.TestCase):
                      "<a href=\"#\" aria-haspopup=\"true\" onclick=\"document.getElementById('menu').hidden=false\">"
                      "Login / Register</a>" + MENU)
         self.page.goto(ARTICLE)
-        self.assertTrue(self.d._click_sso_entry(self.page, self.result))
+        self.assertTrue(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
         self.assertEqual(self.page.url, CHOOSER)
 
     def test_a_sign_in_toggle_with_an_accessibility_hint_reveals_institution_login(self):
@@ -151,17 +151,72 @@ class AccessMenuEntryTests(unittest.TestCase):
                      "document.getElementById('menu').hidden=false\">"
                      "Sign In <span>Open Menu</span></button><div id='menu' hidden></div>")
         self.page.goto(ARTICLE)
-        self.assertTrue(self.d._click_sso_entry(self.page, self.result))
+        self.assertTrue(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
         self.assertEqual(self.page.url, CHOOSER)
         self.assertEqual(self.requests, [ARTICLE, CHOOSER])
         self.assertEqual([e['state'] for e in self.result.events],
                          ['access_menu_opened', 'sso_entry_clicked'])
 
+    EMERALD_TARGET = "https://ascelibrary.org/institutional-login?returnUrl=https%3a%2f%2fascelibrary.org%2fdoi%2f10.1061%2fJSENDH.STENG-16404"
+    # Its abstract page's address, which no article marker of the site's rules names: the account form there was not
+    # taken for the publisher's own (``_personal_login_box``).
+    EMERALD_PAGE = "https://ascelibrary.org/lhtn/article-abstract/43/8/1/1392938/x?redirectedFrom=fulltext"
+
+    def emerald_menu(self, typed=""):
+        # Emerald (Windows 2026-12-08): "Sign In" opens its account form (e-mail, password) and draws "Sign in via your
+        # Institution" hidden; a school is configured (CARSI mode).
+        return ("<title>Article</title><h1>Article</h1>"
+                "<button aria-haspopup='true' onclick='openMenu()'>Sign In <span>Open Menu</span></button><div id='menu' hidden></div>"
+                "<script>function openMenu() { const m = document.getElementById('menu');"
+                " m.innerHTML = '<form><input type=\"email\" name=\"email\"><input type=\"password\" name=\"pw\">"
+                "<button type=\"button\">Sign In</button></form><div style=\"display:none\"><a href=\"/institutional-login"
+                "?returnUrl=https%3a%2f%2fascelibrary.org%2fdoi%2f10.1061%2fJSENDH.STENG-16404\">Sign in via your Institution</a></div>';"
+                f" m.querySelector('input').value = '{typed}'; m.hidden = false; }}</script>")
+
+    def open_emerald_page(self, typed=""):
+        body = self.emerald_menu(typed)
+        self.page.route(self.EMERALD_PAGE, lambda route, *_: route.fulfill(content_type="text/html", body=body))
+        self.page.goto(self.EMERALD_PAGE)
+
+    def test_emeralds_hidden_institution_link_beside_its_account_form_is_opened(self):
+        self.open_emerald_page()
+        self.assertTrue(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
+        self.assertEqual(self.page.url, self.EMERALD_TARGET)
+        self.assertEqual([e["state"] for e in self.result.events], ["access_menu_opened", "sso_entry_clicked"])
+        self.assertIn('hidden institution link: "Sign in via your Institution"', self.result.events[-1]["detail"])
+
+    def test_emeralds_hidden_link_waits_while_someone_types_in_the_form(self):
+        self.open_emerald_page(typed="reader@example.org")
+        self.assertFalse(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
+        self.assertEqual(self.page.url, self.EMERALD_PAGE)
+        held = [e for e in self.result.events if e["state"] == "hidden_entry_held"]
+        self.assertEqual(len(held), 1)
+        self.assertIn("someone may be typing here", held[0]["detail"])
+
+    def test_a_choosers_shared_user_login_is_not_the_schools_once_its_name_is_searched(self):
+        # An Atypon chooser (Windows 2026-12-08): an institution search, and a "Shared user login" form.
+        chooser = "https://ascelibrary.org/action/ssostart?redirectUri=%2Fdoi%2F10.1061%2FJSENDH.STENG-16404"
+        def page_with(searched):
+            body = ("<title>Institutional Login</title><a href='/action/ssostart'>Institutional Login</a>"
+                    f"<input id='shibboleth_search' placeholder='Type the name of your institution' value='{searched}'>"
+                    "<a href='/action/ssostart?viaFederation=true&redirectUri=x'>Select your Institution from a list</a>"
+                    "<form><h3>Shared user login</h3><input name='login'><input type='password' name='password'>"
+                    "<button type='button'>Log in</button></form>")
+            self.page.route(chooser, lambda route, *_: route.fulfill(content_type="text/html", body=body))
+            self.page.goto(chooser)
+            self.page.unroute(chooser)
+        page_with("Synthetic University A")  # the school search typed its name
+        self.assertFalse(self.d.webpage.kinds.is_human_login_page(self.page))
+        self.assertFalse(self.d.webpage.kinds.users_login_step(self.page))
+        page_with("someone else")  # someone typing stays theirs
+        self.assertTrue(self.d.webpage.controls.has_visible_editable_input(self.page, ours=True))
+        self.assertTrue(self.d.webpage.kinds.is_human_login_page(self.page))
+
     def test_a_personal_login_link_with_an_accessibility_hint_is_left_alone(self):
         self.html = (f'<title>Article</title><h1>Article</h1><a href="{LOGIN_PAGE}">'
                      'Sign In <span>Open Menu</span></a>')
         self.page.goto(ARTICLE)
-        self.assertFalse(self.d._click_sso_entry(self.page, self.result))
+        self.assertFalse(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
         self.assertEqual(self.requests, [ARTICLE])
         self.assertEqual(self.result.events, [])
 
@@ -172,7 +227,7 @@ class AccessMenuEntryTests(unittest.TestCase):
                      "<a href='/register'>Register for institutional access</a>"
                      "<a href='/login' class='addAccess'>Add institutional access</a></div>")
         self.page.goto(ARTICLE)
-        self.assertTrue(self.d._click_sso_entry(self.page, self.result))
+        self.assertTrue(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
         self.assertEqual(self.page.url, "https://ascelibrary.org/login")
         self.assertEqual(self.requests, [ARTICLE, "https://ascelibrary.org/login"])
         self.assertIn('"Add institutional access" -> https://ascelibrary.org/login', self.result.events[-1]["detail"])
@@ -200,8 +255,8 @@ class AccessMenuEntryTests(unittest.TestCase):
               }
             </script>"""
         self.page.goto(ARTICLE)
-        self.assertTrue(self.d._select_institution(self.page, self.result))  # the button
-        self.assertTrue(self.d._select_institution(self.page, self.result))  # the search and the school
+        self.assertTrue(self.d.login.choose_school.select_institution(self.page, self.result))  # the button
+        self.assertTrue(self.d.login.choose_school.select_institution(self.page, self.result))  # the search and the school
         self.page.wait_for_url("https://idp.synthetic-a.example/login")
         states = [e["state"] for e in self.result.events]
         self.assertIn("seamlessaccess_chooser_opened", states)
@@ -210,7 +265,7 @@ class AccessMenuEntryTests(unittest.TestCase):
     def test_a_link_to_the_login_page_and_a_menu_without_institution_login_are_left_alone(self):
         self.html = f"<title>Article</title><h1>Article</h1><a href=\"{LOGIN_PAGE}\">Login / Register</a>"
         self.page.goto(ARTICLE)
-        self.assertFalse(self.d._click_sso_entry(self.page, self.result))
+        self.assertFalse(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
         self.assertEqual(self.requests, [ARTICLE])
         self.html = ("<title>Article</title><h1>Article</h1>"
                      "<button onclick=\"document.getElementById('m').hidden=false\">Get access</button>"
@@ -218,7 +273,7 @@ class AccessMenuEntryTests(unittest.TestCase):
                      "<a href='/action/purchase'>Buy this article</a></div>")
         self.page.goto(ARTICLE)
         self.result.events.clear()
-        self.assertFalse(self.d._click_sso_entry(self.page, self.result))
+        self.assertFalse(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
         self.assertEqual(self.requests, [ARTICLE, ARTICLE])
         self.assertEqual([e["state"] for e in self.result.events], ["access_menu_opened"])
 
@@ -234,7 +289,7 @@ class AccessMenuEntryTests(unittest.TestCase):
             route.fulfill(status=200, content_type="text/html", body=pages.get(route.request.url, "<title>Chooser</title>"))
         self.context.route("**/*", respond)
         self.page.goto(JAMA_ARTICLE)
-        self.assertTrue(self.d._click_sso_entry(self.page, self.result))
+        self.assertTrue(self.d.login.entry_finder.click_sso_entry(self.page, self.result))
         self.assertEqual(self.page.url, JAMA_SIGN_IN)
         self.assertEqual(self.requests, [JAMA_ARTICLE, JAMA_SIGN_IN])
 

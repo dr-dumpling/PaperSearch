@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from paper_search_school import progress_reporter
+from paper_search_school.ui import progress_reporter
 from paper_search_school.browser.challenge.local import interaction as challenge_interaction
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
 
@@ -86,11 +86,11 @@ def test_a_page_made_of_a_widget_is_a_verification_left_to_the_user(browser_page
     page.goto(f"https://journal.example/{path}")
     d = PublisherBatchDownloader({"publisher_institution_federation": "carsi"})
     assert challenge_interaction.verification_widget(page) == name
-    assert d._is_challenge_page(page)
+    assert d.webpage.kinds.is_challenge_page(page)
     assert challenge_interaction.needs_manual_verification(page)
     # Handed to the user at once, with the provider named in the record.
     result = DownloadResult(doi="10.1/fixture", status="failed")
-    assert d._automatic_challenge_step(page, result, {}, time.time() + 60) is False
+    assert d.waits.verification._automatic_challenge_step(page, result, {}, time.time() + 60) is False
     assert f"manual widget: {name}" in [e.get("detail") for e in result.events]
 
 
@@ -108,7 +108,7 @@ def test_widgets_that_are_not_a_verification_page(browser_page, url):
     page = browser_page
     page.goto(url)
     d = PublisherBatchDownloader({"publisher_institution_federation": "carsi"})
-    assert not d._is_challenge_page(page)
+    assert not d.webpage.kinds.is_challenge_page(page)
 
 
 def test_how_long_a_page_has_been_still(browser_page):

@@ -67,6 +67,7 @@ describe("publisher_api tier", () => {
       "direct_pdf_url",
       "repositories",
       "unpaywall",
+      "doi_landing",
       "publisher_api",
       "scihub",
       "entitled_access",

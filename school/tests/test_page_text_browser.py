@@ -4,6 +4,7 @@ import unittest
 
 from paper_search_school.engine.batch import PublisherBatchDownloader
 from paper_search_school.engine.batch_common import _DOCUMENT_STATE_JS
+from paper_search_school.engine.waits.navigation import Navigation
 
 
 @unittest.skipUnless(os.environ.get("SCHOOL_LOCAL_BROWSER_TEST") == "1", "local Chrome fixture opt-in")
@@ -28,20 +29,20 @@ class PageTextTests(unittest.TestCase):
         self.page.evaluate("""() => Object.defineProperty(document.body, 'innerText', {
             get() { throw new Error('full document layout is too expensive'); }
         })""")
-        self.assertGreater(self.page.evaluate(PublisherBatchDownloader._PAGE_TEXT_JS), 0)
+        self.assertGreater(self.page.evaluate(Navigation._PAGE_TEXT_JS), 0)
         self.assertEqual(self.page.evaluate(_DOCUMENT_STATE_JS)[0], "complete")
 
     def test_scripts_and_hidden_loading_content_do_not_make_a_blank_document_ready(self):
         self.page.set_content('''<body><script type="application/json">{"title":"Article"}</script>
             <style>body { color: black; }</style><div hidden>Article text</div>
             <div style="visibility:hidden">Loading</div><div style="display:none">Menu</div></body>''')
-        self.assertEqual(self.page.evaluate(PublisherBatchDownloader._PAGE_TEXT_JS), 0)
+        self.assertEqual(self.page.evaluate(Navigation._PAGE_TEXT_JS), 0)
 
     def test_a_document_that_later_renders_text_becomes_ready(self):
         self.page.set_content("<body></body>")
-        self.assertEqual(self.page.evaluate(PublisherBatchDownloader._PAGE_TEXT_JS), 0)
+        self.assertEqual(self.page.evaluate(Navigation._PAGE_TEXT_JS), 0)
         self.page.evaluate("document.body.innerHTML = '<main><p>Article text</p></main>'")
-        self.assertGreater(self.page.evaluate(PublisherBatchDownloader._PAGE_TEXT_JS), 0)
+        self.assertGreater(self.page.evaluate(Navigation._PAGE_TEXT_JS), 0)
 
     def test_supplement_labels_do_not_force_the_article_layout_or_change_its_urls(self):
         from paper_search_school.adapters.platforms.atypon import _SUPPLEMENT_ROWS_JS

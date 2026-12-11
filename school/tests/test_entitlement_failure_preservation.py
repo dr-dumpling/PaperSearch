@@ -52,23 +52,27 @@ class EntitlementPreservationTests(unittest.TestCase):
         with patch("paper_search_school.browser.backend.is_available", return_value=True), \
              patch("paper_search_school.engine.batch.PublisherBatchDownloader", return_value=downloader):
             result = bridge._try_browser_batch_download(self.doi, self.output, {}, self.profile)
-        downloader._launch_context.return_value.close.assert_called_once()
+        downloader.browser_session.launch_context.return_value.close.assert_called_once()
         return result
 
-    def builtin_result(self, browser, broker=None):
+    def builtin_result(self, browser):
         calls = []
         with ExitStack() as stack:
             stack.enter_context(patch.object(bridge, "_resolve_doi", return_value="https://example.org/article"))
-            for name, value in [("_try_session_broker", broker),
-                                ("_try_browser_batch_download", browser)]:
-                def run(*args, _name=name, _value=value):
-                    calls.append(_name)
-                    return _value
-                stack.enter_context(patch.object(bridge, name, side_effect=run))
+
+            def run(*args):
+                calls.append("_try_browser_batch_download")
+                return browser
+            stack.enter_context(patch.object(bridge, "_try_browser_batch_download", side_effect=run))
             result = bridge._try_builtin_institutional(self.doi, self.output, {
                 "carsi_enabled": True, "school_name": "Fixture University",
             }, self.profile)
         return result, calls
+
+    def combined(self, first, last):
+        """Two routes' failures as the bridge combines them (one route runs now; the precedence stays the bridge's)."""
+        return bridge._failure_result(self.doi, [bridge._failure_record(first, "institutional:first"),
+                                                 bridge._failure_record(last, "institutional:browser")])[0]
 
     def final_result(self, route_result):
         """Run the real orchestrator around a stubbed bridge; failures are never cached."""
@@ -91,20 +95,19 @@ class EntitlementPreservationTests(unittest.TestCase):
     def test_browser_builtin_final_preserve_exact_triple(self):
         browser = self.browser_result()
         self.assert_denial(browser)
-        builtin, calls = self.builtin_result(browser, broker={"success": False, "error_type": "not_found"})
+        builtin, calls = self.builtin_result(browser)
         self.assert_denial(builtin)
-        self.assertEqual(calls, ["_try_session_broker", "_try_browser_batch_download"])
-        self.assertEqual(builtin["source_failures"][1]["reason_code"], DENIAL)
+        self.assertEqual(calls, ["_try_browser_batch_download"])
+        self.assertEqual(builtin["source_failures"][0]["reason_code"], DENIAL)
         final = self.final_result(builtin)
         self.assert_denial(final)
-        self.assertEqual(final["source_failures"][1]["reason_code"], DENIAL)
+        self.assertEqual(final["source_failures"][0]["reason_code"], DENIAL)
         self.assertEqual(final["identifier"], self.doi)
 
     def test_mixed_bridge_error_keeps_nested_denial_without_promoting_it(self):
         # The publisher driver's denial is final for the driver step, and
         # another route's error must not erase that evidence.
-        builtin, calls = self.builtin_result(denial(), broker={"success": False, "error_type": "source_exception"})
-        self.assertEqual(calls, ["_try_session_broker", "_try_browser_batch_download"])
+        builtin = self.combined({"success": False, "error_type": "source_exception"}, denial())
         final = self.final_result(builtin)
         self.assertEqual(final["error_type"], "source_exception")
         self.assertNotIn("reason_code", final)
@@ -132,7 +135,7 @@ class EntitlementPreservationTests(unittest.TestCase):
             with self.subTest(code=code):
                 browser = self.browser_result(code, "cookie=fixture-secret")
                 self.assertEqual((browser["error_type"], browser["action"]), (code, "review_browser"))
-                builtin, _ = self.builtin_result(browser, broker={"success": False, "error_type": "not_found"})
+                builtin, _ = self.builtin_result(browser)
                 final = self.final_result(builtin)
                 for result in (browser, builtin, final):
                     self.assertEqual((result["error_type"], result["action"]), (code, "review_browser"))
@@ -151,7 +154,7 @@ class EntitlementPreservationTests(unittest.TestCase):
                           {"success": False, "error_type": "paywall", "action": "login_required"}):
                 for first, last in permutations([login, other]):
                     with self.subTest(code=code, other=other["error_type"], first=first["error_type"]):
-                        builtin, _ = self.builtin_result(last, broker=first)
+                        builtin = self.combined(first, last)
                         for result in (builtin, self.final_result(builtin)):
                             self.assertEqual((result["error_type"], result["action"]), (code, "review_browser"))
                             self.assertNotIn("reason_code", result)
@@ -180,8 +183,8 @@ class EntitlementPreservationTests(unittest.TestCase):
                     self.assertNotIn("fixture-secret", json.dumps(result))
 
     def test_production_download_routes_empty_school_school_to_the_publisher_driver(self):
-        from paper_search_school import progress_reporter as progress
-        from paper_search_school import server
+        from paper_search_school.ui import progress_reporter as progress
+        from paper_search_school.entrypoints import server
 
         for code in LOGIN_CODES:
             with self.subTest(code=code), ExitStack() as stack:
@@ -199,7 +202,7 @@ class EntitlementPreservationTests(unittest.TestCase):
                 cache = stack.enter_context(patch.object(orchestrator, "cache_set"))
                 stack.enter_context(patch.object(bridge, "_resolve_doi", return_value="https://example.org/article"))
                 legacy = [stack.enter_context(patch.object(bridge, name)) for name in
-                          ("_try_external_instsci", "_try_session_broker")]
+                          ("_try_external_instsci",)]
                 stack.enter_context(patch("paper_search_school.browser.backend.is_available", return_value=True))
                 factory = stack.enter_context(patch("paper_search_school.engine.batch.PublisherBatchDownloader",
                                                     return_value=downloader))
@@ -217,7 +220,7 @@ class EntitlementPreservationTests(unittest.TestCase):
                 self.assertEqual(factory.call_args.kwargs["institution_query"], "")
                 self.assertEqual(factory.call_args.kwargs["config"]["publisher_institution_federation"], "carsi")
                 downloader.fetch_one.assert_called_once()
-                downloader._launch_context.return_value.close.assert_called_once()
+                downloader.browser_session.launch_context.return_value.close.assert_called_once()
                 cache.assert_not_called()
                 self.assertEqual(progress.read_state()["status"], "done")
 
@@ -226,7 +229,7 @@ class EntitlementPreservationTests(unittest.TestCase):
             error = {"success": False, "error_type": code}
             for first, last in permutations([denial(), error]):
                 with self.subTest(code=code, first=first["error_type"]):
-                    builtin, _ = self.builtin_result(last, broker=first)
+                    builtin = self.combined(first, last)
                     for result in (builtin, self.final_result(builtin)):
                         self.assertEqual(result["error_type"], code)
                         self.assertNotIn("reason_code", result)
@@ -237,7 +240,7 @@ class EntitlementPreservationTests(unittest.TestCase):
         for code in ("publisher_content_error", "access_blocked", "download_timeout", *LOGIN_CODES):
             for first, last in permutations([program, {"success": False, "error_type": code}]):
                 with self.subTest(code=code, first=first["error_type"]):
-                    builtin, _ = self.builtin_result(last, broker=first)
+                    builtin = self.combined(first, last)
                     self.assertEqual(builtin["error_type"], "source_exception")
                     self.assertEqual(self.final_result(builtin)["error_type"], "source_exception")
 
@@ -246,7 +249,7 @@ class EntitlementPreservationTests(unittest.TestCase):
                       {"success": False, "error_type": "paywall", "action": "login_required"}):
             for first, last in permutations([denial(), other]):
                 with self.subTest(other=other["error_type"], first=first["error_type"]):
-                    builtin, _ = self.builtin_result(last, broker=first)
+                    builtin = self.combined(first, last)
                     self.assert_denial(builtin)
                     self.assert_denial(self.final_result(builtin))
 

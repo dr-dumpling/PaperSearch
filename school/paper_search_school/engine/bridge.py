@@ -4,8 +4,7 @@ Two modes:
 1. If external `instsci` package is installed: delegates to PaperFetcher for full cascade
 2. Otherwise: uses the ported institutional modules directly (the publisher driver)
 
-Built-in mode runs the publisher driver: session broker (persistent sessions
-across downloads) when one is running, else PublisherBatchDownloader (browser
+Built-in mode runs the publisher driver: PublisherBatchDownloader (browser
 state machine for the publisher's institution login, CARSI school choice
 included, and PDF capture).
 """
@@ -23,7 +22,9 @@ from urllib.parse import urlparse
 
 from .. import federations
 from ..schools import lookup as schools
-from ..log import get_logger
+from ..utils.log import get_logger
+from ..utils.network import USER_AGENT
+from .network_check import network_or_site, offline as _offline
 
 log = get_logger()
 
@@ -103,11 +104,11 @@ def _move_into_place(src: Path, output_path: Path) -> None:
 
 def _remember_blocked_journal(doi: str, identity: dict[str, Any]) -> None:
     """The journal whose site blocked the current network (``blocked_journals``)."""
-    from .. import blocked_journals
+    from . import blocked_journals
 
     if not blocked_journals.journal_key(identity):
         try:
-            from .. import entitlements
+            from ..settings import entitlements
             identity = entitlements.journal_identity(doi, lookup=True)
         except Exception:
             return  # unknown journal: nothing to remember, the batch goes on as before
@@ -115,10 +116,10 @@ def _remember_blocked_journal(doi: str, identity: dict[str, Any]) -> None:
 
 
 def _remember_missing_route(publisher: str, config: dict[str, Any], doi: str) -> None:
-    """The publisher has no login route for the configured school (``login_routes``)."""
-    from .. import login_routes
+    """The publisher has no login route for the configured school (``publishers_without_route``)."""
+    from .login import publishers_without_route
 
-    login_routes.remember(publisher, login_routes.school_key(config), doi)
+    publishers_without_route.remember(publisher, publishers_without_route.school_key(config), doi)
 
 
 def _failure_reason_code(result: Any, kinds: dict[str, tuple[str, str]] = _FAILURE_KINDS) -> str:
@@ -134,10 +135,10 @@ def _failure_reason_code(result: Any, kinds: dict[str, tuple[str, str]] = _FAILU
         # A timeout is the user's only where the user had a step to take
         # (ADR 0012); a wait that ended on the publisher's pages means the
         # program never reached the login.
-        if wait_page == "institution_chooser":
-            # The chooser opened and never named the school: had it been there,
-            # the program would have picked it (Glasgow Caledonian, 2026-11-24).
-            # No route at this publisher, not a wait the user missed.
+        from .login import publishers_without_route
+        if wait_page == "institution_chooser" and publishers_without_route.seen_missing(result):
+            # Its list read without the school, none chosen: no route. A list never read, or its school chosen, says
+            # nothing of access (audit 12-07–12-11: 16 papers said 没权限 so, a route there shown in several).
             reason_code = "institution_federation_unavailable"
         else:
             reason_code = "login_timeout" if wait_page in ("school_login", "school_choice") else "login_not_reached"
@@ -163,8 +164,7 @@ def try_institutional(
 
     Stage B source — skips OA/grey checks, goes straight to institutional paths:
     1. External instsci package (if installed — full cascade)
-    2. The publisher driver: the session broker if one is running, else the
-       browser state machine (the publisher's institution login, where the
+    2. The publisher driver: the browser state machine (the publisher's institution login, where the
        CARSI school is chosen). It runs with the publisher's profile, or, for a
        site no profile names, with a profile built for the site the DOI
        resolves to (publishers/site.py: the shared rules only).
@@ -213,7 +213,8 @@ def _try_publisher_identifier(identifier: str, output_path: Path, config: dict[s
     """An article ``identifier`` names the way its ``publisher`` does (CNKI's ``cnki:<export id>``):
     that publisher's profile and the publisher driver, under the same hourly limit as every
     publisher, no doi.org."""
-    from .. import progress_reporter, rate_limit
+    from ..ui import progress_reporter
+    from . import rate_limit
     from ..publishers.profiles import get_publisher_profile
 
     profile = get_publisher_profile(publisher)
@@ -326,6 +327,69 @@ def _instsci_result_to_dict(result, doi: str, output_path: Path) -> dict[str, An
 # Mode 2: Built-in institutional access (ported modules)
 # ---------------------------------------------------------------------------
 
+
+def _failure_record(result: dict[str, Any], source: str) -> dict[str, Any]:
+    """A route's failure as the bridge keeps it: its codes (a login failure's own; the entitlement
+    denial only from its exact triple) and the backend's records, nothing else of its free text."""
+    failure = {
+        "source": source,
+        "error_type": str(result.get("error_type") or "download_failed"),
+        "reason": str(result.get("reason") or "download_failed"),
+        "action": str(result.get("action") or ""),
+    }
+    if isinstance(result.get("artifacts"), dict):
+        failure["artifacts"] = result["artifacts"]
+    if isinstance(result.get("supplements"), list):
+        failure["supplements"] = result["supplements"]
+    if isinstance(result.get("fulltext_page"), dict):
+        failure["fulltext_page"] = result["fulltext_page"]
+    if isinstance(result.get("same_name_entries"), int):
+        failure["same_name_entries"] = result["same_name_entries"]
+    if failure["error_type"] in _LOGIN_FAILURE_CODES:
+        failure.update(reason=failure["error_type"], action="review_browser")
+    if (result.get("error_type") == "paywall"
+            and result.get("reason_code") == "institution_pdf_entitlement_missing"
+            and result.get("action") == "review_entitlement"):
+        failure["reason_code"] = "institution_pdf_entitlement_missing"
+    return failure
+
+
+# A route error takes precedence over denial evidence, which still survives in source_failures. Neither is hidden by a
+# later plain miss.
+_PRIMARY_FAILURE_CODES = ("source_exception", "unsupported_platform", "article_not_yet_published",
+                          "generic_institution_entry_missing", "publisher_institution_entry_missing",
+                          "no_institution_entry",
+                          "publisher_content_error", "access_blocked", "captcha_required",
+                          *_LOGIN_FAILURE_CODES, "download_timeout")
+
+
+def _failure_result(doi: str, failures: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The download's failure from its routes' (``_failure_record``), and the one it is named after."""
+    denial = next((f for f in failures if f.get("reason_code") ==
+                   "institution_pdf_entitlement_missing"), None)
+    primary = next((f for code in _PRIMARY_FAILURE_CODES
+                    for f in failures if f["error_type"] == code), denial or failures[-1])
+    result = {"success": False, "identifier": doi, "doi": doi, "source": "institutional",
+              "error_type": primary["error_type"], "reason": primary["reason"],
+              "action": primary["action"], "source_failures": failures,
+              **({"same_name_entries": entries} if (entries := max((f.get("same_name_entries") or 0
+                                                                    for f in failures), default=0)) > 1 else {})}
+    if "reason_code" in primary:
+        result["reason_code"] = primary["reason_code"]
+    artifacts = primary.get("artifacts") or next(
+        (f["artifacts"] for f in reversed(failures) if f.get("artifacts")), None)
+    if artifacts:
+        result["artifacts"] = artifacts
+    supplements = next((f["supplements"] for f in reversed(failures)
+                        if isinstance(f.get("supplements"), list)), None)
+    if supplements is not None:
+        result["supplements"] = supplements
+    page = next((f["fulltext_page"] for f in reversed(failures) if isinstance(f.get("fulltext_page"), dict)), None)
+    if page is not None:
+        result["fulltext_page"] = page
+    return result, primary
+
+
 def _try_builtin_institutional(
     doi: str,
     output_path: Path,
@@ -403,22 +467,22 @@ def _try_builtin_institutional(
     publisher_name = getattr(profile, "name", "") if profile else ""
     identity: dict[str, Any] = {}
     try:
-        from .. import entitlements, progress_reporter
-        from .. import blocked_journals
+        from ..settings import entitlements
+        from ..ui import progress_reporter
+        from . import blocked_journals
         identity = entitlements.journal_identity(doi, lookup=bool(entitlements.load()) or blocked_journals.any_recent())
         # Older cache entries kept Crossref's HTML entities.
         progress_reporter.update(publisher=publisher_name, journal=html.unescape(identity.get("journal", "")))
         remembered = entitlements.decision_for(doi, publisher_name, identity=identity)
     except Exception:
         remembered = None
-    # The user's marks were made with the default school: another one's visit is not skipped by them (没权限时换下一所学校).
-    from .. import school_switch
-    if remembered and remembered.get("decision") == "skip" and not config.get(school_switch.MARKS_OFF):
+    # The user's marks are this download's school's (entitlements.for_download): another school's skip nothing.
+    if remembered and remembered.get("decision") == "skip":
         log.info("   [Institutional] Skipped: %s marked as no access", remembered.get("key"))
         return {"success": False, "identifier": doi, "doi": doi, "source": "institutional:entitlement_memory",
                 "error_type": "no_entitlement", "reason": "user_marked_no_entitlement",
                 "action": "skipped_by_user", "entitlement": remembered}
-    from .. import blocked_journals
+    from . import blocked_journals
     blocked_by = blocked_journals.skip_for(identity, doi)
     if blocked_by:
         log.info("   [Institutional] Skipped: this journal's site blocked the current network (%s)", blocked_by)
@@ -428,7 +492,7 @@ def _try_builtin_institutional(
 
     # At most ``publisher_hourly_limit`` articles per publisher in each hour
     # (state L): psc's batch waits the given seconds and tries this one again.
-    from .. import rate_limit
+    from . import rate_limit
     rate_key = publisher_name or (urlparse(resolved_url).hostname or "")
     limit = rate_limit.limit_for(rate_key, config)
     wait = rate_limit.take(rate_key, limit)
@@ -445,79 +509,29 @@ def _try_builtin_institutional(
             if failures:
                 result["source_failures"] = failures + list(result.get("source_failures", []))
             return True
-        failure = {
-            "source": source,
-            "error_type": str(result.get("error_type") or "download_failed"),
-            "reason": str(result.get("reason") or "download_failed"),
-            "action": str(result.get("action") or ""),
-        }
-        if isinstance(result.get("artifacts"), dict):
-            failure["artifacts"] = result["artifacts"]
-        if isinstance(result.get("supplements"), list):
-            failure["supplements"] = result["supplements"]
-        if isinstance(result.get("fulltext_page"), dict):
-            failure["fulltext_page"] = result["fulltext_page"]
-        if isinstance(result.get("same_name_entries"), int):
-            failure["same_name_entries"] = result["same_name_entries"]
-        if failure["error_type"] in _LOGIN_FAILURE_CODES:
-            failure.update(reason=failure["error_type"], action="review_browser")
-        if (result.get("error_type") == "paywall"
-                and result.get("reason_code") == "institution_pdf_entitlement_missing"
-                and result.get("action") == "review_entitlement"):
-            failure["reason_code"] = "institution_pdf_entitlement_missing"
+        failure = _failure_record(result, source)
         failures.append(failure)
         return False
 
-    # Step 2: the publisher driver: session broker (persistent session) when
-    # one is running, else the profile-driven browser state machine. Broker
-    # jobs cannot propagate the federation/manual-selection policy.
+    # Step 2: the publisher driver: the profile-driven browser state machine.
     if profile:
         log.info("   [Institutional] Publisher driver (%s)", getattr(profile, "name", ""))
-        # A broker job opens the article by its DOI: not one doi.org does not know.
-        if not manual_school and not article_url:
-            result = _try_session_broker(doi, output_path, config, profile)
-            if accept(result, "institutional:session_broker"):
-                return result
         result = _try_browser_batch_download(doi, output_path, config, profile, article_url)
         if accept(result, "institutional:browser"):
             return result
+        lost = network_or_site(result, _offline)  # the network gone, or the site cutting it (records 694, 698)
+        if lost:
+            return {**_failure(doi, lost), "artifacts": {**result["artifacts"], "state": lost}}
     else:
         log.info("   [Institutional] The DOI resolves to no site to sign in on, publisher driver skipped")
 
     if failures:
-        # A route error takes precedence over denial evidence, which still
-        # survives in source_failures. Neither is hidden by a later plain miss.
-        denial = next((f for f in failures if f.get("reason_code") ==
-                       "institution_pdf_entitlement_missing"), None)
-        primary = next((f for code in ("source_exception", "unsupported_platform", "article_not_yet_published",
-                                      "generic_institution_entry_missing", "publisher_institution_entry_missing",
-                                      "no_institution_entry",
-                                      "publisher_content_error", "access_blocked", "captcha_required",
-                                      *_LOGIN_FAILURE_CODES, "download_timeout")
-                        for f in failures if f["error_type"] == code), denial or failures[-1])
-        result = {"success": False, "identifier": doi, "doi": doi, "source": "institutional",
-                  "error_type": primary["error_type"], "reason": primary["reason"],
-                  "action": primary["action"], "source_failures": failures,
-                  **({"same_name_entries": entries} if (entries := max((f.get("same_name_entries") or 0
-                                                                        for f in failures), default=0)) > 1 else {})}
+        result, primary = _failure_result(doi, failures)
         if primary["error_type"] == "access_blocked":
             _remember_blocked_journal(doi, identity)
         if (primary["error_type"] == "institution_federation_unavailable" and manual_school
                 and (primary.get("artifacts") or {}).get("route_missing")):
             _remember_missing_route(publisher_name, config, doi)
-        if "reason_code" in primary:
-            result["reason_code"] = primary["reason_code"]
-        artifacts = primary.get("artifacts") or next(
-            (f["artifacts"] for f in reversed(failures) if f.get("artifacts")), None)
-        if artifacts:
-            result["artifacts"] = artifacts
-        supplements = next((f["supplements"] for f in reversed(failures)
-                            if isinstance(f.get("supplements"), list)), None)
-        if supplements is not None:
-            result["supplements"] = supplements
-        page = next((f["fulltext_page"] for f in reversed(failures) if isinstance(f.get("fulltext_page"), dict)), None)
-        if page is not None:
-            result["fulltext_page"] = page
         return result
     if not profile:
         # Nothing could run. Said as such, not as a login that is needed.
@@ -605,19 +619,6 @@ def _doi_unknown_to_doi_org(doi: str) -> bool:
     return isinstance(answer, dict) and answer.get("responseCode") == 100
 
 
-def _offline() -> bool:
-    """No answer at all, of any status, from doi.org or PubMed's E-utilities: the network is
-    down. A DOI doi.org does not know is told apart from a network that reaches nothing."""
-    import requests
-    for url in ("https://doi.org/", _EUTILS + "einfo.fcgi"):
-        try:
-            requests.head(url, timeout=8, allow_redirects=False)
-            return False
-        except requests.RequestException:
-            continue
-    return True
-
-
 def _resolve_doi(doi: str) -> str | None:
     """Resolve a DOI to the publisher landing URL that doi.org redirects to.
 
@@ -632,7 +633,7 @@ def _resolve_doi(doi: str) -> str | None:
             current = url
             for _hop in range(3):
                 resp = requests.head(current, allow_redirects=False, timeout=15,
-                                     headers={"User-Agent": "scansci-pdf/1.5"})
+                                     headers={"User-Agent": USER_AGENT})
                 location = resp.headers.get("Location", "")
                 if not location:
                     break
@@ -643,54 +644,6 @@ def _resolve_doi(doi: str) -> str | None:
             pass
         if attempt == 0:
             time.sleep(1)
-    return None
-
-
-def _try_session_broker(
-    doi: str,
-    output_path: Path,
-    config: dict[str, Any],
-    profile: Any | None,
-) -> dict[str, Any] | None:
-    """Try submitting DOI to a running session broker for the publisher."""
-    if not profile:
-        return None
-    try:
-        from ..session_broker import broker_is_running, submit_broker_job
-    except ImportError:
-        return None
-
-    publisher_name = getattr(profile, "name", "")
-    if not publisher_name or not broker_is_running(publisher_name):
-        return None
-
-    log.info(f"   [Institutional] Session broker active for {publisher_name}, submitting job")
-    try:
-        result = submit_broker_job(
-            publisher=publisher_name,
-            records=[{"doi": doi}],
-            output_dir=str(output_path.parent),
-            institution="",
-            login_timeout=300,
-            pdf_timeout=60,
-            post_login_hold=0,
-            post_run_hold=0,
-            timeout_seconds=120,
-        )
-        if result and result.get("status") == "success":
-            pdf_path = result.get("pdf_path", "")
-            if pdf_path and Path(pdf_path).exists():
-                src = Path(pdf_path)
-                if src != output_path:
-                    _move_into_place(src, output_path)
-                log.info(f"   [Institutional] Session broker download succeeded")
-                return {
-                    "success": True, "identifier": doi, "doi": doi,
-                    "file": str(output_path),
-                    "source": f"institutional:broker:{publisher_name}",
-                }
-    except Exception as e:
-        log.info(f"   [Institutional] Session broker failed: {e}")
     return None
 
 
@@ -775,7 +728,7 @@ def _try_browser_batch_download(
     supplements_mode = str(config.get("supplements") or "")
     batch = active_batch.get() if supports("batch_window", config) else None
     try:
-        context = batch.open(downloader) if batch is not None else downloader._launch_context()
+        context = batch.open(downloader) if batch is not None else downloader.browser_session.launch_context()
         try:
             if supplements_mode == "only":
                 result = DownloadResult(doi=doi, status="failed", state="supplements_only",
@@ -791,7 +744,7 @@ def _try_browser_batch_download(
                         pass
                     relaunch = "the browser closed at the first page"
                     context = (batch.open(downloader, relaunch=relaunch) if batch is not None
-                               else downloader._launch_context(relaunch=relaunch))
+                               else downloader.browser_session.launch_context(relaunch=relaunch))
                     result = downloader.fetch_one(batch.page if batch is not None else context, record, run_dir)
             if watchdog.fired and not result.ok:
                 # The browser call never returned and the driver was stopped:
@@ -818,7 +771,7 @@ def _try_browser_batch_download(
                                            "url": "", "label": ""}]
                 else:
                     written = len(result.events)
-                    result.supplements = downloader.collect_supplements(context, doi, output_path.parent, result, manifest_dir=run_dir)
+                    result.supplements = downloader.supplements.files_of_visit(downloader, context, batch, record, output_path.parent, result, run_dir)
                     if supplements_mode == "only":
                         manifest = run_dir / "manifest.json"
                         if not manifest.is_file():
@@ -828,7 +781,7 @@ def _try_browser_batch_download(
                     if ((result.ok and result.verified_match) or supplements_mode == "only") and all(
                         f.get("status") == "saved" for f in result.supplements
                     ):
-                        downloader._drop_snapshot_pictures(result)
+                        downloader.webpage.access.drop_snapshot_pictures(result)
                     _note_supplements(result, written)
             if config.get("fulltext") and getattr(result, "_fulltext_read", None):
                 result.fulltext_page = _save_fulltext_page(downloader, context, result, output_path.parent, doi)
@@ -836,6 +789,9 @@ def _try_browser_batch_download(
             if batch is not None:
                 if not watchdog.fired:
                     batch.finish_item()
+                else:
+                    # Its call never returned: its tab, maybe still hung, would hold up a window connecting meanwhile.
+                    batch.drop_stuck_page()
             else:
                 try:
                     context.close()
@@ -952,7 +908,7 @@ def _save_fulltext_page(downloader: Any, context: Any, result: Any, output_dir: 
     from .supplement_transfer import browser_request, session_request
 
     read = result._fulltext_read
-    proxy = downloader._context_proxy.get(id(context))
+    proxy = downloader.browser_session.context_proxy.get(id(context))
     if watchdog.fired:
         # Every browser call raises now, and an exception's diagnostic took the place of the
         # item's own, its events with it (Cell's PDF step, Windows, 2026-11-18): no browser call.
@@ -961,26 +917,26 @@ def _save_fulltext_page(downloader: Any, context: Any, result: Any, output_dir: 
         # read was dropped, and with it the Markdown, 2026-11-18).
         kept = getattr(result, "_fulltext_session", None)
         if not kept:
-            downloader._event(result, "fulltext_page_not_saved", f"browser_stopped: {watchdog.failure_code()}")
+            downloader.article.events.event(result, "fulltext_page_not_saved", f"browser_stopped: {watchdog.failure_code()}")
             return {}
-        with session_request(kept, downloader.config, referer=read["url"], proxy=proxy) as request:
+        with session_request(kept, downloader.article.settings.config, referer=read["url"], proxy=proxy) as request:
             saved = save_page(read, output_dir, doi, request)
-        downloader._event(result, "fulltext_page_saved",
-                          f"{len(saved['images'])}/{len(read['image_urls'])} images; "
-                          f"with the session as read ({watchdog.failure_code()} ended the browser's calls)")
+        downloader.article.events.event(result, "fulltext_page_saved",
+                                        f"{len(saved['images'])}/{len(read['image_urls'])} images; "
+                                        f"with the session as read ({watchdog.failure_code()} ended the browser's calls)")
         return saved
     try:
         page = context.new_page()
     except Exception as exc:
         if not _is_browser_error(exc):
             raise
-        downloader._event(result, "fulltext_page_not_saved", f"browser closed: {type(exc).__name__}")
+        downloader.article.events.event(result, "fulltext_page_not_saved", f"browser closed: {type(exc).__name__}")
         return {}
     try:
-        with browser_request(page, downloader.config, proxy=proxy, referer=read["url"]) as request:
+        with browser_request(page, downloader.article.settings.config, proxy=proxy, referer=read["url"]) as request:
             saved = save_page(read, output_dir, doi, request)
-        downloader._event(result, "fulltext_page_saved",
-                          f"{len(saved['images'])}/{len(read['image_urls'])} images")
+        downloader.article.events.event(result, "fulltext_page_saved",
+                                        f"{len(saved['images'])}/{len(read['image_urls'])} images")
         return saved
     finally:
         try:
@@ -1037,7 +993,7 @@ def _write_exception_diagnostic(run_dir: Path, doi: str, exc: Exception, *,
     return str(path)
 
 
-#: Where a wait on a school login can end (``BatchLoginMixin._login_wait_page``).
+#: Where a wait on a school login can end (``PageKinds.login_wait_page``).
 LOGIN_WAIT_PAGES = ("school_login", "school_choice", "institution_chooser", "authentication_redirect",
                     "publisher", "other", "closed")
 
@@ -1058,30 +1014,29 @@ def _browser_artifacts(result: Any, profile: Any) -> dict[str, str]:
     }
     from ..browser import watchdog
 
+    if str(getattr(result, "final_url", "") or "").startswith("chrome-error://"):
+        artifacts["chrome_error_page"] = True  # left on Chrome's own error page: the network may be gone (network_check)
     if watchdog.fired:
         # The watchdog ended this process's browser calls, every later one fails at once: the
         # caller starts another backend for what comes next, also after a PDF saved here (IEEE,
         # 2026-11-18: the Markdown's visit for the page alone went to this one and ended in 3 s).
         artifacts["browser_stopped"] = True
-    # The publisher's list was seen without the school in this run, and the school was
-    # chosen nowhere in it: only this is remembered as no route (``login_routes``); an
-    # article that ended on the earlier finding, or whose school was chosen, is not.
-    events = getattr(result, "events", None) or []
-    if getattr(result, "_institution_not_listed", False) is True and not any(
-            isinstance(e, dict) and e.get("state") == "institution_selected" for e in events):
+    from .login import publishers_without_route
+
+    if publishers_without_route.seen_missing(result):
         artifacts["route_missing"] = True
-    # Where a wait on a school login ended (``_login_wait_page``): a fixed word. The caller
+    # Where a wait on a school login ended (``PageKinds.login_wait_page``): a fixed word. The caller
     # holds a publisher only on the school's own sign-in page (2026-11-15).
     wait_page = str(getattr(result, "login_wait_page", "") or "")
     if wait_page in LOGIN_WAIT_PAGES:
         artifacts["login_wait_page"] = wait_page
-    # The kind of verification the item last waited on: a fixed word (``kinds.LABELS``).
-    from ..browser.challenge.kinds import LABELS as CHALLENGE_TYPES
+    from ..browser.challenge.kinds import LABELS as CHALLENGE_TYPES  # the kind of verification waited on last: a fixed word
     challenge_type = str(getattr(result, "challenge_type", "") or "")
     if challenge_type in CHALLENGE_TYPES:
         artifacts["challenge_type"] = challenge_type
-    # The school's site the login stopped on: a host name only, for the message.
-    host = str(getattr(result, "_stopped_host", "") or "").lower()
-    if state == "idp_no_return_to_publisher" and re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", host) and len(host) <= 253:
-        artifacts["stopped_host"] = host
+    # Host names only, for the messages: the school's site a login stopped on, a verification's site (record 651).
+    for key, wanted in (("stopped_host", state == "idp_no_return_to_publisher"), ("challenge_host", challenge_type in CHALLENGE_TYPES)):
+        host = str(getattr(result, "_" + key, "") or "").lower()
+        if wanted and re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", host) and len(host) <= 253:
+            artifacts[key] = host
     return artifacts

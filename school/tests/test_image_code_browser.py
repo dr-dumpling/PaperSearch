@@ -226,3 +226,180 @@ def test_new_ambiguity_after_filling_does_not_click(page,monkeypatch):
                                    observation=notes.append)
     assert page.evaluate('window.clicked', **main_world(page))==[]
     assert 'image_code: form changed after filling; stop' in notes
+
+
+def governor(button='<button id=btnSubmit class=button>Take me to my Content</button>', more=''):
+    """Oxford Academic's crawlprevention page as Windows saw it (wintest44, 2026-12-10): a 64x25 picture with no
+    attributes, the box outside any form, form#captchaForm holding hidden fields and its one button; the page's own
+    script copies the answer into the hidden field and sends the form."""
+    picture = ('<img style="width:64px;height:25px" src="data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' '
+               'width=\'64\' height=\'25\'/%3E">')
+    return f'''<title>Validate User</title><div class=container><div>
+    <div class=explanation-message>We are sorry, but we are experiencing unusual traffic at this time. Please help us
+    confirm that you are not a robot and we will take you to your content.</div>
+    {picture}<div class=register-captcha-input><input type=text id=txtCaptchaInputId class=txtCaptchaInput></div>
+    <form method=post id=captchaForm><input type=hidden name=content value=/x>
+      <input type=hidden name=userCaptchaResponse id=userCaptchaResponse><input type=hidden name=useSimpleCaptcha value=False>
+      <div class=btn-wrap>{button}</div></form>{more}</div></div>
+    <script>
+    const sent = document.getElementById('captchaForm');
+    sent.submit = () => {{
+      const answer = document.getElementById('userCaptchaResponse');
+      if (answer && answer.value === 'aB52') {{ document.title = 'Article'; document.body.innerHTML = '<article>Full text</article>'; }}
+    }};
+    sent.onsubmit = event => {{ event.preventDefault(); }};
+    document.getElementById('btnSubmit').onclick = () => {{
+      const box = document.getElementById('txtCaptchaInputId');
+      if (box && box.value) {{ document.getElementById('userCaptchaResponse').value = box.value; sent.submit(); }}
+    }};
+    </script>'''
+
+
+@pytest.mark.parametrize('button', [
+    '<button id=btnSubmit class=button>Take me to my Content</button>',  # as saved: no type, the form's submit
+    '<button id=btnSubmit class=button type=button>Take me to my Content</button>',  # a plain button, its form's only one
+])
+def test_a_box_outside_the_form_that_holds_its_one_button(page, monkeypatch, button):
+    # Record 643: find wanted the control among those in no form, the box being in none; the one button was in
+    # form#captchaForm, and Oxford's digits never reached the service.
+    page.set_content(governor(button))
+    controls = image_code.find(page)
+    assert controls and controls['submit'] == '#btnSubmit' and controls['field'] == '#txtCaptchaInputId'
+    ask = Mock(return_value='aB52'); monkeypatch.setattr(solver, 'solve_image', ask)
+    assert continuation.resume(page, CONFIG, kind='image_code',
+                               limits=continuation.Limits(time.monotonic()+10, solver.Budget(1)), observation=Mock())
+    assert page.title() == 'Article'
+    ask.assert_called_once()
+
+
+@pytest.mark.parametrize('more', [
+    '<form id=other><button id=again>Take me to my Content</button></form>',  # two forms, a button each
+    '<button id=again type=button>Continue</button>',  # a forward control in no form beside the form's
+    '<input type=password>',  # an account's sign-in: never the service's
+])
+def test_a_box_outside_the_forms_with_more_than_one_way_on_is_none(page, monkeypatch, more):
+    page.set_content(governor(more=more))
+    assert image_code.find(page) is None
+
+
+def test_a_form_of_its_own_with_a_refresh_or_two_buttons_is_no_submit(page):
+    page.set_content(governor('<button id=btnSubmit type=button>Refresh</button>'))
+    assert image_code.find(page) is None
+    page.set_content(governor('<button id=btnSubmit type=button>Take me to my Content</button><button type=button>Help</button>'))
+    assert image_code.find(page) is None
+
+
+CODE_PAGE = 'https://journal.test/crawlprevention/governor?content=%2fx%2farticle%2f9001858'
+REFUSED = ('<title>401 - Unauthorized: Access is denied due to invalid credentials.</title><h1>Server Error</h1>'
+           '<h2>401 - Unauthorized: Access is denied due to invalid credentials.</h2>'
+           '<h3>You do not have permission to view this directory or page using the credentials that you supplied.</h3>')
+
+
+def posting_governor(number):
+    """The crawlprevention page as it sends the answer (wintest44's page): the page's script copies the box into the
+    hidden field and posts the form to the page's own address; a picture of its own each time it is opened."""
+    picture = ("<img style=\"width:64px;height:25px\" src=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' "
+               f"width='64' height='25'%3E%3Ctext x='4' y='20'%3E{number}%3C/text%3E%3C/svg%3E\">")
+    return f'''<title>Validate User</title><div class=container><div>
+    <div class=explanation-message>We are sorry, but we are experiencing unusual traffic at this time. Please help us
+    confirm that you are not a robot and we will take you to your content.</div>
+    {picture}<div class=register-captcha-input><input type=text id=txtCaptchaInputId class=txtCaptchaInput></div>
+    <form method=post id=captchaForm><input type=hidden name=content value=/x/article/9001858>
+      <input type=hidden name=userCaptchaResponse id=userCaptchaResponse>
+      <div class=btn-wrap><button id=btnSubmit class=button type=button>Take me to my Content</button></div></form></div></div>
+    <script>
+    document.getElementById('btnSubmit').onclick = () => {{
+      const box = document.getElementById('txtCaptchaInputId');
+      if (box.value) {{ document.getElementById('userCaptchaResponse').value = box.value; document.getElementById('captchaForm').submit(); }}
+    }};
+    </script>'''
+
+
+def governor_site(page):
+    """Oxford Academic as Windows saw it (wintest45, 2026-12-11): a wrong code answered "401 - Unauthorized: Access is
+    denied due to invalid credentials." at the code page's own address, no new code; the right one, the article."""
+    opened = []
+
+    def respond(route):
+        request = route.request
+        if request.method == 'POST':
+            right = 'userCaptchaResponse=aB52' in (request.post_data or '')
+            route.fulfill(status=200 if right else 401, content_type='text/html',
+                          body='<title>Article</title><meta name=citation_doi content="10.1000/x"><article>Full text</article>'
+                          if right else REFUSED)
+            return
+        opened.append(request.url)
+        route.fulfill(status=200, content_type='text/html', body=posting_governor(len(opened)))
+    page.context.route('https://journal.test/**', respond)
+    page.goto(CODE_PAGE)
+    return opened
+
+
+def test_an_answer_the_site_refuses_gets_a_new_code_from_the_code_page(page, monkeypatch):
+    # wintest45: 7103 read as 71103; the 401 page has no code form, so the answer was taken as sent on.
+    opened = governor_site(page)
+    ask = Mock(side_effect=['71103', 'aB52']); monkeypatch.setattr(solver, 'solve_image', ask)
+    notes = []
+    assert continuation.resume(page, CONFIG, kind='image_code',
+                               limits=continuation.Limits(time.monotonic()+40, solver.Budget(3)), observation=notes.append)
+    assert page.title() == 'Article' and ask.call_count == 2
+    assert len(opened) == 2 and opened[0] == opened[1]
+    assert ('image_code: answer refused by the site (HTTP 401 | 401 - Unauthorized: Access is denied due to invalid '
+            'credentials.); opening the code page again') in notes
+    assert notes.count('image_code: submitted; attempt 1/3') == 1 and 'image_code: submitted; attempt 2/3' in notes
+
+
+def test_three_refused_answers_leave_a_new_code_for_the_user(page, monkeypatch):
+    opened = governor_site(page)
+    ask = Mock(return_value='0000'); monkeypatch.setattr(solver, 'solve_image', ask)
+    notes = []
+    assert not continuation.resume(page, CONFIG, kind='image_code',
+                                   limits=continuation.Limits(time.monotonic()+60, solver.Budget(5)), observation=notes.append)
+    assert ask.call_count == 3 and len(opened) == 4
+    assert page.title() == 'Validate User' and page.locator('#txtCaptchaInputId').input_value() == ''
+    assert notes[-1] == 'image_code: three attempts exhausted'
+
+
+def digits_form(attributes):
+    return f'''<title>Captcha</title><p>Enter the numbers below</p>
+    <form><canvas width=100 height=30></canvas><br><input type=text id=answer {attributes}><button type=submit>Continue</button></form>
+    <script>document.querySelector('form').onsubmit=e=>{{e.preventDefault();
+    if(document.querySelector('input').value==='7103'){{document.title='Article';document.body.innerHTML='<article>Full text</article>';}}}}</script>'''
+
+
+def options(ask):
+    return [{k: v for k, v in call.kwargs.items() if k not in ('timeout', 'checkpoint')} for call in ask.call_args_list]
+
+
+@pytest.mark.parametrize('attributes, first, again', [
+    ('maxlength=4 inputmode=numeric', '71103', {'numeric': 1, 'max_length': 4}),
+    (r'pattern="\d{4}"', '710', {'numeric': 1, 'max_length': 4}),
+    ('pattern="[0-9]{4,6}"', '710', {'numeric': 1, 'max_length': 6}),
+    ('inputmode=numeric', '7l03', {'numeric': 1}),
+    ('minlength=4 maxlength=4', '710', {'max_length': 4}),
+])
+def test_a_reading_the_field_would_not_take_is_read_again_with_its_limits(page, monkeypatch, attributes, first, again):
+    page.set_content(digits_form(attributes))
+    ask = Mock(side_effect=[first, '7103']); monkeypatch.setattr(solver, 'solve_image', ask)
+    assert continuation.resume(page, CONFIG, kind='image_code',
+                               limits=continuation.Limits(time.monotonic()+10, solver.Budget(3)), observation=Mock())
+    assert page.title() == 'Article'
+    assert options(ask) == [{}, again]
+
+
+def test_a_reading_that_still_does_not_fit_is_not_typed(page, monkeypatch):
+    page.set_content(digits_form('maxlength=4 inputmode=numeric'))
+    ask = Mock(return_value='71103'); monkeypatch.setattr(solver, 'solve_image', ask)
+    notes = []
+    assert not continuation.resume(page, CONFIG, kind='image_code',
+                                   limits=continuation.Limits(time.monotonic()+10, solver.Budget(3)), observation=notes.append)
+    assert options(ask) == [{}, {'numeric': 1, 'max_length': 4}] and page.locator('#answer').input_value() == ''
+    assert 'image_code: service failed or invalid text' in notes
+
+
+def test_a_field_that_says_nothing_is_read_once_as_before(page, monkeypatch):
+    page.set_content(digits_form(''))
+    ask = Mock(return_value='7103'); monkeypatch.setattr(solver, 'solve_image', ask)
+    assert continuation.resume(page, CONFIG, kind='image_code',
+                               limits=continuation.Limits(time.monotonic()+10, solver.Budget(3)), observation=Mock())
+    assert page.title() == 'Article' and options(ask) == [{}]

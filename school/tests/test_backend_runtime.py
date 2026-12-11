@@ -1,7 +1,7 @@
 import os
 import unittest
 from unittest.mock import patch
-from paper_search_school import cli
+from paper_search_school.entrypoints import cli
 
 
 class BackendRuntimeTests(unittest.TestCase):

@@ -3,9 +3,35 @@ from unittest.mock import Mock
 
 import pytest
 
-from paper_search_school import progress_reporter, progress_view
+from paper_search_school.ui import progress_reporter, progress_view
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
-from paper_search_school.engine.login_wait import LoginWait
+from paper_search_school.engine.waits.login_deadline import LoginWait
+
+
+def test_a_frame_that_does_not_answer_is_left_out_of_the_wait():
+    # A third-party frame on an Atypon site's chooser never answered the read, and the login wait stood there until the
+    # 90 s watchdog ended the article (Windows, 0.9.2-wintest35): given up after FRAME_READ_SEC, not asked again.
+    from paper_search_school.browser.watchdog import CallAbandoned
+
+    clock = [1000.0]
+    main = Mock(evaluate=Mock(side_effect=[0, 1, None]))
+    silent = Mock(evaluate=Mock(side_effect=CallAbandoned("Frame.evaluate")))
+    wait = LoginWait(1180, lambda: clock[0])
+    wait.observe(Mock(frames=[silent, main]), True)
+    clock[0] += 10
+    wait.observe(Mock(frames=[silent, main]), True)
+    assert wait.paused  # the input in the frame that answers counts
+    wait.close()  # nor is the silent frame asked to remove its counter
+    assert silent.evaluate.call_count == 1 and main.evaluate.call_count == 3
+
+
+def test_the_users_turn_after_the_programs_sign_in_is_a_whole_wait_from_then():
+    # wintest49: the saved password refused 33 s into a 180 s wait; the user's turn begins at the refusal.
+    clock = [1033.0]
+    wait = LoginWait(1180, lambda: clock[0], idle_limit=180)
+    wait.take_over()
+    wait.hand_to_user(180)
+    assert wait.deadline == 1213 and not wait.paused
 
 
 def test_one_input_preserves_budget_through_a_long_pause_then_resumes():
@@ -54,15 +80,15 @@ def test_capsule_takeover_removes_countdown_without_repeating_notification(tmp_p
     d = PublisherBatchDownloader({})
     result = DownloadResult(doi="10.1000/login", status="failed")
     try:
-        with d._login_wait_budget(result, "_school_login_deadline", 1180, lambda: clock[0]) as wait:
+        with d.waits.user_requests.login_wait_budget(result, "_school_login_deadline", 1180, lambda: clock[0]) as wait:
             wait.observe(page, True)
-            d._set_login_attention(result, "请在浏览器窗口完成机构登录", 1180, page=page)
+            d.waits.user_requests.set_login_attention(result, "请在浏览器窗口完成机构登录", 1180, page=page)
             before = next(iter(progress_reporter.read_state()["attention"].values()))
             clock[0] += 10
-            d._show_download_browser(page, result)
+            d.waits.user_requests._show_download_browser(page, result)
             assert wait.paused
             clock[0] += 100  # within the idle limit (the login wait, 180 s) the countdown stays off
-            d._set_login_attention(result, result._login_attention, wait.deadline, page=page)
+            d.waits.user_requests.set_login_attention(result, result._login_attention, wait.deadline, page=page)
             state = progress_reporter.read_state()
             after = next(iter(state["attention"].values()))
             assert after["since"] == before["since"]
@@ -77,7 +103,7 @@ def test_capsule_takeover_removes_countdown_without_repeating_notification(tmp_p
     assert result._school_login_deadline == 1280
     assert progress_reporter.read_state()["attention"] == {}
     # The next login in this article inherits only the time used.
-    assert d._school_login_deadline(result) == 1280
+    assert d.waits.deadlines.school_login_deadline(result) == 1280
 
 
 def test_a_stray_input_holds_the_login_only_for_the_idle_limit():

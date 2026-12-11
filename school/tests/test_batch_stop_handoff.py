@@ -5,7 +5,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from paper_search_school import entitlements as ent, progress_reporter as progress, server
+from paper_search_school.settings import entitlements as ent
+from paper_search_school.ui import progress_reporter as progress
+from paper_search_school.entrypoints import server
 
 
 @pytest.fixture

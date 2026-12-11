@@ -8,36 +8,36 @@ export declare const DownloadPaperSchema: z.ZodEffects<z.ZodObject<{
     content: z.ZodOptional<z.ZodUnion<[z.ZodString, z.ZodArray<z.ZodString, "many">]>>;
     markdown: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
 }, "strip", z.ZodTypeAny, {
-    paperId: string;
+    platform: string;
     markdown: boolean;
-    platform: string;
-    useEntitledAccess: boolean;
-    savePath?: string | undefined;
-    content?: string | string[] | undefined;
-}, {
     paperId: string;
+    useEntitledAccess: boolean;
+    content?: string | string[] | undefined;
+    savePath?: string | undefined;
+}, {
     platform: string;
+    paperId: string;
     markdown?: boolean | undefined;
+    content?: string | string[] | undefined;
     savePath?: string | undefined;
     useEntitledAccess?: boolean | undefined;
-    content?: string | string[] | undefined;
 }>, Omit<{
-    paperId: string;
-    markdown: boolean;
     platform: string;
+    markdown: boolean;
+    paperId: string;
     useEntitledAccess: boolean;
-    savePath?: string | undefined;
     content?: string | string[] | undefined;
+    savePath?: string | undefined;
 }, "markdown" | "content"> & {
     content: DownloadContent;
     fulltext: boolean;
 }, {
-    paperId: string;
     platform: string;
+    paperId: string;
     markdown?: boolean | undefined;
+    content?: string | string[] | undefined;
     savePath?: string | undefined;
     useEntitledAccess?: boolean | undefined;
-    content?: string | string[] | undefined;
 }>;
 export declare const DownloadWithFallbackSchema: z.ZodEffects<z.ZodObject<{
     source: z.ZodString;
@@ -58,122 +58,122 @@ export declare const DownloadWithFallbackSchema: z.ZodEffects<z.ZodObject<{
         failed: z.ZodOptional<z.ZodNumber>;
     }, "strip", z.ZodTypeAny, {
         id: string;
-        index: number;
         total: number;
-        done?: number | undefined;
+        index: number;
         failed?: number | undefined;
+        done?: number | undefined;
         succeeded?: number | undefined;
     }, {
         id: string;
-        index: number;
         total: number;
-        done?: number | undefined;
+        index: number;
         failed?: number | undefined;
+        done?: number | undefined;
         succeeded?: number | undefined;
     }>, {
         id: string;
-        index: number;
         total: number;
-        done?: number | undefined;
+        index: number;
         failed?: number | undefined;
+        done?: number | undefined;
         succeeded?: number | undefined;
     }, {
         id: string;
-        index: number;
         total: number;
-        done?: number | undefined;
+        index: number;
         failed?: number | undefined;
+        done?: number | undefined;
         succeeded?: number | undefined;
     }>, {
         done: number;
         succeeded: number;
         failed: number;
         id: string;
-        index: number;
         total: number;
+        index: number;
     }, {
         id: string;
-        index: number;
         total: number;
-        done?: number | undefined;
+        index: number;
         failed?: number | undefined;
+        done?: number | undefined;
         succeeded?: number | undefined;
     }>>;
 }, "strip", z.ZodTypeAny, {
-    paperId: string;
-    title: string;
     source: string;
     doi: string;
+    title: string;
     markdown: boolean;
+    paperId: string;
     useEntitledAccess: boolean;
     useSciHub: boolean;
-    savePath?: string | undefined;
     content?: string | string[] | undefined;
+    savePath?: string | undefined;
     batch?: {
         done: number;
         succeeded: number;
         failed: number;
         id: string;
-        index: number;
         total: number;
+        index: number;
     } | undefined;
 }, {
-    paperId: string;
     source: string;
-    title?: string | undefined;
+    paperId: string;
     doi?: string | undefined;
+    title?: string | undefined;
     markdown?: boolean | undefined;
-    savePath?: string | undefined;
-    useEntitledAccess?: boolean | undefined;
     content?: string | string[] | undefined;
-    useSciHub?: boolean | undefined;
+    savePath?: string | undefined;
     batch?: {
         id: string;
-        index: number;
         total: number;
-        done?: number | undefined;
+        index: number;
         failed?: number | undefined;
+        done?: number | undefined;
         succeeded?: number | undefined;
     } | undefined;
+    useEntitledAccess?: boolean | undefined;
+    useSciHub?: boolean | undefined;
 }>, Omit<{
-    paperId: string;
-    title: string;
     source: string;
     doi: string;
+    title: string;
     markdown: boolean;
+    paperId: string;
     useEntitledAccess: boolean;
     useSciHub: boolean;
-    savePath?: string | undefined;
     content?: string | string[] | undefined;
+    savePath?: string | undefined;
     batch?: {
         done: number;
         succeeded: number;
         failed: number;
         id: string;
-        index: number;
         total: number;
+        index: number;
     } | undefined;
 }, "markdown" | "content"> & {
     content: DownloadContent;
     fulltext: boolean;
 }, {
-    paperId: string;
     source: string;
-    title?: string | undefined;
+    paperId: string;
     doi?: string | undefined;
+    title?: string | undefined;
     markdown?: boolean | undefined;
-    savePath?: string | undefined;
-    useEntitledAccess?: boolean | undefined;
     content?: string | string[] | undefined;
-    useSciHub?: boolean | undefined;
+    savePath?: string | undefined;
     batch?: {
         id: string;
-        index: number;
         total: number;
-        done?: number | undefined;
+        index: number;
         failed?: number | undefined;
+        done?: number | undefined;
         succeeded?: number | undefined;
     } | undefined;
+    useEntitledAccess?: boolean | undefined;
+    useSciHub?: boolean | undefined;
 }>;
 export declare const DownloadBatchSchema: z.ZodEffects<z.ZodEffects<z.ZodObject<{
     items: z.ZodDefault<z.ZodOptional<z.ZodArray<z.ZodEffects<z.ZodObject<{
@@ -183,28 +183,28 @@ export declare const DownloadBatchSchema: z.ZodEffects<z.ZodEffects<z.ZodObject<
         title: z.ZodOptional<z.ZodString>;
         savePath: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
-        paperId?: string | undefined;
-        title?: string | undefined;
         source?: string | undefined;
         doi?: string | undefined;
+        title?: string | undefined;
+        paperId?: string | undefined;
         savePath?: string | undefined;
     }, {
-        paperId?: string | undefined;
-        title?: string | undefined;
         source?: string | undefined;
         doi?: string | undefined;
+        title?: string | undefined;
+        paperId?: string | undefined;
         savePath?: string | undefined;
     }>, {
-        paperId?: string | undefined;
-        title?: string | undefined;
         source?: string | undefined;
         doi?: string | undefined;
+        title?: string | undefined;
+        paperId?: string | undefined;
         savePath?: string | undefined;
     }, {
-        paperId?: string | undefined;
-        title?: string | undefined;
         source?: string | undefined;
         doi?: string | undefined;
+        title?: string | undefined;
+        paperId?: string | undefined;
         savePath?: string | undefined;
     }>, "many">>>;
     resume: z.ZodOptional<z.ZodString>;
@@ -218,115 +218,115 @@ export declare const DownloadBatchSchema: z.ZodEffects<z.ZodEffects<z.ZodObject<
     markdown: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
     mode: z.ZodOptional<z.ZodEnum<["two_phase", "per_item", "entitled_only"]>>;
 }, "strip", z.ZodTypeAny, {
+    markdown: boolean;
     items: {
-        paperId?: string | undefined;
-        title?: string | undefined;
         source?: string | undefined;
         doi?: string | undefined;
+        title?: string | undefined;
+        paperId?: string | undefined;
         savePath?: string | undefined;
     }[];
-    markdown: boolean;
     useEntitledAccess: boolean;
     useSciHub: boolean;
-    savePath?: string | undefined;
-    content?: string | string[] | undefined;
-    folderName?: string | undefined;
-    school?: string | undefined;
     mode?: "two_phase" | "per_item" | "entitled_only" | undefined;
     resume?: string | undefined;
+    school?: string | undefined;
+    content?: string | string[] | undefined;
+    savePath?: string | undefined;
+    folderName?: string | undefined;
     markdownAgain?: "possibly_short" | undefined;
 }, {
-    items?: {
-        paperId?: string | undefined;
-        title?: string | undefined;
-        source?: string | undefined;
-        doi?: string | undefined;
-        savePath?: string | undefined;
-    }[] | undefined;
-    markdown?: boolean | undefined;
-    savePath?: string | undefined;
-    useEntitledAccess?: boolean | undefined;
-    content?: string | string[] | undefined;
-    useSciHub?: boolean | undefined;
-    folderName?: string | undefined;
-    school?: string | undefined;
     mode?: "two_phase" | "per_item" | "entitled_only" | undefined;
     resume?: string | undefined;
+    school?: string | undefined;
+    markdown?: boolean | undefined;
+    content?: string | string[] | undefined;
+    items?: {
+        source?: string | undefined;
+        doi?: string | undefined;
+        title?: string | undefined;
+        paperId?: string | undefined;
+        savePath?: string | undefined;
+    }[] | undefined;
+    savePath?: string | undefined;
+    useEntitledAccess?: boolean | undefined;
+    useSciHub?: boolean | undefined;
+    folderName?: string | undefined;
     markdownAgain?: "possibly_short" | undefined;
 }>, {
+    markdown: boolean;
     items: {
-        paperId?: string | undefined;
-        title?: string | undefined;
         source?: string | undefined;
         doi?: string | undefined;
+        title?: string | undefined;
+        paperId?: string | undefined;
         savePath?: string | undefined;
     }[];
-    markdown: boolean;
     useEntitledAccess: boolean;
     useSciHub: boolean;
-    savePath?: string | undefined;
-    content?: string | string[] | undefined;
-    folderName?: string | undefined;
-    school?: string | undefined;
     mode?: "two_phase" | "per_item" | "entitled_only" | undefined;
     resume?: string | undefined;
+    school?: string | undefined;
+    content?: string | string[] | undefined;
+    savePath?: string | undefined;
+    folderName?: string | undefined;
     markdownAgain?: "possibly_short" | undefined;
 }, {
+    mode?: "two_phase" | "per_item" | "entitled_only" | undefined;
+    resume?: string | undefined;
+    school?: string | undefined;
+    markdown?: boolean | undefined;
+    content?: string | string[] | undefined;
     items?: {
-        paperId?: string | undefined;
-        title?: string | undefined;
         source?: string | undefined;
         doi?: string | undefined;
+        title?: string | undefined;
+        paperId?: string | undefined;
         savePath?: string | undefined;
     }[] | undefined;
-    markdown?: boolean | undefined;
     savePath?: string | undefined;
     useEntitledAccess?: boolean | undefined;
-    content?: string | string[] | undefined;
     useSciHub?: boolean | undefined;
     folderName?: string | undefined;
-    school?: string | undefined;
-    mode?: "two_phase" | "per_item" | "entitled_only" | undefined;
-    resume?: string | undefined;
     markdownAgain?: "possibly_short" | undefined;
 }>, Omit<{
+    markdown: boolean;
     items: {
-        paperId?: string | undefined;
-        title?: string | undefined;
         source?: string | undefined;
         doi?: string | undefined;
+        title?: string | undefined;
+        paperId?: string | undefined;
         savePath?: string | undefined;
     }[];
-    markdown: boolean;
     useEntitledAccess: boolean;
     useSciHub: boolean;
-    savePath?: string | undefined;
-    content?: string | string[] | undefined;
-    folderName?: string | undefined;
-    school?: string | undefined;
     mode?: "two_phase" | "per_item" | "entitled_only" | undefined;
     resume?: string | undefined;
+    school?: string | undefined;
+    content?: string | string[] | undefined;
+    savePath?: string | undefined;
+    folderName?: string | undefined;
     markdownAgain?: "possibly_short" | undefined;
 }, "markdown" | "content"> & {
     content: DownloadContent;
     fulltext: boolean;
 }, {
-    items?: {
-        paperId?: string | undefined;
-        title?: string | undefined;
-        source?: string | undefined;
-        doi?: string | undefined;
-        savePath?: string | undefined;
-    }[] | undefined;
-    markdown?: boolean | undefined;
-    savePath?: string | undefined;
-    useEntitledAccess?: boolean | undefined;
-    content?: string | string[] | undefined;
-    useSciHub?: boolean | undefined;
-    folderName?: string | undefined;
-    school?: string | undefined;
     mode?: "two_phase" | "per_item" | "entitled_only" | undefined;
     resume?: string | undefined;
+    school?: string | undefined;
+    markdown?: boolean | undefined;
+    content?: string | string[] | undefined;
+    items?: {
+        source?: string | undefined;
+        doi?: string | undefined;
+        title?: string | undefined;
+        paperId?: string | undefined;
+        savePath?: string | undefined;
+    }[] | undefined;
+    savePath?: string | undefined;
+    useEntitledAccess?: boolean | undefined;
+    useSciHub?: boolean | undefined;
+    folderName?: string | undefined;
     markdownAgain?: "possibly_short" | undefined;
 }>;
 //# sourceMappingURL=schemas.d.ts.map

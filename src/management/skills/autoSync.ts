@@ -9,6 +9,7 @@ import {
   describeSkillTargets,
   installSkillTargets,
   statusSkillTargets,
+  workBuddySkillCopy,
   type SkillTargetStatus
 } from '../../skills/SkillInstaller.js';
 
@@ -37,7 +38,8 @@ export interface SkillAutoSyncOptions {
 }
 
 export interface SkillAutoSyncResult {
-  action: 'unchanged' | 'up_to_date' | 'updated' | 'not_installed' | 'failed';
+  /** workbuddy: the only copy is WorkBuddy's, which WorkBuddy updates itself. */
+  action: 'unchanged' | 'up_to_date' | 'updated' | 'not_installed' | 'workbuddy' | 'failed';
   notice?: string;
   updated?: SkillLocation[];
   backupDir?: string;
@@ -97,6 +99,9 @@ function newerCopies(version: string | undefined, skillsRoot?: string): Array<{ 
     const found = skillVersion(target.path);
     if (found && isNewerVersion(found, version)) newer.push({ path: target.path, version: found });
   }
+  // WorkBuddy's copy follows the marketplace, which can be ahead of the command too.
+  const workBuddy = workBuddySkillCopy(skillsRoot);
+  if (workBuddy?.version && isNewerVersion(workBuddy.version, version)) newer.push({ path: workBuddy.path, version: workBuddy.version });
   return newer;
 }
 
@@ -160,6 +165,11 @@ export function autoSyncSkill(options: SkillAutoSyncOptions = {}): SkillAutoSync
   if (state.bundledHash === bundledHash && state.layout === SKILL_LAYOUT) return withNotice({ action: 'unchanged' });
 
   const locations = skillLocations(options);
+  if (locations.length === 0 && workBuddySkillCopy(options.skillsRoot)) {
+    // The AI reads the Skill in WorkBuddy, so there is nothing to install or to say.
+    writeState(statePath, { ...state, bundledHash, layout: SKILL_LAYOUT });
+    return withNotice({ action: 'workbuddy' });
+  }
   if (locations.length === 0) {
     writeState(statePath, { ...state, bundledHash, layout: SKILL_LAYOUT, installHintShown: true });
     return state.installHintShown ? { action: 'not_installed' } : { action: 'not_installed', notice: INSTALL_HINT };

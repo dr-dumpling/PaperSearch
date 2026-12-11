@@ -3,10 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "@jest/globals";
 import { asWindowBatch, batchPaper, batchResults } from "../../src/capabilities/download/batch/batchSummary.js";
-import type { DownloadBatchItemResult, DownloadBatchResult } from "../../src/capabilities/download/batch/batch.js";
+import type { DownloadBatchItemResult, DownloadBatchResult } from "../../src/capabilities/download/batch/batchTypes.js";
 import type { SchoolBackend, SchoolBatchUpdate } from "../../src/infrastructure/school/types.js";
 import type { DownloadBatchPosition } from "../../src/capabilities/download/types.js";
 import { useMarkdownPro } from "../../src/capabilities/download/content/markdown/pro.js";
+import { markdownMissing } from "../../src/capabilities/download/content/markdown/shortfall.js";
 import { fakeMarkdownPro } from "../helpers/fakeMarkdownPro.js";
 
 function fakeBackend(updates: SchoolBatchUpdate[]): SchoolBackend {
@@ -49,6 +50,32 @@ describe("a lone download as a batch of one", () => {
         failures: [{ cls: "user_side", reason: "等你登录超时", title: "A Paper", journal: "Spine", doi: "10.1000/x" }],
       }),
     })]);
+  });
+
+  it("ends a PDF its first page did not confirm saved, to check, on the card and in the list (PDF 待核对, 2026-12-11)", async () => {
+    const updates: SchoolBatchUpdate[] = [];
+    const savePath = root();
+    // Saved where a confirmed one goes (downloadWithFallback's savedToCheck), a copy in the run's diagnostics.
+    const review = { path: "/runs/r/diagnostics/A Paper_review.pdf", reason: "pdf_identity_unverified", saved: true as const };
+    const toCheck = { status: "ok" as const, path: join(savePath, "Spine_2026_A Paper.pdf"), title: "A Paper", journal: "Spine", review,
+      attempts: [{ stage: "entitled_access", status: "error" as const, code: "pdf_identity_unverified", message: "" }] };
+    await asWindowBatch({ source: "crossref", paperId: "10.1000/x", doi: "10.1000/x", savePath }, fakeBackend(updates), async () => toCheck);
+    expect(updates).toEqual([expect.objectContaining({ succeeded: 1, failed: 0, finished: true, results: expect.objectContaining({
+      failures: [], main: 1, sources: [["PDF 待核对", 1]], pdf_reviews: [{ reason: "首页没认出这篇", title: "A Paper", journal: "Spine", doi: "10.1000/x" }],
+    }) })]);
+    // 成功's list: its own way, opening the PDF where it is saved.
+    expect(batchPaper({ source: "crossref", paperId: "10.1000/x", doi: "10.1000/x" }, { ...toCheck, index: 1, paperId: "10.1000/x" },
+      undefined, "main")).toMatchObject({ state: "ok", via: "PDF 待核对", path: toCheck.path });
+    // A PDF confirmed after all, an earlier channel's review carried along (not saved): an ordinary saved paper.
+    const confirmed = { ...toCheck, review: { path: review.path, reason: "pdf_identity_unverified" },
+      attempts: [{ stage: "entitled_access", status: "ok" as const, message: "" }] };
+    expect(batchPaper({ source: "crossref", paperId: "10.1000/x", doi: "10.1000/x" }, { ...confirmed, index: 1, paperId: "10.1000/x" },
+      undefined, "main")).toMatchObject({ state: "ok", via: "机构下载" });
+    // Another paper's PDF, discarded, stays a failure.
+    const mismatch = { status: "error" as const, title: "A Paper", journal: "Spine", review: { path: review.path, reason: "pdf_identity_mismatch" },
+      attempts: [{ stage: "entitled_access", status: "error" as const, code: "pdf_identity_mismatch", message: "" }] };
+    expect(batchPaper({ source: "crossref", paperId: "10.1000/x", doi: "10.1000/x" }, { ...mismatch, index: 1, paperId: "10.1000/x" },
+      undefined, "main")).toMatchObject({ state: "failed", cls: "unexplained", reason: "没拿到 PDF" });
   });
 
   it("points a saved paper's folder button at its own folder", async () => {
@@ -99,10 +126,18 @@ describe("main text and supplementary files apart", () => {
     ]), 0, "/out");
     expect(summary.supplement_failures).toEqual([
       { cls: "external", reason: "被网站拦截", title: "Paper 1", journal: "APL", doi: "10.1000/1" },
-      { cls: "unsupported", reason: "附录暂未适配", title: "Paper 2", journal: "APL", doi: "10.1000/2" },
+      { cls: "unsupported", reason: "网站暂未适配", title: "Paper 2", journal: "APL", doi: "10.1000/2" },
     ]);
     expect(summary.failures).toEqual([expect.objectContaining({ reason: "等你登录超时", title: "Paper 5" })]);
     expect(summary.supplements).toBe(2);
+  });
+
+  it("says a verification the program does not know as such, its handling the site's block (record 651)", () => {
+    const stopped = (index: number, challengeType: string) => item(index, { status: "error", path: undefined, attempts: [
+      { stage: "entitled_access", status: "error", code: "captcha_required", message: "", challengeType }] });
+    const summary = batchResults(batch([stopped(1, "other"), stopped(2, "cloudflare")]), 0, "/out");
+    expect(summary.failures.map((entry) => [entry.cls, entry.reason])).toEqual([
+      ["external", "没认出的人机验证"], ["external", "被网站拦截"]]);
   });
 
   it("tells a files page that answered 429 as the site's block, not a reason unknown (BMJ Open, 2026-11-23)", () => {
@@ -120,7 +155,7 @@ describe("main text and supplementary files apart", () => {
     expect(withMarkdown.markdown).toBe(1);
     // The one without it is listed, with why (user, 2026-11-15).
     expect(withMarkdown.markdown_failures).toEqual([
-      { cls: "unsupported", reason: "没有可转换的全文", title: "Paper 2", journal: "APL", doi: "10.1000/2" },
+      { cls: "unsupported", reason: "网页没有全文", title: "Paper 2", journal: "APL", doi: "10.1000/2" },
     ]);
     const why = batchResults(batch([
       item(1, { markdown: { status: "unavailable", code: "page_not_supported", message: "" } }),
@@ -140,11 +175,25 @@ describe("main text and supplementary files apart", () => {
       item(12, { markdown: { status: "unavailable", code: "page_no_fulltext", message: "" } }),
     ], "both"), 0, "/out").markdown_failures?.map((entry) => [entry.cls, entry.reason]);
     // Only the abstract, or no full text on the page: the site's (外部原因, user 2026-11-25).
-    expect(why).toEqual([["unsupported", "网站暂不支持转换"], ["external", "网页只有摘要"],
+    // Merged since 2026-12-11 (the page's own shortfalls in one wording, the figures' and tables' in another), the
+    // list's cause apart (markdownMissing's detail, below).
+    expect(why).toEqual([["unsupported", "网站暂未适配"], ["external", "网页没有全文"],
       ["user_side", "扩展需要更新"], ["unexplained", "转换出错"],
-      ["external", "被网站拦截"], ["external", "图片没下载成功"], ["user_side", "没进行学校订阅下载"],
-      ["no_access", "学校没有订阅"], ["user_side", "等你登录超时"], ["external", "PMC 没响应"],
-      ["external", "表格没取到"], ["external", "文章页没有正文"]]);
+      ["external", "被网站拦截"], ["external", "图或表没取到"], ["user_side", "没进行学校订阅下载"],
+      ["no_access", "学校没有权限"], ["user_side", "等你登录超时"], ["external", "PMC 没响应"],
+      ["external", "图或表没取到"], ["external", "网页没有全文"]]);
+    expect(["abstract_only", "page_no_fulltext", "figures_missing", "tables_missing", "page_not_entitled", "page_not_supported",
+      "unverified_incomplete", "markdown_pro_key_required", "markdown_pro_offline", "institution_federation_unavailable"]
+      .map((code) => markdownMissing({ status: "unavailable", code, message: "" }).detail)).toEqual(["网页只有摘要", "文章页没有正文",
+      "图片没下载成功", "表格没取到", "学校没有订阅", "网站暂不支持转换", "内容不完整", "缺密钥", "连不上 Pro 的服务器", "出版社没开通本校"]);
+    // A table missing: which and why in the note, when the backend said (2026-12-11).
+    const tables = batchResults(batch([item(1, { markdown: { status: "incomplete", code: "tables_missing", message: "",
+      tablesPrepared: "1/3 tables; T2 http 429, T3 timed out" } })], "both"), 0, "/out").markdown_failures;
+    expect(tables).toEqual([{ cls: "external", reason: "图或表没取到", title: "Paper 1", journal: "APL", doi: "10.1000/1",
+      note: "缺表 T2（网站答 429） · T3（超时）" }]);
+    // The window's lists carry the wording alone.
+    expect(Object.keys(batchResults(batch([item(1, { markdown: { status: "unavailable", code: "abstract_only", message: "" } })], "both"), 0, "/out")
+      .markdown_failures![0])).not.toContain("detail");
     // The Markdown alone: a paper without it is a failure, by the same reasons (no PDF in its place).
     const alone = batchResults(batch([
       item(1, { markdown: { status: "ok", source: "publisher_page", message: "" } }),
@@ -197,13 +246,13 @@ describe("main text and supplementary files apart", () => {
     const lost = item(3, { markdown: { status: "incomplete", code: "unverified_incomplete", message: "",
       unverified: { host: "other.example.org" } } });
     expect(batchResults(batch([short, kept, lost], "both"), 0, "/out").markdown_failures).toEqual([
-      { cls: "unsupported", reason: "内容不完整", title: "Paper 1", doi: "10.1000/1", unverified: true,
+      { cls: "unsupported", reason: "图或表没取到", title: "Paper 1", doi: "10.1000/1", unverified: true,
         note: "journals.example.org · 不完整：参考文献少 1 条，少 2 张图，正文缺约 15%" },
-      { cls: "unsupported", reason: "内容不完整", title: "Paper 3", doi: "10.1000/3", unverified: true,
+      { cls: "unsupported", reason: "图或表没取到", title: "Paper 3", doi: "10.1000/3", unverified: true,
         note: "other.example.org · 不完整：核对没通过" },
     ]);
     const request = { doi: "10.1000/1" } as Parameters<typeof batchPaper>[0];
-    expect(batchPaper(request, short, undefined, "both")).toMatchObject({ state: "ok", markdown_cls: "unsupported", markdown_reason: "内容不完整",
+    expect(batchPaper(request, short, undefined, "both")).toMatchObject({ state: "ok", markdown_cls: "unsupported", markdown_reason: "图或表没取到",
       markdown_host: "journals.example.org", markdown_saved: false, markdown_report: unverified.report,
       markdown_note: "journals.example.org · 不完整：参考文献少 1 条，少 2 张图，正文缺约 15%" });
     // Whose rules converted it: the window says which were borrowed (user, 2026-11-17); the rules' names are Pro's.
@@ -222,17 +271,17 @@ describe("main text and supplementary files apart", () => {
     expect(saved).not.toHaveProperty("markdown_reason");
     // The Markdown alone: the paper failed, with the same site fields.
     expect(batchPaper(request, { ...short, status: "error", path: undefined }, undefined, "markdown"))
-      .toMatchObject({ state: "failed", reason: "内容不完整", markdown_host: "journals.example.org", markdown_saved: false });
+      .toMatchObject({ state: "failed", reason: "图或表没取到", markdown_host: "journals.example.org", markdown_saved: false });
     // A page none of the rules read, and one not tried after the site was given up.
     const unread = item(4, { markdown: { status: "unavailable", code: "page_not_supported", message: "", unverified: { host: "c.example.org" } } });
     const skipped = item(5, { markdown: { status: "unavailable", code: "page_not_supported", message: "", unverified: { host: "c.example.org", skipped: true } } });
     expect(batchResults(batch([unread, skipped], "both"), 0, "/out").markdown_failures?.map((entry) => [entry.reason, entry.note])).toEqual([
-      ["网站暂不支持转换", "c.example.org · 没有规则能读出正文"], ["网站暂不支持转换", "c.example.org · 本批前 3 篇都没转换完整，未再尝试"]]);
+      ["网站暂未适配", "c.example.org · 没有规则能读出正文"], ["网站暂未适配", "c.example.org · 本批前 3 篇都没转换完整，未再尝试"]]);
     expect(batchPaper(request, skipped, undefined, "both")).toMatchObject({ markdown_host: "c.example.org", markdown_saved: false, markdown_skipped: true });
     expect(batchPaper(request, unread, undefined, "both")).not.toHaveProperty("markdown_skipped");
     // The Markdown alone: the failed paper carries the same note.
     expect(batchResults(batch([{ ...short, status: "error", path: undefined }], "markdown"), 0, "/out").failures).toEqual([
-      { cls: "unsupported", reason: "内容不完整", title: "Paper 1", doi: "10.1000/1", unverified: true,
+      { cls: "unsupported", reason: "图或表没取到", title: "Paper 1", doi: "10.1000/1", unverified: true,
         note: "journals.example.org · 不完整：参考文献少 1 条，少 2 张图，正文缺约 15%" }]);
     // A report path not absolute is not handed to the window.
     expect(batchPaper(request, item(1, { markdown: { ...short.markdown!, unverified: { ...unverified, report: "r.json" } } }), undefined, "both"))

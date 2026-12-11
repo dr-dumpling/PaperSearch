@@ -7,12 +7,14 @@ from pathlib import Path
 import pytest
 import pymupdf
 
-from paper_search_school import server
+from paper_search_school.entrypoints import server
 from paper_search_school.browser.backend import launch_persistent_context
 from paper_search_school.browser.batch_session import BatchBrowser
 from paper_search_school.browser.preview import ensure_enabled, observe_page
+from tests.thread_clock import SleepOnThisThread
 from paper_search_school.engine import bridge
 from paper_search_school.engine.batch import DownloadResult, PublisherBatchDownloader
+from paper_search_school.engine.browser_session import BrowserSession
 from paper_search_school.publishers.profiles import SPRINGER_PROFILE
 from test_pdf_after_check import article_pdf
 
@@ -27,12 +29,12 @@ def test_serial_downloads_reuse_browser_until_the_batch_closes(tmp_path, monkeyp
     preview_dir = tmp_path / "previews"
     config = {"browser_preview_dir": str(preview_dir)}
 
-    def launch(downloader, **_):
+    def launch(session, **_):
         context = launch_persistent_context(str(tmp_path / "profile"), headless=True, humanize=False)
         launches.append(context)
         context.route("**/*", lambda route: route.fulfill(
             content_type="text/html", body="<title>Fixture article</title>"))
-        downloader.browser = {"backend": "chrome"}
+        session.browser = {"backend": "chrome"}
         ensure_enabled(context, config)
         return context
 
@@ -42,9 +44,16 @@ def test_serial_downloads_reuse_browser_until_the_batch_closes(tmp_path, monkeyp
         pages.append(page)
         page.goto("https://link.springer.com/article/" + record.doi)
         assert page.title() == "Fixture article"
-        observe_page(page, force=True)
-        preview_file, = preview_dir.glob("*/current.json")
-        preview = json.loads(preview_file.read_text(encoding="utf-8"))
+        # A page's first frame comes a moment after its load; until then Chrome answers "Unable to capture
+        # screenshot" at once (Windows, headless, within half a second, 2026-12-10). The preview's next round takes
+        # it (no back-off for that answer); so does this, a round every 0.2 s for up to 3 s.
+        for _ in range(15):
+            observe_page(page, force=True)
+            preview_file, = preview_dir.glob("*/current.json")
+            preview = json.loads(preview_file.read_text(encoding="utf-8"))
+            if preview["pages"][0]["screenshot_status"] == "available":
+                break
+            page.wait_for_timeout(200)
         assert preview["identifier"] == record.doi
         assert preview["pages"][0]["screenshot_status"] == "available"
         popups.append(page.context.new_page())
@@ -57,7 +66,7 @@ def test_serial_downloads_reuse_browser_until_the_batch_closes(tmp_path, monkeyp
         path = Path(output_dir) / (doi.rsplit("/", 1)[-1] + ".pdf")
         return bridge._try_browser_batch_download(doi, path, config, SPRINGER_PROFILE)
 
-    monkeypatch.setattr(PublisherBatchDownloader, "_launch_context", launch)
+    monkeypatch.setattr(BrowserSession, "launch_context", launch)
     monkeypatch.setattr(PublisherBatchDownloader, "fetch_one", fetch)
     monkeypatch.setattr(server, "download", download)
 
@@ -227,7 +236,8 @@ def test_a_window_without_a_page_answers_while_its_driver_is_connected(monkeypat
     from paper_search_school.browser import batch_session
 
     slept = []
-    monkeypatch.setattr(batch_session.time, "sleep", lambda seconds: slept.append(seconds))
+    # time.sleep is every thread's (the server's batch thread, the watchdog): this test's alone.
+    monkeypatch.setattr(batch_session.time, "sleep", SleepOnThisThread(side_effect=slept.append))
     window = BatchBrowser(1, first=BatchBrowser())
     window.context, window.page = _IdleContext(), None
     window.pump()
@@ -245,7 +255,7 @@ def test_pump_lets_the_batchs_tab_answer_between_papers(monkeypatch):
     登录; Patchright's route for the tab is heard only during a browser call."""
     from paper_search_school.browser import batch_session
 
-    monkeypatch.setattr(batch_session.time, "sleep", lambda _: None)
+    monkeypatch.setattr(batch_session.time, "sleep", SleepOnThisThread())
     batch = BatchBrowser()
     batch.pump()  # no browser yet: nothing to call
     batch.context, batch.page = object(), _IdlePage()

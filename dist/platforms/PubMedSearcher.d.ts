@@ -12,6 +12,11 @@ interface PubMedSearchOptions extends SearchOptions {
     /** 文献类型 */
     publicationType?: string[];
 }
+/**
+ * The years as PubMed's query takes them: `2020` one year, `2018-2022` a range, `2018-` from 2018 on (to 3000), and
+ * `-2022` up to 2022 (from 1900), a form only PubMed reads. Anything else adds nothing.
+ */
+export declare function pubmedYears(year?: string): string;
 export declare class PubMedSearcher extends PaperSource {
     private readonly baseApiUrl;
     private readonly rateLimiter;
@@ -30,6 +35,11 @@ export declare class PubMedSearcher extends PaperSource {
      * 获取论文详细信息
      */
     private fetchPaperDetails;
+    /** Records from ESummary: title, authors, journal or book, date, DOI and PMCID. */
+    private fetchSummaries;
+    /** ESummary records by PMID; throws when the request fails. */
+    summariesByPmid(pmids: string[]): Promise<Map<string, Paper>>;
+    private parseSummary;
     /**
      * 构建搜索查询
      */

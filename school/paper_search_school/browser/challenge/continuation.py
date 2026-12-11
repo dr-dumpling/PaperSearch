@@ -13,6 +13,12 @@ class Expired(Exception):
     """The existing verification deadline has elapsed."""
 
 
+#: How long one browser call of a handler (a read, a click, a picture) may take, within the wait's own time. Several
+#: browsers at work answer slower: a read limited to 1 s and a click to 2 s timed out 5 times in 720 hCaptcha runs
+#: with six at once (Mac, 2026-12-10; backlog 33 ②).
+CALL_SEC = 5.0
+
+
 @dataclass
 class Limits:
     deadline: float
@@ -27,6 +33,10 @@ class Limits:
         if left <= 0:
             raise Expired
         return left
+
+    def call_ms(self, seconds: float = CALL_SEC) -> int:
+        """One browser call's timeout in milliseconds: ``seconds`` at most, never past the wait's end."""
+        return max(1, int(min(seconds, self.remaining()) * 1000))
 
     def sleep(self, seconds: float) -> None:
         until = time.monotonic() + seconds

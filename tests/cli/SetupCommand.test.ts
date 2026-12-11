@@ -12,6 +12,8 @@ import { tmpdir } from "os";
 import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
 
 const CONFIG_KEYS_TO_CLEAR = [
+  "OPENALEX_API_KEY",
+  "SCIVERSE_API_TOKEN",
   "SEMANTIC_SCHOLAR_API_KEY",
   "PAPER_SEARCH_UNPAYWALL_EMAIL",
   "UNPAYWALL_EMAIL",
@@ -39,11 +41,17 @@ describe("setup command", () => {
   });
 
   it("auto-generates a random common email for missing Unpaywall and Crossref email prompts", () => {
-    const result = runSetup("\n\n\n\n\n\n");
+    const result = runSetup("\n\n\n\n\n\n\n\n");
 
     expect(result.status).toBe(0);
     expect(result.stderr).toContain(
       "auto-generates a random Gmail-format address",
+    );
+    expect(result.stderr).toContain(
+      "Get it at https://openalex.org/settings/api-key\nOPENALEX_API_KEY",
+    );
+    expect(result.stderr).toContain(
+      "Get it at https://sciverse.space/tokens\nSCIVERSE_API_TOKEN",
     );
     expect(result.stderr).toContain(
       "Get it at https://www.semanticscholar.org/product/api\nSEMANTIC_SCHOLAR_API_KEY",
@@ -62,9 +70,11 @@ describe("setup command", () => {
       "CROSSREF_MAILTO",
     ]);
     expect(output.skipped).toEqual([
-      "SEMANTIC_SCHOLAR_API_KEY",
+      "OPENALEX_API_KEY",
       "CORE_API_KEY",
       "EASYSCHOLAR_KEY",
+      "SCIVERSE_API_TOKEN",
+      "SEMANTIC_SCHOLAR_API_KEY",
       "PAPER_SEARCH_SCHOOL_ENABLED",
     ]);
     expect(
@@ -96,7 +106,7 @@ describe("setup command", () => {
       ),
     );
 
-    const result = runSetup("\n\n\n\n\n\n");
+    const result = runSetup("\n\n\n\n\n\n\n\n");
 
     expect(result.status).toBe(0);
     const output = JSON.parse(result.stdout);
@@ -112,7 +122,7 @@ describe("setup command", () => {
   });
 
   it("installs the bundled skill when an explicit setup target is provided", () => {
-    const result = runSetup("\n\n\n\n\n\n", [
+    const result = runSetup("\n\n\n\n\n\n\n\n", [
       "--install-skills",
       "agents",
       "--skills-root",
@@ -142,7 +152,7 @@ describe("setup command", () => {
   });
 
   it("does not keep config setup as a duplicate setup entrypoint", () => {
-    const result = runCli(["config", "setup", "--skip-skills"], "\n\n\n\n\n\n");
+    const result = runCli(["config", "setup", "--skip-skills"], "\n\n\n\n\n\n\n\n");
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("Unknown config command: setup");
@@ -150,7 +160,7 @@ describe("setup command", () => {
   });
 
   it("asks last whether to install school subscription downloads", () => {
-    const result = runCli(["setup", "--skip-skills"], "\n\n\n\n\n\n\n", {
+    const result = runCli(["setup", "--skip-skills"], "\n\n\n\n\n\n\n\n\n", {
       DISPLAY: ":0", // a Linux machine with a screen; Linux without one is not asked
       HOME: tempDir,
       USERPROFILE: tempDir,
@@ -165,8 +175,30 @@ describe("setup command", () => {
     expect(output.nextSteps.join(" ")).toContain("paper-search school install");
   });
 
+  it("does not ask about the desktop extension again once the user said no, nor keep the keys nothing read (settings audit, 2026-12-11)", () => {
+    writeFileSync(configFile, JSON.stringify({ PAPER_SEARCH_SCHOOL_DECLINED: "true", LOG_LEVEL: "debug", MAX_FILE_SIZE_MB: "50",
+      RATE_LIMIT_REQUESTS_PER_MINUTE: "30", RATE_LIMIT_BURST: "5" }));
+    const result = runCli(["setup", "--skip-skills"], "\n\n\n\n\n\n\n\n\n", {
+      DISPLAY: ":0",
+      HOME: tempDir,
+      USERPROFILE: tempDir,
+      LOCALAPPDATA: join(tempDir, "local"),
+      XDG_DATA_HOME: join(tempDir, "xdg-data"),
+    });
+    expect(result.status).toBe(0);
+    expect(result.stderr).not.toContain("Install the desktop extension?");
+    const output = JSON.parse(result.stdout);
+    expect(output.school).toEqual({ installed: false, asked: false, skipped: "declined" });
+    expect(output.nextSteps.join(" ")).not.toContain("paper-search school install");
+    // The retired keys are gone from the file; the user's answer stays.
+    const saved = readConfig();
+    expect(saved.PAPER_SEARCH_SCHOOL_DECLINED).toBe("true");
+    expect(Object.keys(saved).filter((key) => ["LOG_LEVEL", "MAX_FILE_SIZE_MB", "RATE_LIMIT_REQUESTS_PER_MINUTE", "RATE_LIMIT_BURST"]
+      .includes(key))).toEqual([]);
+  });
+
   it("enables the school backend only for the exact value true and reports an absent executable without failing setup", () => {
-    const result = runSetup("\n\n\n\n\ntrue\n", ["--skip-skills"], {
+    const result = runSetup("\n\n\n\n\n\n\ntrue\n", ["--skip-skills"], {
       PATH: join(tempDir, "empty-path"),
     });
 
@@ -200,7 +232,7 @@ describe("setup command", () => {
       { mode: 0o755 },
     );
 
-    const result = runSetup("\n\n\n\n\nTRUE\n", ["--skip-skills"], {
+    const result = runSetup("\n\n\n\n\n\n\nTRUE\n", ["--skip-skills"], {
       PATH: binDir,
     });
 
@@ -241,7 +273,7 @@ describe("setup command", () => {
       { mode: 0o755 },
     );
 
-    const result = runSetup("\n\n\n\n\n\n", ["--skip-skills"], {
+    const result = runSetup("\n\n\n\n\n\n\n\n", ["--skip-skills"], {
       PATH: binDir,
       XDG_DATA_HOME: join(tempDir, "xdg-data"),
     });

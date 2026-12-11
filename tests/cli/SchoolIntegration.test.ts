@@ -115,6 +115,7 @@ describe("School backend CLI integration", () => {
           }),
           expect.objectContaining({ stage: "repositories", status: "skipped" }),
           expect.objectContaining({ stage: "unpaywall", status: "skipped" }),
+          expect.objectContaining({ stage: "doi_landing", status: "skipped" }),
           expect.objectContaining({
             stage: "publisher_api",
             status: "skipped",
@@ -136,6 +137,8 @@ describe("School backend CLI integration", () => {
       expect.objectContaining({
         parentSecretPresent: false,
         dataDir: join(xdgDataHome, "paper-search-cli", "school"),
+        // The version the command runs, its package.json's (config/version.ts): the backend's settings window reads it.
+        version: JSON.parse(readFileSync("package.json", "utf8")).version,
       }),
     );
     expect(calls).toEqual([
@@ -304,6 +307,25 @@ describe("School backend CLI integration", () => {
       expect(result.stdout).not.toMatch(/do-not-leak|session-secret|cookie=/);
     },
   );
+
+  it("saves a PDF its first page does not confirm as one to check, not as a failure (PDF 待核对, 2026-12-11)", () => {
+    const pdfPath = join(tempDir, "unconfirmed.pdf");
+    writeFileSync(pdfPath, textPdf([["Proceedings of a meeting held somewhere in the spring", "Session overview and remarks"]]));
+    const binDir = installFakeExecutable(join(tempDir, "calls.jsonl"), pdfPath, "success");
+    const result = runCli(
+      ["run", "download_with_fallback", "--json-args", JSON.stringify({ source: "no_searcher", paperId: "10.1000/target", doi: "",
+        title: "", useSciHub: false, savePath: join(tempDir, "downloads") })],
+      { PATH: binDir, XDG_DATA_HOME: join(tempDir, "xdg-data"), PAPER_SEARCH_SCHOOL_ENABLED: "true" },
+    );
+    expect(result.error).toBeUndefined();
+    const output = JSON.parse(result.stdout);
+    expect(output.data.status).toBe("ok");
+    // Saved in the download folder as a confirmed one would be, a copy left in the run's diagnostics (2026-12-11).
+    expect(output.data.path).toMatch(/_PaperSearchDownload[\\/][^\\/]+\.pdf$/);
+    expect(output.data.review).toEqual({ path: expect.stringMatching(/[\\/]diagnostics[\\/]/), reason: "pdf_identity_unverified", saved: true });
+    expect([readFileSync(output.data.path), readFileSync(output.data.review.path)]).toEqual([readFileSync(pdfPath), readFileSync(pdfPath)]);
+    expect(output.message).toBe("Download with fallback ok (PDF to check: saved, but its first page did not match the paper; open it to check).");
+  });
 
   it("writes fixed live progress to CLI stderr while stdout remains JSON", () => {
     const pdfPath = join(tempDir, "target.pdf");

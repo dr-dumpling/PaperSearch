@@ -57,7 +57,7 @@ def load_school_list(config: dict[str, Any], data_dir: Path) -> list[CarsiSchool
     cache = Path(data_dir) / CACHE_FILE
     if cache.exists() and time.time() - cache.stat().st_mtime < CACHE_MAX_AGE_SEC:
         return parse_school_list(cache.read_text(encoding="utf-8"))
-    from ..network import fetch
+    from ..utils.network import fetch
 
     response = fetch(SCHOOL_LIST_URL, config)
     response.raise_for_status()

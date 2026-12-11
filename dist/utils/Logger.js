@@ -8,17 +8,7 @@ export function logDebug(...args) {
         console.error(...args);
     }
 }
-export function logInfo(...args) {
-    if (shouldSuppressLogs())
-        return;
-    console.error(...args);
-}
 export function logWarn(...args) {
-    if (shouldSuppressLogs())
-        return;
-    console.error(...args);
-}
-export function logError(...args) {
     if (shouldSuppressLogs())
         return;
     console.error(...args);

@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 import pymupdf  # builds the sample PDFs only (a dev dependency)
 
-from paper_search_school import pdf_text
+from paper_search_school.utils import pdf_text
 
 
 def sample(*pages: str) -> bytes:

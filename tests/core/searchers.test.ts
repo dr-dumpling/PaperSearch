@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { initializeSearchers } from '../../src/core/searchers.js';
+import { initializeSearchers } from '../../src/registry/searchers.js';
 
 describe('initializeSearchers', () => {
   it('does not instantiate the removed Wiley native downloader', () => {

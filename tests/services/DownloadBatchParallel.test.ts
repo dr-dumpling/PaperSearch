@@ -267,6 +267,30 @@ describe("a batch's papers at once (并行下载)", () => {
     expect(Math.max(...again.map((v) => at(v.start).filter((w) => w.school).length))).toBe(4);
   });
 
+  it("the same DOI listed twice: never in two windows at once, the second once the first is done (Windows, 2026-12-07)", async () => {
+    // 10.38007/ijetc.2021.020202 listed twice began in two windows at once; the backend refused the second (in_progress)
+    // and it failed in 0.3 s as 原因不明. Five such pairs in 270 papers.
+    const twice = doi("A", 1);
+    const apart = (visits: Visit[]) => visits.every((visit) => visits.every((other) => other === visit
+      || other.end! <= visit.start || visit.end! <= other.start));
+    const lane = await run({ papers: [twice, twice, doi("A", 2), doi("B", 1), twice],
+      setting: { publishers: 2, perPublisher: 2 }, takes: { [twice]: 40 } });
+    expect(lane.result.succeeded).toBe(5);
+    const same = lane.visits.filter((v) => v.doi === twice);
+    expect(same).toHaveLength(3);
+    expect(apart(same)).toBe(true);
+    // Its publisher's other window took A's next paper meanwhile.
+    expect(lane.visits.find((v) => v.doi === doi("A", 2))!.start).toBeLessThan(same[0].end!);
+    // The batch's end in its windows too: the three go to the next school one after another.
+    const end = await run({ papers: [twice, twice, twice, doi("B", 1)], setting: { publishers: 2, perPublisher: 2 },
+      noAccess: new Set([twice]), takes: { [twice]: 40 } });
+    expect(end.result.succeeded).toBe(4);
+    const again = end.visits.filter((v) => v.doi === twice && v.school === NEXT_SCHOOL.entityId);
+    expect(again).toHaveLength(3);
+    expect(apart(again)).toBe(true);
+    expect(apart(end.visits.filter((v) => v.doi === twice && !v.school))).toBe(true);
+  });
+
   it("stopped in the window: the windows downloading end, the papers no window took are not downloaded", async () => {
     const { result, visits } = await run({ papers: [...papers("A", 4), ...papers("B", 4)], setting: { publishers: 2, perPublisher: 1 },
       stops: doi("A", 2) });
