@@ -3,10 +3,10 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import type { Searchers } from '../../registry/searchers.js';
-import type { Paper } from '../../models/Paper.js';
+import { dateText, type Paper } from '../../models/Paper.js';
 import { isInside, realPath } from '../../infrastructure/files/paths.js';
 import { withTimeout } from '../../infrastructure/security/SecurityUtils.js';
-import { plainText } from '../../utils/plainText.js';
+import { plainText } from '../../models/plainText.js';
 
 export type OutputMetadata = Partial<Pick<Paper, 'title' | 'journal' | 'year' | 'publishedDate'>> & {
   /** The journal's abbreviation ("Sci Transl Med"): NLM's, else the publisher's short title. */
@@ -246,7 +246,8 @@ function paperName(identity: string, metadata: OutputMetadata, preprint: boolean
   const abbreviation = metadata.journalAbbreviation?.replace(/\./g, ' ').replace(/\s+/g, ' ').trim();
   const journal = preprint ? 'arXiv' : abbreviation || metadata.journal || metadata.repository || '未知期刊';
   const issued = /^\d{4}(?:-(?:0[1-9]|1[0-2]))?$/.test(metadata.issued ?? '') ? metadata.issued
-    : preprint && metadata.publishedDate ? metadata.publishedDate.toISOString().slice(0, 7) : undefined;
+    // As precise as it is known (dateText): a year alone is not its January.
+    : preprint && metadata.publishedDate ? dateText(metadata.publishedDate).slice(0, 7) : undefined;
   const prefix = `${safeComponent(journal, Math.min(28, Math.floor(budget / 3)))}_${issued || (year && Number.isInteger(year) ? year : '未知年份')}_`;
   // UTF-8 bytes too: a folder name is at most 255 bytes (macOS, Linux), "_NN" after it.
   return `${prefix}${titleComponent(metadata.title || identity, Math.max(8, budget - prefix.length), 240 - Buffer.byteLength(prefix))}`;

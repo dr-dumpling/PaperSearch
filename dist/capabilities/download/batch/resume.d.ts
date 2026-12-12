@@ -66,6 +66,12 @@ export interface LedgerPaper {
     markdownFile?: string;
     /** Saved with a PDF its first page did not confirm (PDF 待核对): that PDF (its ``path``; in a record before 2026-12-11, in the run's diagnostics). */
     review?: string;
+    /** The search result's kind of paper the batch was given (article_type). */
+    articleType?: string;
+    /** Not saved for want of a PDF: the article page's own types (its failed stage's pageKind). */
+    pageKind?: string;
+    /** Not saved for a slow large PDF: its size in whole MB (its failed stage's pdfSizeMb). */
+    pdfSizeMb?: number;
 }
 /**
  * The latest record of each paper over the runs in ``dirs`` (oldest first). A saved paper is

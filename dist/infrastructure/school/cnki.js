@@ -1,3 +1,4 @@
+import { articleKind } from "../../models/articleType.js";
 /** The search's id of a CNKI article: the export id of its row, the same on CNKI's sites and for every reader. */
 const CNKI_ID = /^cnki:[A-Za-z0-9_\-!]{16,400}$/;
 export function isCnkiId(value) {
@@ -65,6 +66,7 @@ export function cnkiSearchOutcome(payload) {
             if (value)
                 record[field] = value;
         }
+        record.article_type = articleKind([record.database ?? ""], "cnki").type;
         results.push(record);
     }
     const total = typeof answer.total === "number" && Number.isSafeInteger(answer.total) ? answer.total : undefined;

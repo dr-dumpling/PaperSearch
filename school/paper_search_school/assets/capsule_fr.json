@@ -126,6 +126,7 @@
   "已切到下载浏览器": "Navigateur dédié affiché",
   "未能切到下载浏览器，请从程序坞或任务栏打开": "Échec : ouvrez-le via le Dock ou la barre des tâches",
   "未能切到下载浏览器，请从程序坞打开": "Échec : ouvrez-le via le Dock",
+  "下载浏览器已退出，下一篇会重新打开": "Navigateur fermé ; rouvert au suivant",
   "机构登录": "Connexion établissement",
   "浏览器下载": "Via le navigateur",
   "点击时这一篇已经保存好了，没有跳过": "Déjà enregistré, non passé",
@@ -806,6 +807,7 @@
   "单篇论文": "Un article",
   "网站已阻止当前访问，未取得 PDF": "Accès bloqué par le site, sans PDF",
   "读不到 GitHub 登录（远程连接读不到），请在这台电脑上直接操作": "Connexion GitHub illisible à distance ; agissez sur cet ordinateur",
+  "最新版本还没有推送到这个安装更新所用的仓库，推送后才能更新": "Dernière version absente du dépôt de cette installation ; à publier d'abord",
   "要你处理": "Action requise",
   "你标记过没权限": "Marqué sans accès",
   "等你登录超时": "Connexion trop longue",
@@ -819,6 +821,7 @@
   "出版社没开通本校": "École non activée",
   "浏览器被关闭": "Navigateur fermé",
   "浏览器被占用": "Navigateur occupé",
+  "浏览器被占用，没有去试": "Navigateur occupé, non tenté",
   "密码被学校拒绝": "Mot de passe refusé",
   "账号被锁或密码过期": "Compte bloqué ou expiré",
   "没认出的人机验证": "Vérification inconnue",
@@ -832,6 +835,16 @@
   "达到每小时下载上限": "Limite horaire atteinte",
   "网站不提供学校登录": "Pas de connexion école",
   "网站没有 PDF": "Pas de PDF sur le site",
+  "研究论文": "Article de recherche",
+  "病例报告": "Cas clinique",
+  "综述": "Revue",
+  "指南": "Recommandation",
+  "来信": "Lettre",
+  "社论评论": "Éditorial ou commentaire",
+  "新闻": "Actualité",
+  "视频": "Vidéo",
+  "勘误": "Erratum",
+  "已撤稿": "Rétracté",
   "网站给的不是 PDF": "Page web, pas un PDF",
   "网站暂未适配": "Site pas encore adapté",
   "附录暂未适配": "Annexes non adaptées",
@@ -967,6 +980,13 @@
   "没拿到 PDF": "PDF non obtenu",
   "PDF 待核对": "PDF à vérifier",
   "中途卡住": "Bloqué en cours",
+  "PDF 很大传输超时": "Gros PDF : délai dépassé",
+  "学校列表没有出来": "Liste des écoles absente",
+  "知网检索": "Recherche CNKI",
+  "正在打开知网": "Ouverture de CNKI",
+  "知网检索完成": "Recherche CNKI terminée",
+  "知网检索未完成": "Recherche CNKI inachevée",
+  "出版社的机构搜索没有返回结果": "Recherche de l'éditeur sans résultat",
   "网页没有全文": "Pas de texte intégral",
   "图或表没取到": "Figures/tableaux absents",
   "首页没认出这篇": "1re page non reconnue",
@@ -992,6 +1012,14 @@
   "自动登录关着，这次没有填写账号；打开自动登录再测": "Connexion auto coupée : rien saisi ; activez-la, retestez"
  },
  "patterns": [
+  [
+   "^知网检索第 (\\d+)/(\\d+) 页$",
+   "Recherche CNKI, page $1/$2"
+  ],
+  [
+   "^PDF 很大（(\\d+) MB），传输超时$",
+   "Gros PDF ($1 Mo) : délai dépassé"
+  ],
   [
    "^完成 (\\d+)/(\\d+)$",
    "Terminé $1/$2"

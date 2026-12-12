@@ -8,12 +8,15 @@ from __future__ import annotations
 import ctypes
 import os
 import subprocess
+import sys
 import threading
 from collections.abc import Callable
 from concurrent.futures import Future
 from typing import Any
 
 def _process_parents() -> dict[int, int]:
+    if sys.platform == "darwin":
+        return _mac_process_parents()
     if os.name != "nt":
         result = subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True,
                                 check=True, timeout=2)
@@ -48,6 +51,26 @@ def _process_parents() -> dict[int, int]:
         return parents
     finally:
         kernel.CloseHandle(snapshot)
+
+
+def _mac_process_parents() -> dict[int, int]:
+    # Read from the kernel, as on Windows: macOS's /bin/ps is setuid root, and a process in an AI
+    # tool's Seatbelt sandbox may not run it (WorkBuddy, 2026-12-12: PermissionError, no browser to raise).
+    system = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
+    system.proc_listallpids.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    system.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
+    count = system.proc_listallpids(None, 0)
+    pids = (ctypes.c_int * (max(count, 0) + 256))()
+    count = system.proc_listallpids(pids, ctypes.sizeof(pids))
+    if count <= 0:
+        raise OSError(ctypes.get_errno(), "proc_listallpids failed")
+    info = (ctypes.c_uint32 * 34)()  # struct proc_bsdinfo: pbi_pid, pbi_ppid at 3 and 4
+    parents = {}
+    for pid in pids[:min(count, len(pids))]:
+        # PROC_PIDTBSDINFO; another user's process answers 0 and is not ours.
+        if system.proc_pidinfo(pid, 3, 0, info, ctypes.sizeof(info)) == ctypes.sizeof(info):
+            parents[int(info[3])] = int(info[4])
+    return parents
 
 
 def _browser_pids(page: Any, config: dict) -> list[int]:
@@ -163,6 +186,8 @@ def activate_mac(pid: int) -> bool:
         # Activation alone leaves miniaturized windows in the Dock.
         # The same reopen event as a Dock click restores them. Address the
         # existing PID, so a stale request can never launch another browser.
+        # From an AI tool's sandbox the browser answers it with errAEPrivilegeError (-10004, WorkBuddy
+        # 2026-12-12); the article's show() then restores the window: Page.bringToFront deminiaturizes it.
         return activated and _reopen_mac(pid)
 
     if threading.current_thread() is threading.main_thread():

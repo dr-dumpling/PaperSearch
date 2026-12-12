@@ -17,6 +17,12 @@ interface PubMedSearchOptions extends SearchOptions {
  * `-2022` up to 2022 (from 1900), a form only PubMed reads. Anything else adds nothing.
  */
 export declare function pubmedYears(year?: string): string;
+/**
+ * The date window as PubMed's query takes it: entered in PubMed (`[edat]`) or published online (`[epdat]`) in it. Not
+ * the publication date (`[dp]`), which also matches the print issue's date and let months-old papers in a new issue
+ * crowd out the window (2026-12-12); the papers are kept to their first appearance afterwards (`inDateWindow`).
+ */
+export declare function pubmedDates(options: Pick<SearchOptions, 'dateFrom' | 'dateTo'>): string;
 export declare class PubMedSearcher extends PaperSource {
     private readonly baseApiUrl;
     private readonly rateLimiter;
@@ -35,6 +41,11 @@ export declare class PubMedSearcher extends PaperSource {
      * 获取论文详细信息
      */
     private fetchPaperDetails;
+    /**
+     * The `count` newest of `pmids` by when they first came out (ESummary's online and issue dates, firstOut), read 200
+     * at a time; equals keep PubMed's order, and undated ones go last.
+     */
+    private newestPmids;
     /** Records from ESummary: title, authors, journal or book, date, DOI and PMCID. */
     private fetchSummaries;
     /** ESummary records by PMID; throws when the request fails. */

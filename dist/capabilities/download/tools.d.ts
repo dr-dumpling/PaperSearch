@@ -800,29 +800,34 @@ export declare const DOWNLOAD_TOOL_DEFINITIONS: {
                 doi: import("zod").ZodOptional<import("zod").ZodString>;
                 title: import("zod").ZodOptional<import("zod").ZodString>;
                 savePath: import("zod").ZodOptional<import("zod").ZodString>;
+                article_type: import("zod").ZodCatch<import("zod").ZodOptional<import("zod").ZodEnum<["research", "case_report", "review", "guideline", "letter", "editorial", "news", "correction", "retracted", "other", "unknown"]>>>;
             }, "strip", import("zod").ZodTypeAny, {
                 source?: string | undefined;
                 doi?: string | undefined;
                 title?: string | undefined;
                 paperId?: string | undefined;
+                article_type?: "other" | "unknown" | "research" | "case_report" | "review" | "guideline" | "letter" | "editorial" | "news" | "correction" | "retracted" | undefined;
                 savePath?: string | undefined;
             }, {
                 source?: string | undefined;
                 doi?: string | undefined;
                 title?: string | undefined;
                 paperId?: string | undefined;
+                article_type?: unknown;
                 savePath?: string | undefined;
             }>, {
                 source?: string | undefined;
                 doi?: string | undefined;
                 title?: string | undefined;
                 paperId?: string | undefined;
+                article_type?: "other" | "unknown" | "research" | "case_report" | "review" | "guideline" | "letter" | "editorial" | "news" | "correction" | "retracted" | undefined;
                 savePath?: string | undefined;
             }, {
                 source?: string | undefined;
                 doi?: string | undefined;
                 title?: string | undefined;
                 paperId?: string | undefined;
+                article_type?: unknown;
                 savePath?: string | undefined;
             }>, "many">>>;
             resume: import("zod").ZodOptional<import("zod").ZodString>;
@@ -842,6 +847,7 @@ export declare const DOWNLOAD_TOOL_DEFINITIONS: {
                 doi?: string | undefined;
                 title?: string | undefined;
                 paperId?: string | undefined;
+                article_type?: "other" | "unknown" | "research" | "case_report" | "review" | "guideline" | "letter" | "editorial" | "news" | "correction" | "retracted" | undefined;
                 savePath?: string | undefined;
             }[];
             useEntitledAccess: boolean;
@@ -864,6 +870,7 @@ export declare const DOWNLOAD_TOOL_DEFINITIONS: {
                 doi?: string | undefined;
                 title?: string | undefined;
                 paperId?: string | undefined;
+                article_type?: unknown;
                 savePath?: string | undefined;
             }[] | undefined;
             savePath?: string | undefined;
@@ -878,6 +885,7 @@ export declare const DOWNLOAD_TOOL_DEFINITIONS: {
                 doi?: string | undefined;
                 title?: string | undefined;
                 paperId?: string | undefined;
+                article_type?: "other" | "unknown" | "research" | "case_report" | "review" | "guideline" | "letter" | "editorial" | "news" | "correction" | "retracted" | undefined;
                 savePath?: string | undefined;
             }[];
             useEntitledAccess: boolean;
@@ -900,6 +908,7 @@ export declare const DOWNLOAD_TOOL_DEFINITIONS: {
                 doi?: string | undefined;
                 title?: string | undefined;
                 paperId?: string | undefined;
+                article_type?: unknown;
                 savePath?: string | undefined;
             }[] | undefined;
             savePath?: string | undefined;
@@ -914,6 +923,7 @@ export declare const DOWNLOAD_TOOL_DEFINITIONS: {
                 doi?: string | undefined;
                 title?: string | undefined;
                 paperId?: string | undefined;
+                article_type?: "other" | "unknown" | "research" | "case_report" | "review" | "guideline" | "letter" | "editorial" | "news" | "correction" | "retracted" | undefined;
                 savePath?: string | undefined;
             }[];
             useEntitledAccess: boolean;
@@ -939,6 +949,7 @@ export declare const DOWNLOAD_TOOL_DEFINITIONS: {
                 doi?: string | undefined;
                 title?: string | undefined;
                 paperId?: string | undefined;
+                article_type?: unknown;
                 savePath?: string | undefined;
             }[] | undefined;
             savePath?: string | undefined;

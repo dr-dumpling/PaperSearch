@@ -41,6 +41,14 @@ export declare class SchoolBackendClient implements SchoolBackend {
      * it would not while the command runs, so no later download of this client starts it again (record 732).
      */
     private chromeBlocked;
+    /**
+     * A batch's download found the profile held and could not free it (another download on it, or a browser of this
+     * command's that would not end): the batch's later papers are not tried this way (PROFILE_BUSY_UNTRIED) but left for
+     * 接着下, instead of each failing at once as 浏览器被占用 (52 papers in four minutes, 2026-12-12).
+     */
+    private profileStuck;
+    /** Said once a command: the lock's file could not be deleted (the environment refused it). */
+    private lockLeftNoted;
     withBatchSession<T>(run: (backend: SchoolBackend) => Promise<T>): Promise<T>;
     /** The executable a new backend process runs. */
     private get command();
@@ -116,8 +124,28 @@ export declare const DOWNLOAD_LOCK_FILE = ".paper-search-download.lock";
  * Take the profile's download lock, or throw (``EEXIST`` while another process
  * holds it). A lock is reclaimed only when its owner has exited and no browser
  * still holds a profile: the browser may outlive the process that started it.
+ * This process's own lock, let go of but its file left (``releaseDownloadLock``),
+ * is taken again once no browser holds the profile. A stale lock whose file cannot
+ * be deleted is written over.
  */
 export declare function takeDownloadLock(profileDir: string): string;
+/**
+ * Let go of the profile's download lock: its file deleted, true; false when the file is left (the environment refused
+ * to delete it, WorkBuddy 2026-12-12), which this process takes again and a later one finds its owner gone.
+ */
+export declare function releaseDownloadLock(lockPath: string): boolean;
+/**
+ * Before this process takes the lock it let go of: a browser of its own still on the profile ended
+ * (``endLeftoverBrowser``). Nothing when the lock is another process's or not on disk.
+ */
+export declare function endOwnLeftoverBrowser(profileDir: string): Promise<void>;
+/**
+ * The download browser left on the profile after its backend has gone: given a moment to quit by itself, then ended,
+ * but only a process whose command line names this profile's directory (``ps``; where that cannot be read, nothing is
+ * ended). True when no browser holds the profile afterwards. Chrome's ``SingletonLock`` names the holder on macOS and
+ * Linux; on Windows nothing is found and nothing is ended.
+ */
+export declare function endLeftoverBrowser(profileDir: string, graceMs?: number): Promise<boolean>;
 /**
  * True when the lock's recorded owner process no longer exists and no
  * browser profile under ``profileDir/browser_profiles`` is held by a live

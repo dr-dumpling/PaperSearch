@@ -11,10 +11,11 @@ The channels, in order: the PDF a login already opened (``pdf_already_open``), t
 from __future__ import annotations
 
 import base64
+import re
 import time
 from types import SimpleNamespace
 from typing import Any
-from urllib.parse import urljoin
+from urllib.parse import unquote, urljoin
 
 from ...browser import watchdog
 from ..batch_common import _IP_BLOCK_STATUS_CODES, DownloadResult, goto_retrying, pump_until
@@ -41,6 +42,15 @@ STREAM_PDF_BYTES = 2 * 1024 * 1024
 STREAM_PIECE_BYTES = 256 * 1024
 # How long a piece may take before the read counts as stalled.
 STREAM_STALL_SEC = 45
+# A PDF whose size is given has the time its size takes at this rate, at the least (0.25 MB/s): a piece that stalls
+# while the rest is still to come waits as long as the rest would take, not STREAM_STALL_SEC alone. Nature's 69 MB PDF,
+# read beside another window's 40 MB one in the same browser, waited 50 s on one piece and the step's time ran out
+# (原因不明; alone, 24.5 s, 2026-12-12).
+STREAM_MIN_RATE = 256 * 1024
+# A PDF this large is read one at a time per browser: another window's large PDF waits until it has come, at most
+# LARGE_PDF_WAIT_SEC (then read beside it); smaller files are never held.
+LARGE_PDF_BYTES = 30 * 1024 * 1024
+LARGE_PDF_WAIT_SEC = 180
 
 
 def _content_length(headers: dict[str, str]) -> int:
@@ -178,6 +188,8 @@ class PdfCapture:
             self.wait_for_read()
             if self.captured["bytes"] or self.captured["block_reason"]:
                 return self.captured["bytes"], str(self.captured["url"]), self.captured["block_reason"]
+            if self.store_missing_shown():
+                return None, str(getattr(self.page, "url", "") or ""), None
             if self.step.article.paper.capture.fallback_pdf is not fallback:
                 # The article's own PDF link gave a PDF naming neither DOI nor title.
                 # The page's other addresses give the same file (Science's reader and
@@ -294,6 +306,13 @@ class PdfCapture:
                     return None, "", self.captured["block_reason"]
                 if not self.captured["bytes"] and self.step.pdf_step_hit_wall(self.page, self.result):
                     return None, "", None
+                if response is not None and not self.captured["bytes"] and self.step.article.pdf.missing_in_store(response):
+                    # The publisher's file store has no file there (Nature's news and video items): nothing to wait
+                    # for at that address. At the article's own PDF address, no PDF anywhere (pdf_not_offered).
+                    self.rejected_pdf_urls.add(pdf_url)
+                    if self.missing_at_publisher(pdf_url):
+                        return None, str(getattr(self.page, "url", "") or ""), None
+                    continue
                 if response is not None and not self.captured["bytes"]:
                     response_url = str(getattr(response, "url", "") or "")
                     if self.step.article.pdf.is_partial_pdf_response(response) or self.step.article.pdf.should_defer_response_body(response_url):
@@ -373,6 +392,32 @@ class PdfCapture:
                 if block_reason and not self.captured["block_reason"]:
                     self.captured["block_reason"] = block_reason
         return None
+
+    def missing_at_publisher(self, url: str, *, clicked: bool = False) -> bool:
+        """The publisher's file store has no file at ``url`` (a 404 NoSuchKey): recorded; True at the article's own PDF
+        (the page's PDF control clicked, its citation PDF, the publisher's PDF address for it, an address naming its
+        DOI), where it means no PDF for anyone (``ArticleDownload`` ends it as pdf_not_offered, no school's login)."""
+        plain = url.split("#", 1)[0].split("?", 1)[0]
+        own = (clicked or plain in self.metadata_pdf_urls or bool(self.doi) and self.doi.lower() in unquote(url).lower()
+               or self.step.article.pdf.article_pdf_url_matches(url, self.doi, **self.article_options))
+        self.step.article.events.event(self.result, "pdf_missing_at_publisher",
+                                       f"{'the article PDF address' if own else 'a PDF address'}: 404, no such file in the "
+                                       f"publisher's store | {url[:200]}")
+        if own:
+            self.result._pdf_not_at_publisher = url
+        return own
+
+    # A file store's not-found page as the tab shows it (its XML as text).
+    _STORE_MISSING_TEXT = re.compile(r"NoSuchKey|NoSuchObject|BlobNotFound|The specified (?:key|blob) does not exist")
+
+    def store_missing_shown(self) -> bool:
+        """After the click: the tab answered 404 with the file store's not-found page at the article's PDF address."""
+        nav = self.captured.get("nav") or {}
+        if self.captured["bytes"] or nav.get("status") != 404 or not nav.get("url"):
+            return False
+        if not self._STORE_MISSING_TEXT.search(self.step.webpage.controls.body_text(self.page, 4_000)):
+            return False
+        return self.missing_at_publisher(str(nav["url"]), clicked=True)
 
     def wait_for_read(self) -> None:
         # The PDF is arriving: nothing else is tried meanwhile (the page fetching its own

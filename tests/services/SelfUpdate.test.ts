@@ -67,7 +67,7 @@ describe("PaperSearch's own update", () => {
       asked.push({ url, auth: config.headers.Authorization });
       return { data: JSON.stringify({ version: "0.7.2-preview.5" }) };
     }) as never;
-    const result = await checkSelf({ current: "0.7.2-preview.4", source, env: { GH_TOKEN: "t0ken" }, get });
+    const result = await checkSelf({ current: "0.7.2-preview.4", source, env: { GH_TOKEN: "t0ken" }, get, queryNpm: async () => "0.7.1" });
     expect(result).toMatchObject({ ok: true, source: "github", latest: "0.7.2-preview.5", update: true,
       releaseNotesUrl: "https://github.com/dr-dumpling/PaperSearch/releases" });
     expect(asked).toEqual([{ url: "https://api.github.com/repos/o/r/contents/package.json?ref=main", auth: "Bearer t0ken" }]);
@@ -85,6 +85,25 @@ describe("PaperSearch's own update", () => {
     expect(await installSelf({ ok: true, source: "github", current: "0.7.2-preview.4", latest: "0.7.2-preview.5", update: true, releaseNotesUrl: "" },
       { source, githubToken: "", ghStatus: () => shut, run: () => { throw new Error("no install"); } }))
       .toMatchObject({ ok: false, code: "github_login_unreadable" });
+  });
+
+  // A private install's newest version (2026-12-12: `update check` said 0.9.1, its repository's package.json, with 0.9.3
+  // released): the newest release, npm's or the repository's; what it updates to is the repository's.
+  it("gives a private install the newest release beside its repository's version, and a test build as newer", async () => {
+    const source = { kind: "github" as const, owner: "o", repo: "r", branch: "main" };
+    const repoAt = (version: string) => (async () => ({ data: JSON.stringify({ version }) })) as never;
+    const npm = async () => "0.9.3";
+    expect(await checkSelf({ current: "0.9.4-mac54", source, githubToken: "t", get: repoAt("0.9.1"), queryNpm: npm }))
+      .toMatchObject({ ok: true, latest: "0.9.3", update: false, status: "newer_than_registry" });
+    const behind = await checkSelf({ current: "0.9.2", source, githubToken: "t", get: repoAt("0.9.1"), queryNpm: npm });
+    expect(behind).toMatchObject({ ok: true, latest: "0.9.3", offered: "0.9.1", update: false, status: "update_available" });
+    expect((behind as { message?: string }).message).toBe("最新版本还没有推送到这个安装更新所用的仓库，推送后才能更新");
+    expect(await checkSelf({ current: "0.9.3", source, githubToken: "t", get: repoAt("0.9.4-preview.1"), queryNpm: npm }))
+      .toMatchObject({ ok: true, latest: "0.9.4-preview.1", update: true, status: "update_available" });
+    expect(await checkSelf({ current: "0.9.0", source, githubToken: "t", get: repoAt("0.9.1"), queryNpm: async () => { throw new Error("down"); } }))
+      .toMatchObject({ ok: true, latest: "0.9.1", update: true, status: "update_available" });
+    expect(await checkSelf({ current: "0.9.4-mac54", source: { kind: "npm" }, queryNpm: npm }))
+      .toMatchObject({ ok: true, latest: "0.9.3", update: false, status: "newer_than_registry" });
   });
 
   it("installs with the npm beside node: npm's release by its version, the repository's tarball as a file", async () => {

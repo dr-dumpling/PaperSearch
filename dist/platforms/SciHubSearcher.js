@@ -10,6 +10,10 @@ import { PaperSource } from './PaperSource.js';
 import { PaperFactory } from '../models/Paper.js';
 import { logDebug, logWarn } from '../utils/Logger.js';
 import { TIMEOUTS } from '../config/constants.js';
+/** Sci-Hub's own page for a paper it does not have. */
+const SCIHUB_ABSENT = /article not found|статья не найдена|doesn['’]t have the requested document/i;
+/** A bot check or a Cloudflare page instead of the paper's. */
+const SCIHUB_CHECK = /robot|робот|captcha|just a moment|checking your browser|challenge-platform/i;
 export class SciHubSearcher extends PaperSource {
     mirrorSites;
     currentMirrorIndex = 0;
@@ -144,45 +148,23 @@ export class SciHubSearcher extends PaperSource {
         return workingMirror.url;
     }
     /**
-     * 标记镜像站点失败并切换到下一个
-     */
-    async markMirrorFailed(mirrorUrl) {
-        const mirrorIndex = this.mirrorSites.findIndex(m => m.url === mirrorUrl);
-        if (mirrorIndex !== -1) {
-            this.mirrorSites[mirrorIndex].failureCount++;
-            if (this.mirrorSites[mirrorIndex].failureCount >= 3) {
-                this.mirrorSites[mirrorIndex].isWorking = false;
-                logDebug(`Mirror ${mirrorUrl} marked as failed after multiple attempts`);
-            }
-        }
-        // 尝试下一个镜像
-        const nextWorkingMirror = this.mirrorSites.find((m, idx) => idx > mirrorIndex && m.isWorking);
-        if (nextWorkingMirror) {
-            return nextWorkingMirror.url;
-        }
-        // 如果没有更多镜像，重新检测健康状态
-        await this.checkMirrorHealth();
-        return this.getCurrentMirror();
-    }
-    /**
      * 通过 DOI 或 URL 搜索论文
      */
     async search(query, options) {
         // Sci-Hub 主要通过 DOI 或直接 URL 工作
         // 如果输入不是 DOI 或 URL，返回空结果
+        // Said, not an empty list (2026-12-12): words were never looked up.
         if (!this.isValidDOIOrURL(query)) {
-            return [];
+            throw new Error('sci-hub: it looks a paper up by its DOI or URL and has no search by words');
         }
         try {
             const paperInfo = await this.fetchPaperInfo(query);
-            if (paperInfo) {
-                return [paperInfo];
-            }
+            return paperInfo ? [paperInfo] : [];
         }
         catch (error) {
-            logDebug('Sci-Hub search error:', error);
+            // Every mirror failed: said, not "nothing found" (2026-12-12).
+            this.handleHttpError(error, 'search');
         }
-        return [];
     }
     /**
      * 验证输入是否为有效的 DOI 或 URL
@@ -202,11 +184,25 @@ export class SciHubSearcher extends PaperSource {
      * 从 Sci-Hub 获取论文信息
      */
     async fetchPaperInfo(doiOrUrl) {
+        // Every working mirror in turn, each once: a mirror answers with a bot check or a Cloudflare page now and then
+        // (sci-hub.ru, 2026-12-12), and three tries in the mirrors' order of speed made the same DOI found one minute and
+        // "not found" the next. Not found only when a mirror says so; when none answers, why each failed.
         let currentMirror = await this.getCurrentMirror();
-        let retries = 0;
+        const asked = new Set();
+        const failed = [];
+        const host = (mirror) => mirror.replace(/^https?:\/\//, '');
+        const next = (mirror, why) => {
+            failed.push(`${host(mirror)}: ${why}`);
+            const site = this.mirrorSites.find(m => m.url === mirror);
+            if (site && ++site.failureCount >= 3)
+                site.isWorking = false;
+            return this.mirrorSites.find(m => m.isWorking && !asked.has(m.url))?.url;
+        };
         // 清理 DOI 格式
         const cleanedQuery = doiOrUrl.replace(/^doi:\s*/i, '');
-        while (retries < this.maxRetries) {
+        while (currentMirror && !asked.has(currentMirror)) {
+            asked.add(currentMirror);
+            const mirror = currentMirror;
             try {
                 const searchUrl = `${currentMirror}/${cleanedQuery}`;
                 logDebug(`Searching on ${currentMirror} for: ${cleanedQuery}`);
@@ -217,9 +213,16 @@ export class SciHubSearcher extends PaperSource {
                     const pdfFrame = $('#pdf');
                     const pdfEmbed = $('embed[type="application/pdf"]');
                     const pdfIframe = $('iframe[src*=".pdf"]');
+                    // The page's own citation tag and the <object> showing the PDF first: Sci-Hub's pages moved to them, none of
+                    // the older places below matched, and every DOI came back as not found (10.1038/nature12373, 2026-12-12).
+                    const pdfMeta = $('meta[name="citation_pdf_url"]').attr('content') || '';
+                    const pdfObject = $('object[type="application/pdf"]').attr('data') || '';
                     let pdfUrl = '';
                     // 尝试多种方式获取 PDF URL
-                    if (pdfFrame.length > 0) {
+                    if (pdfMeta || pdfObject) {
+                        pdfUrl = (pdfMeta || pdfObject).replace(/#.*$/, '');
+                    }
+                    else if (pdfFrame.length > 0) {
                         pdfUrl = pdfFrame.attr('src') || '';
                     }
                     else if (pdfEmbed.length > 0) {
@@ -250,8 +253,9 @@ export class SciHubSearcher extends PaperSource {
                     }
                     if (pdfUrl) {
                         // 提取标题（尝试从页面标题或 citation 信息获取）
-                        let title = $('title').text();
-                        const citation = $('#citation').text();
+                        const metaTitle = $('meta[name="citation_title"]').attr('content') || '';
+                        let title = metaTitle || $('title').text().replace(/^Sci-Hub\.\s*/, '');
+                        const citation = metaTitle ? '' : $('#citation').text();
                         if (citation) {
                             // 从引用信息中提取标题
                             const titleMatch = citation.match(/([^.]+)\./);
@@ -282,24 +286,25 @@ export class SciHubSearcher extends PaperSource {
                         });
                     }
                     else {
-                        logDebug(`Paper not found on ${currentMirror}`);
-                        currentMirror = await this.markMirrorFailed(currentMirror);
-                        retries++;
+                        const page = String(response.data || '');
+                        // Its own page for a paper it does not have: the mirrors share one library.
+                        if (SCIHUB_ABSENT.test(page))
+                            return null;
+                        logDebug(`No PDF on ${currentMirror}'s page`);
+                        currentMirror = next(mirror, SCIHUB_CHECK.test(page) ? 'bot check' : 'no PDF on its page');
                     }
                 }
                 else {
                     logDebug(`Unexpected status ${response.status} from ${currentMirror}`);
-                    currentMirror = await this.markMirrorFailed(currentMirror);
-                    retries++;
+                    currentMirror = next(mirror, `HTTP ${response.status}`);
                 }
             }
             catch (error) {
                 logDebug(`Error fetching from ${currentMirror}:`, error.message);
-                currentMirror = await this.markMirrorFailed(currentMirror);
-                retries++;
+                currentMirror = next(mirror, error?.code || error?.message || 'no answer');
             }
         }
-        return null;
+        throw new Error(`no Sci-Hub mirror answered (${failed.join('; ')})`);
     }
     /**
      * 下载 PDF 文件

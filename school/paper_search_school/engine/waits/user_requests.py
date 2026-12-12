@@ -240,13 +240,19 @@ class UserRequests:
         if ((document.body?.innerText || '').trim().length > longest) return '';
         const shown = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el);
             return r.width >= 12 && r.height >= 12 && s.visibility !== 'hidden' && s.display !== 'none'; };
-        const control = [...document.querySelectorAll(
+        // A control's words: its text, label or title, its value only when it says something (Elsevier's button
+        // value "true" was said as the page's control, 2026-12-12).
+        const words = el => [el.innerText, el.getAttribute('aria-label'), el.title, el.value]
+            .map(t => (t || '').replace(/\s+/g, ' ').trim()).find(t => t && !/^(true|false|on|off|\d+)$/i.test(t)) || '';
+        const controls = [...document.querySelectorAll(
             'input[type=checkbox], [role=checkbox], iframe, canvas, button, [role=button], input[type=submit]')]
-            .find(el => shown(el) && (el.tagName !== 'IFRAME' || el.getBoundingClientRect().height >= 30));
+            .filter(el => shown(el) && (el.tagName !== 'IFRAME' || el.getBoundingClientRect().height >= 30));
+        const control = controls.find(el => words(el)) || controls[0];
         if (!control) return '';
         const kind = control.getAttribute('role') || control.tagName.toLowerCase();
-        const label = (control.innerText || control.value || control.getAttribute('aria-label') || control.title || '').trim();
-        return (kind + (label ? ' "' + label.slice(0, 40) + '"' : '')).slice(0, 80);
+        const label = words(control);
+        const page = (document.title || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+        return (kind + (label ? ' "' + label.slice(0, 40) + '"' : '') + (page ? ' on "' + page + '"' : '')).slice(0, 120);
     }"""
 
     def _remind_on_unknown_page(self, activity: PageActivity, result: DownloadResult) -> None:
@@ -284,6 +290,8 @@ class UserRequests:
         if isinstance(control, str) and control:
             self.article.events.event(result, "unknown_page_attention", f"{control} @ {url[:160]}")
             activity.remind(self.UNKNOWN_PAGE_NOTICE)
+            # The user asked to look now: the page's own wait counts from here (WaitDeadlines.page_wait_over).
+            result._user_reminded_at = time.time()
 
     def _show_download_browser(self, page: Any, result: DownloadResult) -> None:
         """Focus the existing task page only after the user requests it."""

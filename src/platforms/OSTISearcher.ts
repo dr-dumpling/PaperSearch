@@ -5,7 +5,7 @@
  */
 
 import { Paper, PaperFactory } from '../models/Paper.js';
-import { SearchOptions, hasAuthor, withSearchInfo } from './PaperSource.js';
+import { SearchOptions, dayRange, hasAuthor, withSearchInfo } from './PaperSource.js';
 import { MetadataOnlySource } from './MetadataOnlySource.js';
 
 interface OstiLink {
@@ -41,11 +41,11 @@ export class OSTISearcher extends MetadataOnlySource {
     try {
       const maxResults = Math.min(options.maxResults || 10, 100);
       const params: Record<string, unknown> = { q: query, rows: maxResults, page: 1 };
-      const years = MetadataOnlySource.years(options.year);
-      if (years) {
-        params.publication_date_start = `01/01/${years[0]}`;
-        params.publication_date_end = `12/31/${years[1]}`;
-      }
+      // The years and a date window, as one range of days (dayRange): OSTI takes days, written MM/DD/YYYY.
+      const days = dayRange(options);
+      const us = (day: string) => `${day.slice(5, 7)}/${day.slice(8, 10)}/${day.slice(0, 4)}`;
+      if (days.from) params.publication_date_start = us(days.from);
+      if (days.to) params.publication_date_end = us(days.to);
       if (options.author) params.author = options.author;
 
       const { data, headers } = await this.getJson<OstiRecord[]>('/records', params, 'OSTI search');
@@ -84,6 +84,7 @@ export class OSTISearcher extends MetadataOnlySource {
       issue: record.journal_issue || undefined,
       year: publishedDate ? publishedDate.getUTCFullYear() : undefined,
       keywords: record.subjects || [],
+      publicationTypes: record.product_type ? [record.product_type] : [],
       extra: {
         productType: record.product_type || '',
         reportNumber: record.report_number || '',

@@ -191,3 +191,10 @@ class WaitDeadlines:
         if self.webpage.kinds.users_login_step(page):
             return False, now
         return now - outside_since >= self.page_wait_sec, outside_since
+
+    def reminded_lately(self, result: DownloadResult) -> bool:
+        """The user was reminded to look at the page (``_user_reminded_at``) less than a page wait ago: the page's wait
+        then counts from the reminder, a whole one (a chooser whose search listed nothing left the user 25 s of its
+        minute, Elsevier 2026-12-12; as record 722 gave a rejected password a whole login wait)."""
+        reminded = float(getattr(result, "_user_reminded_at", 0.0) or 0.0)
+        return reminded > 0 and time.time() - reminded < self.page_wait_sec

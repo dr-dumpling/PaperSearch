@@ -6,8 +6,8 @@ import axios from 'axios';
 import { arxivPdfUrl } from '../infrastructure/arxiv.js';
 import * as fs from 'fs';
 import * as path from 'path';
-import { PaperFactory } from '../models/Paper.js';
-import { PaperSource } from './PaperSource.js';
+import { PaperFactory, partialDate } from '../models/Paper.js';
+import { PaperSource, dayRange, orderPool, relevancePool, withSearchInfo } from './PaperSource.js';
 import { RateLimiter } from '../infrastructure/rate-limit/RateLimiter.js';
 import { ErrorHandler } from '../infrastructure/http/ErrorHandler.js';
 import { RequestCache } from '../infrastructure/cache/RequestCache.js';
@@ -64,7 +64,7 @@ export class SemanticScholarSearcher extends PaperSource {
             fullText: false, // 只有部分PDF
             citations: true, // 提供引用统计
             requiresApiKey: false, // 免费API可用，但有限制
-            supportedOptions: ['maxResults', 'year', 'fieldsOfStudy', 'sortBy']
+            supportedOptions: ['maxResults', 'year', 'fieldsOfStudy', 'sortBy', 'sortOrder']
         };
     }
     /**
@@ -83,9 +83,13 @@ export class SemanticScholarSearcher extends PaperSource {
         }
         await this.rateLimiter.waitForPermission();
         try {
+            // The newest or the most cited of its top papers by relevance, ordered here (as Crossref's): its search has no
+            // order of its own, and `--sort-by` was taken and not applied (2026-12-12).
+            const ordered = options.sortBy === 'date' || options.sortBy === 'citations' ? options.sortBy : undefined;
+            const maxResults = Math.min(options.maxResults || 10, 100); // API限制最大100
             const params = {
                 query: query,
-                limit: Math.min(options.maxResults || 10, 100), // API限制最大100
+                limit: ordered ? relevancePool(maxResults) : maxResults,
                 fields: [
                     'paperId', 'title', 'abstract', 'venue', 'year',
                     'referenceCount', 'citationCount', 'influentialCitationCount',
@@ -94,8 +98,12 @@ export class SemanticScholarSearcher extends PaperSource {
                     'externalIds', 'url'
                 ].join(',')
             };
-            // 添加年份过滤
-            if (options.year) {
+            // The date window (with the years, one range of days) as its publication date or year; else the years.
+            if (options.dateFrom || options.dateTo) {
+                const days = dayRange(options);
+                params.publicationDateOrYear = `${days.from ?? ''}:${days.to ?? ''}`;
+            }
+            else if (options.year) {
                 params.year = options.year;
             }
             // 添加研究领域过滤
@@ -127,7 +135,10 @@ export class SemanticScholarSearcher extends PaperSource {
                 // Convert non-throwing 4xx response to unified error handling
                 this.handleHttpError({ response, config: response.config }, 'search');
             }
-            const papers = this.parseSearchResponse(response.data);
+            const found = this.parseSearchResponse(response.data);
+            const papers = ordered
+                ? withSearchInfo(orderPool(found, ordered, options.sortOrder === 'asc').slice(0, maxResults), { pool: found.length })
+                : found;
             logDebug(`Semantic Scholar Parsed ${papers.length} papers`);
             // Cache results
             const cacheKey = this.cache.generateKey('semantic', query, options);
@@ -368,7 +379,7 @@ export class SemanticScholarSearcher extends PaperSource {
             // 提取发表日期
             const publishedDate = item.publicationDate ?
                 this.parseDate(item.publicationDate) :
-                (item.year ? new Date(Date.UTC(item.year, 0, 1)) : null);
+                (item.year ? partialDate(item.year) : null);
             // 提取PDF URL
             let pdfUrl = '';
             if (item.openAccessPdf?.url) {
@@ -406,6 +417,7 @@ export class SemanticScholarSearcher extends PaperSource {
                 volume: item.journal?.volume || undefined,
                 pages: item.journal?.pages || undefined,
                 year: item.year,
+                publicationTypes: item.publicationTypes || [],
                 extra: {
                     semanticScholarId: item.paperId,
                     referenceCount: item.referenceCount || 0,

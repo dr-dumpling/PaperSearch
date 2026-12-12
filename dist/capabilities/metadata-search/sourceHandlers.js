@@ -1,45 +1,49 @@
 /** What each search source's own tool does (search_arxiv …): its search, and the answer the tool gives. */
 import { runDownloadFolder } from "../../config/ConfigService.js";
 import { PaperFactory } from "../../models/Paper.js";
+import { dateWindowOf, searchInWindow } from "./handler.js";
 import { isPlatformAlias } from "../../registry/platformMetadata.js";
 import { jsonTextResponse } from "../../registry/tools.js";
 export const SOURCE_HANDLERS = {
     search_arxiv: async (args, searchers) => {
         const { query, maxResults, category, author, year, sortBy, sortOrder } = args;
-        const results = await searchers.arxiv.search(query, {
+        const { papers: results, note } = await searchInWindow("arxiv", searchers.arxiv, query, {
             maxResults,
             category,
             author,
             year,
             sortBy,
             sortOrder,
+            ...dateWindowOf(args),
         });
-        return jsonTextResponse(`Found ${results.length} arXiv papers.\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
+        return jsonTextResponse(`Found ${results.length} arXiv papers.${note}\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
     },
     search_webofscience: async (args, searchers) => {
         const { query, maxResults, year, author, journal, sortBy, sortOrder } = args;
         if (!process.env.WOS_API_KEY) {
             throw new Error("Web of Science API key not configured. Please set WOS_API_KEY environment variable.");
         }
-        const results = await searchers.webofscience.search(query, {
+        const { papers: results, note } = await searchInWindow("webofscience", searchers.webofscience, query, {
             maxResults,
             year,
             author,
             journal,
             sortBy,
             sortOrder,
+            ...dateWindowOf(args),
         });
-        return jsonTextResponse(`Found ${results.length} Web of Science papers.\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
+        return jsonTextResponse(`Found ${results.length} Web of Science papers.${note}\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
     },
     search_pubmed: async (args, searchers) => {
         const { query, maxResults, year, author, journal, publicationType, sortBy, } = args;
-        const results = await searchers.pubmed.search(query, {
+        const { papers: results, note } = await searchInWindow("pubmed", searchers.pubmed, query, {
             maxResults,
             year,
             author,
             journal,
             publicationType,
             sortBy,
+            ...dateWindowOf(args),
         });
         const rateStatus = searchers.pubmed.getRateLimiterStatus();
         const apiKeyStatus = searchers.pubmed.hasApiKey()
@@ -48,32 +52,35 @@ export const SOURCE_HANDLERS = {
         const rateLimit = searchers.pubmed.hasApiKey()
             ? "10 requests/second"
             : "3 requests/second";
-        return jsonTextResponse(`Found ${results.length} PubMed papers.\n\nAPI Status: ${apiKeyStatus} (${rateLimit})\nRate Limiter: ${rateStatus.availableTokens}/${rateStatus.maxTokens} tokens available\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
+        return jsonTextResponse(`Found ${results.length} PubMed papers.${note}\n\nAPI Status: ${apiKeyStatus} (${rateLimit})\nRate Limiter: ${rateStatus.availableTokens}/${rateStatus.maxTokens} tokens available\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
     },
     search_biorxiv: async (args, searchers) => {
         const { query, maxResults, days, category } = args;
-        const results = await searchers.biorxiv.search(query, {
+        const { papers: results, note } = await searchInWindow("biorxiv", searchers.biorxiv, query, {
             maxResults,
             days,
             category,
+            ...dateWindowOf(args),
         });
-        return jsonTextResponse(`Found ${results.length} bioRxiv papers.\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
+        return jsonTextResponse(`Found ${results.length} bioRxiv papers.${note}\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
     },
     search_medrxiv: async (args, searchers) => {
         const { query, maxResults, days, category } = args;
-        const results = await searchers.medrxiv.search(query, {
+        const { papers: results, note } = await searchInWindow("medrxiv", searchers.medrxiv, query, {
             maxResults,
             days,
             category,
+            ...dateWindowOf(args),
         });
-        return jsonTextResponse(`Found ${results.length} medRxiv papers.\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
+        return jsonTextResponse(`Found ${results.length} medRxiv papers.${note}\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
     },
     search_semantic_scholar: async (args, searchers) => {
         const { query, maxResults, year, fieldsOfStudy } = args;
-        const results = await searchers.semantic.search(query, {
+        const { papers: results, note } = await searchInWindow("semantic", searchers.semantic, query, {
             maxResults,
             year,
             fieldsOfStudy,
+            ...dateWindowOf(args),
         });
         const rateStatus = searchers.semantic.getRateLimiterStatus();
         const apiKeyStatus = searchers.semantic.hasApiKey()
@@ -82,25 +89,27 @@ export const SOURCE_HANDLERS = {
         const rateLimit = searchers.semantic.hasApiKey()
             ? "200 requests/minute"
             : "20 requests/minute";
-        return jsonTextResponse(`Found ${results.length} Semantic Scholar papers.\n\nAPI Status: ${apiKeyStatus} (${rateLimit})\nRate Limiter: ${rateStatus.availableTokens}/${rateStatus.maxTokens} tokens available\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
+        return jsonTextResponse(`Found ${results.length} Semantic Scholar papers.${note}\n\nAPI Status: ${apiKeyStatus} (${rateLimit})\nRate Limiter: ${rateStatus.availableTokens}/${rateStatus.maxTokens} tokens available\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
     },
     search_iacr: async (args, searchers) => {
         const { query, maxResults, fetchDetails } = args;
-        const results = await searchers.iacr.search(query, {
+        const { papers: results, note } = await searchInWindow("iacr", searchers.iacr, query, {
             maxResults,
             fetchDetails,
+            ...dateWindowOf(args),
         });
-        return jsonTextResponse(`Found ${results.length} IACR ePrint papers.\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
+        return jsonTextResponse(`Found ${results.length} IACR ePrint papers.${note}\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
     },
     search_google_scholar: async (args, searchers) => {
         const { query, maxResults, yearLow, yearHigh, author } = args;
-        const results = await searchers.googlescholar.search(query, {
+        const { papers: results, note } = await searchInWindow("googlescholar", searchers.googlescholar, query, {
             maxResults,
             yearLow,
             yearHigh,
             author,
+            ...dateWindowOf(args),
         });
-        return jsonTextResponse(`Found ${results.length} Google Scholar papers.\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
+        return jsonTextResponse(`Found ${results.length} Google Scholar papers.${note}\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
     },
     search_scihub: async (args, searchers) => {
         const { doiOrUrl, downloadPdf, savePath } = args;
@@ -184,21 +193,22 @@ export const SOURCE_HANDLERS = {
         if (!process.env.ELSEVIER_API_KEY) {
             throw new Error("Elsevier API key not configured. Please set ELSEVIER_API_KEY environment variable.");
         }
-        const results = await searchers.sciencedirect.search(query, {
+        const { papers: results, note } = await searchInWindow("sciencedirect", searchers.sciencedirect, query, {
             maxResults,
             year,
             author,
             journal,
             openAccess,
+            ...dateWindowOf(args),
         });
-        return jsonTextResponse(`Found ${results.length} ScienceDirect papers.\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
+        return jsonTextResponse(`Found ${results.length} ScienceDirect papers.${note}\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
     },
     search_springer: async (args, searchers) => {
         const { query, maxResults, year, author, journal, subject, openAccess, type, } = args;
         if (!process.env.SPRINGER_API_KEY) {
             throw new Error("Springer API key not configured. Please set SPRINGER_API_KEY environment variable.");
         }
-        const results = await searchers.springer.search(query, {
+        const { papers: results, note } = await searchInWindow("springer", searchers.springer, query, {
             maxResults,
             year,
             author,
@@ -206,15 +216,16 @@ export const SOURCE_HANDLERS = {
             subject,
             openAccess,
             type,
+            ...dateWindowOf(args),
         });
-        return jsonTextResponse(`Found ${results.length} Springer papers.\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
+        return jsonTextResponse(`Found ${results.length} Springer papers.${note}\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
     },
     search_scopus: async (args, searchers) => {
         const { query, maxResults, year, author, journal, affiliation, subject, openAccess, documentType, } = args;
         if (!process.env.ELSEVIER_API_KEY) {
             throw new Error("Elsevier API key not configured. Please set ELSEVIER_API_KEY environment variable.");
         }
-        const results = await searchers.scopus.search(query, {
+        const { papers: results, note } = await searchInWindow("scopus", searchers.scopus, query, {
             maxResults,
             year,
             author,
@@ -223,58 +234,81 @@ export const SOURCE_HANDLERS = {
             subject,
             openAccess,
             documentType,
+            ...dateWindowOf(args),
         });
-        return jsonTextResponse(`Found ${results.length} Scopus papers.\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
+        return jsonTextResponse(`Found ${results.length} Scopus papers.${note}\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
     },
     search_crossref: async (args, searchers) => {
-        const { query, maxResults, year, author, sortBy, sortOrder } = args;
-        const results = await searchers.crossref.search(query, {
+        const { query, maxResults, year, author, journal, sortBy, sortOrder } = args;
+        const { papers: results, note } = await searchInWindow("crossref", searchers.crossref, query, {
             maxResults,
             year,
             author,
+            journal,
             sortBy,
             sortOrder,
+            ...dateWindowOf(args),
         });
-        return jsonTextResponse(`Found ${results.length} Crossref papers.\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
+        return jsonTextResponse(`Found ${results.length} Crossref papers.${note}\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
     },
     search_openalex: async (args, searchers) => {
-        const { query, maxResults, year } = args;
-        const results = await searchers.openalex.search(query, {
+        const { query, maxResults, year, author, journal } = args;
+        const { papers: results, note } = await searchInWindow("openalex", searchers.openalex, query, {
             maxResults,
             year,
+            author,
+            journal,
+            ...dateWindowOf(args),
         });
-        return jsonTextResponse(`Found ${results.length} OpenAlex papers.\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
+        return jsonTextResponse(`Found ${results.length} OpenAlex papers.${note}\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
     },
     search_unpaywall: async (args, searchers) => {
         const { query, maxResults } = args;
-        const results = await searchers.unpaywall.search(query, { maxResults });
-        return jsonTextResponse(`Found ${results.length} Unpaywall record(s).\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
+        const { papers: results, note } = await searchInWindow("unpaywall", searchers.unpaywall, query, {
+            maxResults,
+            ...dateWindowOf(args),
+        });
+        return jsonTextResponse(`Found ${results.length} Unpaywall record(s).${note}\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
     },
     search_pmc: async (args, searchers) => {
-        const { query, maxResults, year } = args;
-        const results = await searchers.pmc.search(query, { maxResults, year });
-        return jsonTextResponse(`Found ${results.length} PMC papers.\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
-    },
-    search_europepmc: async (args, searchers) => {
-        const { query, maxResults, year } = args;
-        const results = await searchers.europepmc.search(query, {
+        const { query, maxResults, year, author, journal } = args;
+        const { papers: results, note } = await searchInWindow("pmc", searchers.pmc, query, {
             maxResults,
             year,
+            author,
+            journal,
+            ...dateWindowOf(args),
         });
-        return jsonTextResponse(`Found ${results.length} Europe PMC papers.\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
+        return jsonTextResponse(`Found ${results.length} PMC papers.${note}\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
+    },
+    search_europepmc: async (args, searchers) => {
+        const { query, maxResults, year, author, journal } = args;
+        const { papers: results, note } = await searchInWindow("europepmc", searchers.europepmc, query, {
+            maxResults,
+            year,
+            author,
+            journal,
+            ...dateWindowOf(args),
+        });
+        return jsonTextResponse(`Found ${results.length} Europe PMC papers.${note}\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
     },
     search_core: async (args, searchers) => {
         const { query, maxResults, year } = args;
-        const results = await searchers.core.search(query, { maxResults, year });
-        return jsonTextResponse(`Found ${results.length} CORE papers.\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
+        const { papers: results, note } = await searchInWindow("core", searchers.core, query, {
+            maxResults,
+            year,
+            ...dateWindowOf(args),
+        });
+        return jsonTextResponse(`Found ${results.length} CORE papers.${note}\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
     },
     search_openaire: async (args, searchers) => {
         const { query, maxResults, year } = args;
-        const results = await searchers.openaire.search(query, {
+        const { papers: results, note } = await searchInWindow("openaire", searchers.openaire, query, {
             maxResults,
             year,
+            ...dateWindowOf(args),
         });
-        return jsonTextResponse(`Found ${results.length} OpenAIRE papers.\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
+        return jsonTextResponse(`Found ${results.length} OpenAIRE papers.${note}\n\n${JSON.stringify(results.map((paper) => PaperFactory.toDict(paper)), null, 2)}`);
     },
 };
 //# sourceMappingURL=sourceHandlers.js.map

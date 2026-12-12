@@ -6,7 +6,7 @@
  */
 
 import { Paper, PaperFactory } from '../models/Paper.js';
-import { SearchOptions, hasAuthor, withSearchInfo } from './PaperSource.js';
+import { SearchOptions, dayRange, hasAuthor, withSearchInfo } from './PaperSource.js';
 import { MetadataOnlySource } from './MetadataOnlySource.js';
 import { RateLimiter } from '../infrastructure/rate-limit/RateLimiter.js';
 
@@ -37,7 +37,10 @@ export class DOAJSearcher extends MetadataOnlySource {
     try {
       const parts = [`(${query})`];
       const years = MetadataOnlySource.years(options.year);
-      if (years) parts.push(years[0] === years[1] ? `bibjson.year:${years[0]}` : `bibjson.year:[${years[0]} TO ${years[1]}]`);
+      // A date window (with the years, one range of days) by its publication date (`index.date`), else the years.
+      const days = options.dateFrom || options.dateTo ? dayRange(options) : undefined;
+      if (days) parts.push(`index.date:[${days.from ?? '*'} TO ${days.to ?? '*'}]`);
+      else if (years) parts.push(years[0] === years[1] ? `bibjson.year:${years[0]}` : `bibjson.year:[${years[0]} TO ${years[1]}]`);
       if (options.author) parts.push(`bibjson.author.name:"${options.author.replace(/"/g, '')}"`);
       await doajPace.waitForPermission();
       const { data } = await this.getJson<any>(
@@ -61,7 +64,8 @@ export class DOAJSearcher extends MetadataOnlySource {
     const title = this.cleanText(bib?.title || '');
     if (!id || !bib || !title) return null;
     const year = Number(bib.year);
-    const month = Number(bib.month);
+    // "03", "4" or "March": the name was read as no month, and the paper dated by its year alone.
+    const month = MetadataOnlySource.monthOf(bib.month);
     const doi = (bib.identifier || []).find(item => (item.type || '').toLowerCase() === 'doi')?.id || '';
     const pdf = (bib.link || []).find(link => /pdf/i.test(link.content_type || '') || /\.pdf($|[?#])/i.test(link.url || ''));
     const pages = bib.start_page ? (bib.end_page ? `${bib.start_page}-${bib.end_page}` : bib.start_page) : undefined;

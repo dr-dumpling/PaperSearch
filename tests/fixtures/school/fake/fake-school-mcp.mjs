@@ -220,6 +220,15 @@ if (
           }) }] };
         }
 
+        if (scenario.startsWith("batch_browser_closed") && args.identifier.endsWith("/stuck")
+            && (scenario.endsWith("_always") || !existsSync(`${logPath}.closed`))) {
+          // The download browser went away under the paper (closed or killed); once, or every time (_always).
+          writeFileSync(`${logPath}.closed`, "");
+          return { content: [{ type: "text", text: JSON.stringify({
+            success: false, identifier: args.identifier, error_type: "browser_closed", artifacts: { state: "browser_closed" },
+          }) }] };
+        }
+
         if (scenario === "batch_browser_driver_lost" && args.identifier.endsWith("/first")) {
           return { content: [{ type: "text", text: JSON.stringify({
             success: false, identifier: args.identifier, error_type: "browser_connection_lost",

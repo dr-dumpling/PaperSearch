@@ -13,6 +13,7 @@ import {
 import { picturesOf } from "../../infrastructure/runlog/RunLedger.js";
 import { CHALLENGE_TYPE_LABELS, CHROME_BLOCKED_HINT, CHROME_SANDBOX_BLOCKED, schoolReasonDetail, schoolShortReason, supplementShortReason }
   from "../../infrastructure/school/index.js";
+import { noPdfKind } from "../../models/articleType.js";
 
 /**
  * Failure summary from the run ledgers (ADR 0012): every failed institutional
@@ -50,6 +51,8 @@ export interface FailureGroup {
   code: string;
   /** The kind of verification that stopped these papers (a key of CHALLENGE_TYPE_LABELS), when recorded. */
   challengeType?: string;
+  /** pdf_not_offered: these papers' kind in a few words (新闻, 视频, …). */
+  kind?: string;
   count: number;
   /** no_access: the evidence of the first item. */
   evidence?: string;
@@ -112,6 +115,8 @@ export interface ExportFailure extends FailureItem {
   code: string;
   /** The kind of the last verification page the paper waited on (trace.challengeType), when recorded. */
   challengeType?: string;
+  /** pdf_not_offered: the paper's kind in a few words (its page's own types, or the batch item's article_type). */
+  kind?: string;
   failureClass: FailureClass;
   record?: string;
   /** part "supplements": the paper itself was saved (the batch counts it succeeded). */
@@ -196,6 +201,11 @@ export function selectFailures(root: string, query: FailureQuery = {}, options: 
         site: hostOf(detail.final_url) || hostOf(detail.article_url) || "-", code,
         ...(!part && typeof trace.challengeType === "string" && Object.hasOwn(CHALLENGE_TYPE_LABELS, trace.challengeType)
           ? { challengeType: trace.challengeType } : {}),
+        ...(!part && code === "pdf_transfer_timeout" && typeof trace.pdfSizeMb === "number" ? { kind: `${trace.pdfSizeMb} MB` } : {}),
+        ...(!part && code === "pdf_not_offered" && noPdfKind(typeof trace.pageKind === "string" ? trace.pageKind : undefined,
+          typeof item.articleType === "string" ? item.articleType : undefined)
+          ? { kind: noPdfKind(typeof trace.pageKind === "string" ? trace.pageKind : undefined,
+            typeof item.articleType === "string" ? item.articleType : undefined)!.label } : {}),
         ...(part ? { part } : {}),
         ...(paperSaved ? { paperSaved: true as const } : {}),
         ...(typeof diagnostic === "string" && diagnostic ? { diagnostic } : {}),
@@ -226,8 +236,8 @@ export function summarizeFailures(root: string, query: FailureQuery = {}): Failu
   const shortfalls = new Map<string, SupplementShortfallGroup>();
   let failed = 0;
   for (const paper of papers) {
-    const { failureClass, publisher, site, code, challengeType } = paper;
-    const key = [failureClass, publisher, site, code, challengeType ?? ""].join("\u0000");
+    const { failureClass, publisher, site, code, challengeType, kind } = paper;
+    const key = [failureClass, publisher, site, code, challengeType ?? "", kind ?? ""].join("\u0000");
     const entry: FailureItem = { doi: paper.doi, runId: paper.runId,
       ...(paper.evidence ? { evidence: paper.evidence } : {}),
       ...(paper.stoppedAt ? { stoppedAt: paper.stoppedAt } : {}),
@@ -249,7 +259,7 @@ export function summarizeFailures(root: string, query: FailureQuery = {}): Failu
     failed += 1;
     classes[failureClass] += 1;
     const group = groups.get(key) ?? { failureClass, publisher, site, code,
-      ...(challengeType ? { challengeType } : {}), count: 0, items: [] };
+      ...(challengeType ? { challengeType } : {}), ...(kind ? { kind } : {}), count: 0, items: [] };
     group.count += 1;
     if (!group.evidence && paper.evidence) group.evidence = paper.evidence;
     group.items.push(entry);
@@ -319,7 +329,7 @@ export function renderFailuresText(summary: FailureSummary, options: { all?: boo
     if (!groups.length) continue;
     lines.push("", `${FAILURE_CLASS_LABELS[failureClass]}  ${summary.classes[failureClass]}`);
     for (const group of groups) {
-      const kind = group.challengeType ? ` · ${CHALLENGE_TYPE_LABELS[group.challengeType]}` : "";
+      const kind = group.challengeType ? ` · ${CHALLENGE_TYPE_LABELS[group.challengeType]}` : group.kind ? ` · ${group.kind}` : "";
       lines.push(`  ${group.publisher} · ${group.site} · ${group.code}${kind}  ${group.count}`);
       if (failureClass === "no_access" && group.evidence) lines.push(`    依据：${group.evidence}`);
       if (failureClass !== "unexplained" && failureClass !== "unsupported") continue;

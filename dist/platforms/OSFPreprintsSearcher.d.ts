@@ -16,6 +16,12 @@ export declare class OSFPreprintsSearcher extends MetadataOnlySource {
     private readonly publisher?;
     /** `server`: one of OSF_SERVERS, or none for every OSF preprint. */
     constructor(id?: string);
+    /**
+     * The months (`2025-03`) or the years a search is kept to, as SHARE's dateCreated filter takes them (at most 80):
+     * a date window's months, with the years one range (dayRange); the years alone without a window. A window was
+     * applied only to the top papers by relevance before (2026-12-12).
+     */
+    static createdIn(options: SearchOptions, today?: string): string[];
     search(query: string, options?: SearchOptions): Promise<Paper[]>;
     private parseCard;
 }

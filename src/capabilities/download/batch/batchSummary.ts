@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute } from "node:path";
 import { sanitizeDoi } from "../../../infrastructure/security/SecurityUtils.js";
 import { classifyFailureCode } from "../../../infrastructure/runlog/failureClass.js";
-import { CHROME_BLOCKED_HINT, CHROME_SANDBOX_BLOCKED, schoolShortReason, supplementShortReason, unrecognisedVerification }
+import { CHROME_BLOCKED_HINT, CHROME_SANDBOX_BLOCKED, schoolShortReason, supplementShortReason, transferReason, unrecognisedVerification }
   from "../../../infrastructure/school/index.js";
 import type { SchoolBackend, SchoolBatchPaper, SchoolBatchResults } from "../../../infrastructure/school/index.js";
 import { supplementsMissing } from "../content/supplements/shortfall.js";
@@ -12,6 +12,7 @@ import { markdownPro } from "../content/markdown/pro.js";
 import type { DownloadBatchItemResult, DownloadBatchResult } from "./batchTypes.js";
 import { stoppedByUser, toReview } from "./itemOutcome.js";
 import type { DownloadWithFallbackOptions, DownloadWithFallbackResult } from "../types.js";
+import { noPdfKind, withKind } from "../../../models/articleType.js";
 
 /**
  * Where a saved main text came from, as the finished window names it: the two
@@ -333,7 +334,11 @@ export function failure(
     // No access with every saved school tried (没权限时换下一所学校, user 2026-11-21).
     // A verification the program does not know said as such (record 651).
     const reason = entitled.schools ? `${entitled.schools} 所学校都没有权限`
-      : unrecognisedVerification(entitled.code, entitled) ? "没认出的人机验证" : schoolShortReason(entitled.code);
+      : unrecognisedVerification(entitled.code, entitled) ? "没认出的人机验证"
+      // No PDF on the site, said with the paper's kind when known: 网站没有 PDF（新闻） (2026-12-12).
+      : entitled.code === "pdf_not_offered" ? withKind(schoolShortReason(entitled.code), noPdfKind(entitled.pageKind, item.articleType))
+      : entitled.code === "pdf_transfer_timeout" ? transferReason(entitled.pdfSizeMb)
+      : schoolShortReason(entitled.code);
     return { cls: classifyFailureCode(entitled.code), reason };
   }
   // Institutional access never ran for this item.

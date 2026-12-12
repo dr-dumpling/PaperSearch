@@ -62,12 +62,10 @@ describe('what each source says about a search besides its papers', () => {
     await searcher.search('knee osteoarthritis', { year: '2018-2022' });
 
     expect(get.mock.calls[0][1]).toEqual({ params: expect.objectContaining({
-      query: '(knee osteoarthritis) AND PUB_YEAR:[2018 TO 2022]'
+      // By first publication, the date shown (2026-12-12; it was the citation year, PUB_YEAR).
+      query: '(knee osteoarthritis) AND FIRST_PDATE:[2018-01-01 TO 2022-12-31]'
     }) });
     expect((get.mock.calls[0][1] as any).params.year).toBeUndefined();
-    expect(EuropePMCSearcher.yearClause('2020')).toBe('PUB_YEAR:2020');
-    expect(EuropePMCSearcher.yearClause('2018-')).toBe('PUB_YEAR:[2018 TO 3000]');
-    expect(EuropePMCSearcher.yearClause('recent')).toBeUndefined();
   });
 
   it('OpenAlex: its count, and a range of years as a range', async () => {

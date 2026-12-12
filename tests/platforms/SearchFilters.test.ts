@@ -77,14 +77,16 @@ describe('search filters and results that used to go wrong without a word', () =
     expect(coreYears('knee pain', undefined)).toBe('knee pain');
   });
 
-  it('OpenAIRE: the years go to the service, not only to the records fetched', async () => {
+  // Its publications search answers 500 to any date parameter (2026-12-12, after /search/researchProducts was
+  // retired): the years are checked on more of its list, and the line says how many it listed.
+  it('OpenAIRE: the years are checked on more of its list, no date parameter sent', async () => {
     const searcher = new OpenAIRESearcher();
     const get = jest.fn(async (..._args: any[]) => ({ status: 200, data: '<response><results></results></response>' }));
     (searcher as any).client = { get };
 
     await searcher.search('knee osteoarthritis', { year: '2018-2019', maxResults: 5 });
 
-    expect((get.mock.calls[0][1] as any).params).toMatchObject({ fromDateAccepted: '2018-01-01', toDateAccepted: '2019-12-31' });
+    expect((get.mock.calls[0][1] as any).params).toEqual({ keywords: 'knee osteoarthritis', page: 1, size: 40 });
   });
 
   it('OpenAIRE: searched without a key, whatever the environment holds (the user, 2026-12-11)', async () => {

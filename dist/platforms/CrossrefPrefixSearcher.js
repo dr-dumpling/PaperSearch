@@ -5,7 +5,8 @@
  * publisher's own page. The queue and the years are Crossref's (CrossrefSearcher, crossrefShared.ts).
  * Prefixes checked against Crossref's /prefixes on 2026-12-07.
  */
-import { PaperSource, searchInfoOf, withSearchInfo } from './PaperSource.js';
+import { PaperFactory } from '../models/Paper.js';
+import { PaperSource, orderPool, searchInfoOf, withSearchInfo } from './PaperSource.js';
 import { CrossrefSearcher } from './CrossrefSearcher.js';
 /** The publisher routes besides ACM (registry ids). */
 export const CROSSREF_ROUTES = {
@@ -17,6 +18,32 @@ export const CROSSREF_ROUTES = {
     preprintsorg: { prefixes: ['10.20944'] },
     researchsquare: { prefixes: ['10.21203'] }
 };
+/** A preprint's version at the end of its DOI: TechRxiv and Preprints.org `.v1`, ChemRxiv `-v2`, Research Square `/v1`. */
+const VERSION = /([./-])v(\d+)$/i;
+/**
+ * One paper for the versions of a preprint, in the place the first one listed had (2026-12-12: TechRxiv, ChemRxiv,
+ * Preprints.org and Research Square listed v1 and v2 as two papers): the latest version's record, first published
+ * when its first version was posted, with every version's DOI in `extra.versions`. `merged`: the records merged in.
+ */
+export function mergeVersions(papers) {
+    const doiOf = (paper) => (paper.doi || paper.paperId).toLowerCase();
+    const number = (paper) => Number(doiOf(paper).match(VERSION)?.[2] || 0);
+    const works = new Map();
+    for (const paper of papers) {
+        const key = doiOf(paper).replace(VERSION, '');
+        works.set(key, [...(works.get(key) || []), paper]);
+    }
+    const out = [...works.values()].map(versions => {
+        if (versions.length === 1)
+            return versions[0];
+        const latest = versions.reduce((a, b) => (number(b) > number(a) ? b : a));
+        const first = versions.map(version => version.publishedDate).filter((date) => Boolean(date))
+            .sort((a, b) => a.getTime() - b.getTime())[0] ?? null;
+        const dois = [...versions].sort((a, b) => number(a) - number(b)).map(version => version.doi || version.paperId);
+        return { ...latest, publishedDate: first, year: first?.getUTCFullYear() ?? latest.year, extra: { ...latest.extra, versions: dois } };
+    });
+    return { papers: out, merged: papers.length - out.length };
+}
 export class CrossrefPrefixSearcher extends PaperSource {
     route;
     crossref;
@@ -32,12 +59,24 @@ export class CrossrefPrefixSearcher extends PaperSource {
             fullText: false,
             citations: true,
             requiresApiKey: false,
-            supportedOptions: ['maxResults', 'year', 'author', 'sortBy', 'sortOrder']
+            supportedOptions: ['maxResults', 'year', 'author', 'journal', 'sortBy', 'sortOrder']
         };
     }
     async search(query, options = {}) {
-        const papers = await this.crossref.searchFiltered(query, options, this.route.prefixes.map(prefix => `prefix:${prefix}`));
-        return withSearchInfo(papers.map(paper => this.relabel(paper)), searchInfoOf(papers) || {});
+        let papers;
+        try {
+            papers = await this.crossref.searchFiltered(query, options, this.route.prefixes.map(prefix => `prefix:${prefix}`));
+        }
+        catch (error) {
+            // Said as this source's (through crossref), not Crossref's own failure.
+            this.handleHttpError(error, 'search');
+        }
+        const { papers: works, merged } = mergeVersions(papers.map(paper => this.relabel(paper)));
+        const info = searchInfoOf(papers) || {};
+        // A merged paper is dated by its first version: in the order asked for again (the newest list was out of order).
+        const ordered = merged && (options.sortBy === 'date' || options.sortBy === 'citations')
+            ? orderPool(works, options.sortBy, options.sortOrder === 'asc') : works;
+        return withSearchInfo(ordered, { ...info, ...(merged ? { merged: (info.merged || 0) + merged } : {}) });
     }
     async downloadPdf(_paperId, _options = {}) {
         throw new Error(`${this.platformName} is searched through Crossref; download a paper by its DOI.`);
@@ -48,8 +87,10 @@ export class CrossrefPrefixSearcher extends PaperSource {
     relabel(paper) {
         const doi = paper.doi || paper.paperId;
         const landing = this.route.landing?.(doi);
+        const { articleTypeApproximate: _rough, preprint: _preprint, ...rest } = paper;
         return {
-            ...paper,
+            ...rest,
+            ...PaperFactory.kindOf(paper.publicationTypes, this.platformName),
             paperId: doi,
             source: this.platformName,
             url: landing && !/=$|\/$/.test(landing) ? landing : paper.url || `https://doi.org/${doi}`,

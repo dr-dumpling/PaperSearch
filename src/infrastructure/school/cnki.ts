@@ -5,6 +5,7 @@
  * of one always carries the title (and its DOI when it has one).
  */
 import type { SchoolReadiness } from "./types.js";
+import { articleKind, type ArticleType } from "../../models/articleType.js";
 
 /** The search's id of a CNKI article: the export id of its row, the same on CNKI's sites and for every reader. */
 const CNKI_ID = /^cnki:[A-Za-z0-9_\-!]{16,400}$/;
@@ -59,6 +60,8 @@ export interface CnkiSearchRequest {
 export interface CnkiRecord {
   id: string;
   title: string;
+  /** Its kind of paper from CNKI's 来源库 (articleKind: 报纸 news, 学位论文 and 会议 other, 期刊 unknown). */
+  article_type?: ArticleType;
   authors?: string[];
   source?: string;
   date?: string;
@@ -134,6 +137,7 @@ export function cnkiSearchOutcome(payload: unknown): CnkiSearchOutcome {
       const value = text(row[field], field === "abstract" ? 6_000 : 1_000);
       if (value) record[field] = value;
     }
+    record.article_type = articleKind([record.database ?? ""], "cnki").type;
     results.push(record);
   }
   const total = typeof answer.total === "number" && Number.isSafeInteger(answer.total) ? answer.total : undefined;

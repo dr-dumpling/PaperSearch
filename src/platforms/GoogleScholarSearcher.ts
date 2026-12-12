@@ -11,7 +11,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
-import { Paper, PaperFactory } from '../models/Paper.js';
+import { Paper, PaperFactory, partialDate } from '../models/Paper.js';
 import { PaperSource, SearchOptions, DownloadOptions, PlatformCapabilities, yearRange } from './PaperSource.js';
 import { TIMEOUTS } from '../config/constants.js';
 import { logDebug } from '../utils/Logger.js';
@@ -670,7 +670,7 @@ export class GoogleScholarSearcher extends PaperSource {
         authors,
         abstract: this.cleanText(abstract),
         doi: '', // Google Scholar通常不直接提供DOI
-        publishedDate: year ? new Date(Date.UTC(year, 0, 1)) : null,
+        publishedDate: year ? partialDate(year) : null,
         pdfUrl,
         url,
         source: 'googlescholar',

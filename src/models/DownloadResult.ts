@@ -141,6 +141,10 @@ export interface DownloadWithFallbackResult {
     schools?: number;
     /** entitled_access: the kind of verification that stopped it (a key of CHALLENGE_TYPE_LABELS), for the lists' words. */
     challengeType?: string;
+    /** entitled_access, pdf_not_offered: the article page's own types (trace.pageKind), for "网站没有 PDF（新闻）". */
+    pageKind?: string;
+    /** entitled_access, pdf_transfer_timeout: the PDF's size in whole MB (trace.pdfSizeMb). */
+    pdfSizeMb?: number;
     /**
      * entitled_access: the earlier schools' 没权限, kept as the paper's conclusion after a later school's visit that
      * settled nothing of access (its message says how that visit ended; otherSchools.ts's ``accessStillMissing``).

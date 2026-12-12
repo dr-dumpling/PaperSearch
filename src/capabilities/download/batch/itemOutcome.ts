@@ -106,15 +106,35 @@ export function publisherStillDown(result: DownloadWithFallbackResult | undefine
 }
 
 /** Tried once more at the batch's end, with the school it had (with 失败后自动重试): 原因不明, or the publisher's outage. */
+/** The school stage's failure code of a paper not saved (not stopped by the user); undefined otherwise. */
+function schoolFailed(result: DownloadWithFallbackResult | undefined): string | undefined {
+  if (!result || result.status === "ok" || stoppedByUser(result)) return undefined;
+  const school = [...result.attempts].reverse().find((attempt) => attempt.stage === "entitled_access");
+  return school?.status === "error" ? school.code : undefined;
+}
+
+/** A large PDF that had begun to come when its time ran out (pdf_transfer_timeout): tried once more at the end, alone. */
+export function transferCut(result: DownloadWithFallbackResult | undefined): boolean {
+  return schoolFailed(result) === "pdf_transfer_timeout";
+}
+
+/** The publisher's institution search that listed nothing for the school (institution_list_not_shown): once more at the end. */
+export function schoolListNotShown(result: DownloadWithFallbackResult | undefined): boolean {
+  return schoolFailed(result) === "institution_list_not_shown";
+}
+
 export function onceMoreAtEnd(result: DownloadWithFallbackResult | undefined): boolean {
-  return unexplainedFailure(result) || publisherStillDown(result);
+  return unexplainedFailure(result) || publisherStillDown(result) || transferCut(result) || schoolListNotShown(result);
 }
 
 /** That last try's line: "原因不明的 2 篇再试一次", "出版社暂时停止服务的 1 篇再试一次", or both kinds. */
 export function onceMoreSaid(results: (DownloadWithFallbackResult | undefined)[]): string {
   const down = results.filter(publisherStillDown).length;
-  const parts = [...(results.length > down ? [`原因不明的 ${results.length - down} 篇`] : []),
-    ...(down ? [`出版社暂时停止服务的 ${down} 篇`] : [])];
+  const slow = results.filter(transferCut).length;
+  const list = results.filter(schoolListNotShown).length;
+  const parts = [...(results.length > down + slow + list ? [`原因不明的 ${results.length - down - slow - list} 篇`] : []),
+    ...(down ? [`出版社暂时停止服务的 ${down} 篇`] : []), ...(slow ? [`PDF 很大、传输超时的 ${slow} 篇`] : []),
+    ...(list ? [`学校列表没出来的 ${list} 篇`] : [])];
   return `${parts.join("、")}再试一次`;
 }
 

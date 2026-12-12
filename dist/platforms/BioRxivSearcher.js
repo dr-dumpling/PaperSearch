@@ -46,13 +46,21 @@ export class BioRxivSearcher extends PaperSource {
         // (`days`, `category`, or no words).
         const words = (query || '').trim();
         if (words && words !== '*' && options.days === undefined && !options.category) {
-            return this.searchThroughEuropePmc(words, options);
+            try {
+                return await this.searchThroughEuropePmc(words, options);
+            }
+            catch (error) {
+                this.handleHttpError(error, 'search');
+            }
         }
         try {
             // 计算日期范围
             const days = options.days || 30;
-            const endDate = new Date().toISOString().split('T')[0];
-            const startDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+            // A date window without days: its days are the postings listed (they are kept to it afterwards, inDateWindow).
+            const today = new Date().toISOString().split('T')[0];
+            const byWindow = options.days === undefined && Boolean(options.dateFrom);
+            const endDate = byWindow && options.dateTo && options.dateTo < today ? options.dateTo : today;
+            const startDate = byWindow ? options.dateFrom : new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
             const maxResults = options.maxResults || 10;
             const maxPages = Math.max(1, Math.min(25, Math.ceil(maxResults / 30) + 10));
             const papers = [];
@@ -111,7 +119,9 @@ export class BioRxivSearcher extends PaperSource {
             maxResults: options.maxResults,
             year: options.year,
             author: options.author,
-            sortBy: options.sortBy
+            sortBy: options.sortBy,
+            dateFrom: options.dateFrom,
+            dateTo: options.dateTo
         }, ['SRC:PPR', `PUBLISHER:"${publisher}"`]);
         const site = `https://www.${this.serverType}.org/content`;
         const papers = found.map(paper => ({

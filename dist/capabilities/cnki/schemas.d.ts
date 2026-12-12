@@ -21,7 +21,7 @@ export declare const SearchCnkiSchema: z.ZodEffects<z.ZodEffects<z.ZodEffects<z.
     yearTo: z.ZodOptional<z.ZodNumber>;
     degree: z.ZodOptional<z.ZodEnum<["doctoral", "master"]>>;
 }, "strip", z.ZodTypeAny, {
-    type: "all" | "journal" | "thesis" | "conference" | "newspaper";
+    type: "conference" | "thesis" | "all" | "journal" | "newspaper";
     pages: number;
     field: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI";
     query?: string | undefined;
@@ -34,7 +34,7 @@ export declare const SearchCnkiSchema: z.ZodEffects<z.ZodEffects<z.ZodEffects<z.
     yearFrom?: number | undefined;
     yearTo?: number | undefined;
 }, {
-    type?: "all" | "journal" | "thesis" | "conference" | "newspaper" | undefined;
+    type?: "conference" | "thesis" | "all" | "journal" | "newspaper" | undefined;
     pages?: number | undefined;
     query?: string | undefined;
     field?: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI" | undefined;
@@ -47,7 +47,7 @@ export declare const SearchCnkiSchema: z.ZodEffects<z.ZodEffects<z.ZodEffects<z.
     yearFrom?: number | undefined;
     yearTo?: number | undefined;
 }>, {
-    type: "all" | "journal" | "thesis" | "conference" | "newspaper";
+    type: "conference" | "thesis" | "all" | "journal" | "newspaper";
     pages: number;
     field: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI";
     query?: string | undefined;
@@ -60,7 +60,7 @@ export declare const SearchCnkiSchema: z.ZodEffects<z.ZodEffects<z.ZodEffects<z.
     yearFrom?: number | undefined;
     yearTo?: number | undefined;
 }, {
-    type?: "all" | "journal" | "thesis" | "conference" | "newspaper" | undefined;
+    type?: "conference" | "thesis" | "all" | "journal" | "newspaper" | undefined;
     pages?: number | undefined;
     query?: string | undefined;
     field?: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI" | undefined;
@@ -73,7 +73,7 @@ export declare const SearchCnkiSchema: z.ZodEffects<z.ZodEffects<z.ZodEffects<z.
     yearFrom?: number | undefined;
     yearTo?: number | undefined;
 }>, {
-    type: "all" | "journal" | "thesis" | "conference" | "newspaper";
+    type: "conference" | "thesis" | "all" | "journal" | "newspaper";
     pages: number;
     field: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI";
     query?: string | undefined;
@@ -86,7 +86,7 @@ export declare const SearchCnkiSchema: z.ZodEffects<z.ZodEffects<z.ZodEffects<z.
     yearFrom?: number | undefined;
     yearTo?: number | undefined;
 }, {
-    type?: "all" | "journal" | "thesis" | "conference" | "newspaper" | undefined;
+    type?: "conference" | "thesis" | "all" | "journal" | "newspaper" | undefined;
     pages?: number | undefined;
     query?: string | undefined;
     field?: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI" | undefined;
@@ -99,7 +99,7 @@ export declare const SearchCnkiSchema: z.ZodEffects<z.ZodEffects<z.ZodEffects<z.
     yearFrom?: number | undefined;
     yearTo?: number | undefined;
 }>, {
-    type: "all" | "journal" | "thesis" | "conference" | "newspaper";
+    type: "conference" | "thesis" | "all" | "journal" | "newspaper";
     pages: number;
     field: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI";
     query?: string | undefined;
@@ -112,7 +112,7 @@ export declare const SearchCnkiSchema: z.ZodEffects<z.ZodEffects<z.ZodEffects<z.
     yearFrom?: number | undefined;
     yearTo?: number | undefined;
 }, {
-    type?: "all" | "journal" | "thesis" | "conference" | "newspaper" | undefined;
+    type?: "conference" | "thesis" | "all" | "journal" | "newspaper" | undefined;
     pages?: number | undefined;
     query?: string | undefined;
     field?: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI" | undefined;
@@ -125,7 +125,7 @@ export declare const SearchCnkiSchema: z.ZodEffects<z.ZodEffects<z.ZodEffects<z.
     yearFrom?: number | undefined;
     yearTo?: number | undefined;
 }>, {
-    type: "all" | "journal" | "thesis" | "conference" | "newspaper";
+    type: "conference" | "thesis" | "all" | "journal" | "newspaper";
     pages: number;
     field: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI";
     query?: string | undefined;
@@ -138,7 +138,7 @@ export declare const SearchCnkiSchema: z.ZodEffects<z.ZodEffects<z.ZodEffects<z.
     yearFrom?: number | undefined;
     yearTo?: number | undefined;
 }, {
-    type?: "all" | "journal" | "thesis" | "conference" | "newspaper" | undefined;
+    type?: "conference" | "thesis" | "all" | "journal" | "newspaper" | undefined;
     pages?: number | undefined;
     query?: string | undefined;
     field?: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI" | undefined;
@@ -177,6 +177,9 @@ export declare const DownloadCnkiSchema: z.ZodObject<{
         id: string;
         title: string;
         source?: string | undefined;
+        abstract?: string | undefined;
+        database?: string | undefined;
+        issue?: string | undefined;
         journal?: string | undefined;
         date?: string | undefined;
         cited?: string | undefined;
@@ -185,19 +188,19 @@ export declare const DownloadCnkiSchema: z.ZodObject<{
         issn?: string | undefined;
         year?: string | undefined;
         volume?: string | undefined;
-        issue?: string | undefined;
         pages?: string | undefined;
         published?: string | undefined;
-        abstract?: string | undefined;
         affiliations?: string | undefined;
         reference?: string | undefined;
-        database?: string | undefined;
         authors?: string[] | undefined;
         keywords?: string[] | undefined;
     }, {
         id: string;
         title: string;
         source?: string | undefined;
+        abstract?: string | undefined;
+        database?: string | undefined;
+        issue?: string | undefined;
         journal?: string | undefined;
         date?: string | undefined;
         cited?: string | undefined;
@@ -206,24 +209,25 @@ export declare const DownloadCnkiSchema: z.ZodObject<{
         issn?: string | undefined;
         year?: string | undefined;
         volume?: string | undefined;
-        issue?: string | undefined;
         pages?: string | undefined;
         published?: string | undefined;
-        abstract?: string | undefined;
         affiliations?: string | undefined;
         reference?: string | undefined;
-        database?: string | undefined;
         authors?: string[] | undefined;
         keywords?: string[] | undefined;
     }>, "many">;
     savePath: z.ZodOptional<z.ZodString>;
     folderName: z.ZodOptional<z.ZodString>;
     school: z.ZodOptional<z.ZodString>;
+    content: z.ZodOptional<z.ZodUnion<[z.ZodString, z.ZodArray<z.ZodString, "many">]>>;
 }, "strip", z.ZodTypeAny, {
     items: {
         id: string;
         title: string;
         source?: string | undefined;
+        abstract?: string | undefined;
+        database?: string | undefined;
+        issue?: string | undefined;
         journal?: string | undefined;
         date?: string | undefined;
         cited?: string | undefined;
@@ -232,17 +236,15 @@ export declare const DownloadCnkiSchema: z.ZodObject<{
         issn?: string | undefined;
         year?: string | undefined;
         volume?: string | undefined;
-        issue?: string | undefined;
         pages?: string | undefined;
         published?: string | undefined;
-        abstract?: string | undefined;
         affiliations?: string | undefined;
         reference?: string | undefined;
-        database?: string | undefined;
         authors?: string[] | undefined;
         keywords?: string[] | undefined;
     }[];
     school?: string | undefined;
+    content?: string | string[] | undefined;
     savePath?: string | undefined;
     folderName?: string | undefined;
 }, {
@@ -250,6 +252,9 @@ export declare const DownloadCnkiSchema: z.ZodObject<{
         id: string;
         title: string;
         source?: string | undefined;
+        abstract?: string | undefined;
+        database?: string | undefined;
+        issue?: string | undefined;
         journal?: string | undefined;
         date?: string | undefined;
         cited?: string | undefined;
@@ -258,17 +263,15 @@ export declare const DownloadCnkiSchema: z.ZodObject<{
         issn?: string | undefined;
         year?: string | undefined;
         volume?: string | undefined;
-        issue?: string | undefined;
         pages?: string | undefined;
         published?: string | undefined;
-        abstract?: string | undefined;
         affiliations?: string | undefined;
         reference?: string | undefined;
-        database?: string | undefined;
         authors?: string[] | undefined;
         keywords?: string[] | undefined;
     }[];
     school?: string | undefined;
+    content?: string | string[] | undefined;
     savePath?: string | undefined;
     folderName?: string | undefined;
 }>;

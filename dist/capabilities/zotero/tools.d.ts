@@ -764,20 +764,10 @@ export declare const ZOTERO_TOOL_DEFINITIONS: {
                     title: import("zod").ZodString;
                 }, import("zod").ZodTypeAny, "passthrough">>>;
             }, "strip", import("zod").ZodTypeAny, {
-                doi?: string | undefined;
-                year?: string | undefined;
-                title?: string | undefined;
-                supplements?: (string | {
-                    file: string;
-                    label?: string | undefined;
-                })[] | undefined;
-                pdf?: string | undefined;
-                pmid?: string | undefined;
                 cnki?: import("zod").objectOutputType<{
                     id: import("zod").ZodString;
                     title: import("zod").ZodString;
                 }, import("zod").ZodTypeAny, "passthrough"> | undefined;
-            }, {
                 doi?: string | undefined;
                 year?: string | undefined;
                 title?: string | undefined;
@@ -787,10 +777,20 @@ export declare const ZOTERO_TOOL_DEFINITIONS: {
                 })[] | undefined;
                 pdf?: string | undefined;
                 pmid?: string | undefined;
+            }, {
                 cnki?: import("zod").objectInputType<{
                     id: import("zod").ZodString;
                     title: import("zod").ZodString;
                 }, import("zod").ZodTypeAny, "passthrough"> | undefined;
+                doi?: string | undefined;
+                year?: string | undefined;
+                title?: string | undefined;
+                supplements?: (string | {
+                    file: string;
+                    label?: string | undefined;
+                })[] | undefined;
+                pdf?: string | undefined;
+                pmid?: string | undefined;
             }>, "many">>;
             collection: import("zod").ZodOptional<import("zod").ZodString>;
             tags: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodArray<import("zod").ZodString, "many">, string[], unknown>>;
@@ -802,6 +802,10 @@ export declare const ZOTERO_TOOL_DEFINITIONS: {
             supplements?: boolean | undefined;
             folder?: string | undefined;
             papers?: {
+                cnki?: import("zod").objectOutputType<{
+                    id: import("zod").ZodString;
+                    title: import("zod").ZodString;
+                }, import("zod").ZodTypeAny, "passthrough"> | undefined;
                 doi?: string | undefined;
                 year?: string | undefined;
                 title?: string | undefined;
@@ -811,10 +815,6 @@ export declare const ZOTERO_TOOL_DEFINITIONS: {
                 })[] | undefined;
                 pdf?: string | undefined;
                 pmid?: string | undefined;
-                cnki?: import("zod").objectOutputType<{
-                    id: import("zod").ZodString;
-                    title: import("zod").ZodString;
-                }, import("zod").ZodTypeAny, "passthrough"> | undefined;
             }[] | undefined;
             pmids?: string[] | undefined;
             tags?: string[] | undefined;
@@ -827,6 +827,10 @@ export declare const ZOTERO_TOOL_DEFINITIONS: {
             supplements?: boolean | undefined;
             folder?: string | undefined;
             papers?: {
+                cnki?: import("zod").objectInputType<{
+                    id: import("zod").ZodString;
+                    title: import("zod").ZodString;
+                }, import("zod").ZodTypeAny, "passthrough"> | undefined;
                 doi?: string | undefined;
                 year?: string | undefined;
                 title?: string | undefined;
@@ -836,10 +840,6 @@ export declare const ZOTERO_TOOL_DEFINITIONS: {
                 })[] | undefined;
                 pdf?: string | undefined;
                 pmid?: string | undefined;
-                cnki?: import("zod").objectInputType<{
-                    id: import("zod").ZodString;
-                    title: import("zod").ZodString;
-                }, import("zod").ZodTypeAny, "passthrough"> | undefined;
             }[] | undefined;
             pmids?: unknown;
             tags?: unknown;
@@ -950,7 +950,7 @@ export declare const ZOTERO_TOOL_DEFINITIONS: {
             parent: import("zod").ZodOptional<import("zod").ZodString>;
             dryRun: import("zod").ZodOptional<import("zod").ZodBoolean>;
         }, "strip", import("zod").ZodTypeAny, {
-            action: "tag" | "note" | "metrics" | "update" | "collect" | "uncollect" | "trash" | "restore" | "create_collection" | "rename_collection" | "move_collection";
+            action: "note" | "tag" | "metrics" | "update" | "collect" | "uncollect" | "trash" | "restore" | "create_collection" | "rename_collection" | "move_collection";
             name?: string | undefined;
             text?: string | undefined;
             fields?: Record<string, string> | undefined;
@@ -962,7 +962,7 @@ export declare const ZOTERO_TOOL_DEFINITIONS: {
             dryRun?: boolean | undefined;
             remove?: string[] | undefined;
         }, {
-            action: "tag" | "note" | "metrics" | "update" | "collect" | "uncollect" | "trash" | "restore" | "create_collection" | "rename_collection" | "move_collection";
+            action: "note" | "tag" | "metrics" | "update" | "collect" | "uncollect" | "trash" | "restore" | "create_collection" | "rename_collection" | "move_collection";
             name?: string | undefined;
             text?: string | undefined;
             fields?: Record<string, string | number> | undefined;

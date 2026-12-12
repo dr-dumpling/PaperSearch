@@ -27,6 +27,7 @@ export declare function handleDownloadCnki(args: {
     savePath?: string;
     folderName?: string;
     school?: string;
+    content?: string | string[];
 }, searchers: Searchers, backend?: SchoolBackend): Promise<{
     content: {
         type: "text";

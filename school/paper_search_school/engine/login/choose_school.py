@@ -210,6 +210,17 @@ class ChooseSchool:
         # The results list as soon as it shows the school (at most 5 s).
         if pump_until(page, lambda: self.school_search.click_unique_institution_entry(page, result, url), 5_000):
             return True
+        # The name in the box and nothing listed, nor said found nothing: the page did not search on these keys. As a
+        # person does, the last letter taken off and typed again, twice at most (Elsevier ID listed nothing for the school's English name for a minute, and listed the school first as soon as the user did so, 2026-12-12).
+        for attempt in (1, 2):
+            if typed != query or not self._search_unanswered(page):
+                break
+            box.press("Backspace")
+            settle(page, 300)
+            box.press_sequentially(query[-1], delay=40)
+            self.article.events.event(result, "institution_search_nudged", f"{attempt}: last key typed again @ {url}")
+            if pump_until(page, lambda: self.school_search.click_unique_institution_entry(page, result, url), 5_000):
+                return True
         # No successful selection within this short poll does not
         # prove absence: results may arrive later, be ambiguous or
         # temporarily unclickable. The login's existing page budget
@@ -217,6 +228,23 @@ class ChooseSchool:
         self._note_search_state(page, result, box, "pending", url)
         self.article.events.event(result, "institution_list_not_ready", f"search selection pending @ {url}")
         return False
+
+    # Options shown below a search box (as _SEARCH_STATE_JS counts them).
+    _OPTIONS_SHOWN_JS = r"""() => [...document.querySelectorAll('[role=option], [role=listbox] > *')]
+        .filter((el) => el.getClientRects().length).length"""
+
+    def _search_unanswered(self, page: Any) -> bool:
+        """No option shows under the box holding the name typed, and the page does not say it found nothing."""
+        try:
+            shown = page.evaluate(self._OPTIONS_SHOWN_JS)
+            if not isinstance(shown, int) or shown:
+                return False
+            text = self.webpage.controls.body_text(page, 4_000)
+            return not self.school_search._NO_RESULTS.search(text if isinstance(text, str) else "")
+        except Exception as exc:
+            if not _is_browser_error(exc):
+                raise
+            return False
 
     # The search box's value, where the keys go (the focused element) and the options shown: no input of the user's.
     _SEARCH_STATE_JS = r"""(box) => {

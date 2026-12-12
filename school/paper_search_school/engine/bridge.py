@@ -42,6 +42,12 @@ _FAILURE_KINDS = {
     "article_not_yet_published": ("article_not_yet_published", "review_publisher_error"),
     "browser_unresponsive": ("browser_unresponsive", "review_browser"),
     "browser_operation_timeout": ("browser_operation_timeout", "review_browser"),
+    # The time ran out while a PDF of known size (or with bytes come) was arriving: a slow large PDF, tried again at the
+    # batch's end, not 原因不明 (Nature's 69 MB PDF beside a 40 MB one, 2026-12-12).
+    "pdf_transfer_timeout": ("pdf_transfer_timeout", "review_browser"),
+    # The publisher's institution search listed nothing for the school's name, the wait on its chooser ran out: the
+    # site's search, not the user nor an unknown cause (Elsevier ID, 2026-12-12).
+    "institution_list_not_shown": ("institution_list_not_shown", "review_publisher_error"),
     "publisher_access_blocked": ("access_blocked", "review_access"),
     # The site said its downloads are used up for now (batch_capture ``_note_download_limit``):
     # like a block, the journal's later articles wait and one re-checks now and then.
@@ -122,6 +128,43 @@ def _remember_missing_route(publisher: str, config: dict[str, Any], doi: str) ->
     publishers_without_route.remember(publisher, publishers_without_route.school_key(config), doi)
 
 
+def _search_listed_nothing(result: Any) -> bool:
+    """The school's name went into the publisher's institution search and nothing came of it: no school chosen, its
+    list never ready (``institution_list_not_ready``)."""
+    events = getattr(result, "events", [])
+    states = [event.get("state") for event in events]
+    searched = [str(event.get("detail") or "") for event in events if event.get("state") == "institution_search_state"]
+    return ("institution_list_not_ready" in states and "institution_selected" not in states
+            and bool(searched) and "; 0 options" in searched[-1])
+
+
+def _browser_gone_under(batch: Any, context: Any) -> bool:
+    """The article's browser is no longer there (``batch_common.browser_gone`` on its page)."""
+    from .batch_common import browser_gone
+
+    if batch is None and context is None:
+        return False  # it never opened
+    try:
+        page = getattr(batch, "page", None) if batch is not None else (context.pages[0] if context.pages else None)
+    except Exception:
+        return True  # the context itself no longer answers
+    return browser_gone(page)
+
+
+def pdf_transfer_cut(result: Any) -> bool:
+    """The time ran out (the step's or a call's) while the article's PDF was arriving: its size known or some of it
+    come (``read_paused_pdf``'s ``_pdf_transfer``)."""
+    came = getattr(result, "_pdf_transfer", None) or {}
+    return (result.state in ("browser_operation_timeout", "browser_unresponsive")
+            and bool(came.get("size") or came.get("received")))
+
+
+def pdf_size_mb(result: Any) -> int:
+    """The arriving PDF's size in whole MB (at least 1): its stated length, else what had come."""
+    came = getattr(result, "_pdf_transfer", None) or {}
+    return max(1, round(int(came.get("size") or came.get("received") or 0) / (1024 * 1024)))
+
+
 def _failure_reason_code(result: Any, kinds: dict[str, tuple[str, str]] = _FAILURE_KINDS) -> str:
     """The reason a failed browser result is reported under (a key of ``kinds``: ``_FAILURE_KINDS`` and the
     publisher adapter's own)."""
@@ -142,6 +185,8 @@ def _failure_reason_code(result: Any, kinds: dict[str, tuple[str, str]] = _FAILU
             reason_code = "institution_federation_unavailable"
         else:
             reason_code = "login_timeout" if wait_page in ("school_login", "school_choice") else "login_not_reached"
+            if reason_code == "login_not_reached" and wait_page == "institution_chooser" and _search_listed_nothing(result):
+                reason_code = "institution_list_not_shown"
     elif reason_code == "sso_required" and getattr(result, "_user_wait_expired", False):
         reason_code = "login_timeout"  # the login waited on the user until its time was up
     if getattr(result, "_download_limit", "") and reason_code in _PDF_NOT_ARRIVED:
@@ -750,6 +795,8 @@ def _try_browser_batch_download(
                 # The browser call never returned and the driver was stopped:
                 # whatever the engine reported after that is a consequence.
                 result.reason = result.state = watchdog.failure_code()
+            if not result.ok and pdf_transfer_cut(result):
+                result.reason = result.state = "pdf_transfer_timeout"
             if batch is not None:
                 # What a wait of the batch keeps the publisher's session alive with.
                 batch.article_url = (result.final_url or result.article_url) if result.ok else ""
@@ -810,6 +857,9 @@ def _try_browser_batch_download(
             state = "browser_closed"
         elif driver_lost(e):
             state = "browser_connection_lost"
+        elif _browser_gone_under(locals().get("batch"), locals().get("context")):
+            # Whatever the error, the browser is gone: the batch downloads the paper again on the next one.
+            state = "browser_closed"
         else:
             state = "unexpected_error"
         error_type, action = _FAILURE_KINDS[state]
@@ -1037,6 +1087,13 @@ def _browser_artifacts(result: Any, profile: Any) -> dict[str, str]:
     challenge_type = str(getattr(result, "challenge_type", "") or "")
     if challenge_type in CHALLENGE_TYPES:
         artifacts["challenge_type"] = challenge_type
+    # The page's own types where it has no PDF (page text, words only; PaperSearch maps them to a kind of paper).
+    page_kind = re.sub(r"[^\w &;:.'/()-]", " ", str(getattr(result, "page_kind", "") or ""))
+    page_kind = " ".join(page_kind.split())[:200]
+    if page_kind and state == "pdf_not_offered":
+        artifacts["page_kind"] = page_kind
+    if state == "pdf_transfer_timeout":
+        artifacts["pdf_size_mb"] = str(pdf_size_mb(result))
     # Host names only, for the messages: the school's site a login stopped on, a verification's site (record 651).
     for key, wanted in (("stopped_host", state == "idp_no_return_to_publisher"), ("challenge_host", challenge_type in CHALLENGE_TYPES)):
         host = str(getattr(result, "_" + key, "") or "").lower()

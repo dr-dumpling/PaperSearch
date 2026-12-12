@@ -6,8 +6,10 @@ export declare class EuropePMCSearcher extends PaperSource {
     getCapabilities(): PlatformCapabilities;
     /** `clauses`: the caller's own, joined with AND (bioRxiv: `SRC:PPR`, `PUBLISHER:"bioRxiv"`). */
     search(query: string, options?: SearchOptions, clauses?: string[]): Promise<Paper[]>;
-    /** `2020` → `PUB_YEAR:2020`; `2018-2022` → `PUB_YEAR:[2018 TO 2022]`; `2018-` → from 2018 on. */
-    static yearClause(year?: string): string | undefined;
+    /** The date window as Europe PMC's first publication date: `FIRST_PDATE:[2026-11-12 TO 2026-12-12]`, either end open. */
+    static dateClause(options: SearchOptions): string | undefined;
+    /** `Arthritis Rheumatol` → `JOURNAL:"Arthritis Rheumatol"`: the journal's title or its abbreviation. */
+    static journalClause(journal?: string): string | undefined;
     /**
      * The newest or the most cited are matched in the title or abstract, as PubMed's are: ordered by
      * date or citations over every field, which takes in the full text, "sarcopenia resistance

@@ -66,6 +66,8 @@ export interface DownloadWithFallbackOptions {
    * metadata lookup then, whose sources do not know CNKI's articles. Used only with a journal.
    */
   outputMetadata?: import("./outputLayout.js").OutputMetadata;
+  /** A batch item's kind of paper from the search results (article_type), for the lists' words. */
+  articleType?: import("../../models/articleType.js").ArticleType;
   /** Called after every stage (run ledger). */
   onStage?: (record: DownloadStageRecord) => void;
   /**

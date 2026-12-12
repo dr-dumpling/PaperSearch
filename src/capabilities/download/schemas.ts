@@ -2,6 +2,7 @@ import { z } from "zod";
 import { proFeatures } from "../../config/edition.js";
 import { isKnownSearchPlatform } from "../../registry/platformMetadata.js";
 import type { DownloadContent } from "./types.js";
+import { ARTICLE_TYPES } from "../../models/articleType.js";
 
 const CONTENT_KINDS = ["pdf", "supplements", "markdown"] as const;
 type ContentKind = (typeof CONTENT_KINDS)[number];
@@ -109,6 +110,8 @@ export const DownloadBatchSchema = z
             doi: z.coerce.string().optional(),
             title: z.coerce.string().optional(),
             savePath: z.coerce.string().optional(),
+            // The search result's kind of paper, as it came (a paper without a PDF is said with it: 网站没有 PDF（新闻）).
+            article_type: z.enum(ARTICLE_TYPES).optional().catch(undefined),
           })
           .strip()
           .refine((item) => !!(item.doi?.trim() || item.paperId?.trim()), {

@@ -147,8 +147,8 @@ describe('MultiSourceSearchService', () => {
       expect(result.source_details.ieee).toEqual({ returned: 0, hits: null, hits_kind: 'unknown', more: false, not_configured: true });
       expect(result.summary.split('\n')).toEqual([
         '3 papers after merging duplicates, from 3 source(s).',
-        'OSTI.gov: 2241 matches; took the newest 1',
-        'OpenAlex: 24214 matches; took the top 1 by relevance',
+        'OSTI.gov: 2241 matches; took the newest 1; 2240 more match; raise --max-results (up to 100) or narrow --from/--to',
+        'OpenAlex: 24214 matches; took the top 1 by relevance; 24213 more match; raise --max-results (up to 100) or narrow --from/--to',
         'Crossref: took the top 1 by relevance',
         'Could not search: DOAJ (rate limited); it can be searched again on its own later.',
         'Each source gave up to 1; more can be fetched on request, up to 100 per source.'
@@ -170,18 +170,19 @@ describe('MultiSourceSearchService', () => {
       expect(byDate.summary.split('\n').slice(1, 6)).toEqual([
         'PubMed: 2 matches; took all 2',
         'Crossref: took the newest 1',
-        'OpenAlex: 50 matches; took the newest 1',
+        'OpenAlex: 50 matches; took the newest 1; 49 more match; raise --max-results (up to 100) or narrow --from/--to',
         // ERIC cannot list the newest first: it says what it did.
-        'ERIC: 40 matches; took the top 1 by relevance',
-        'OSTI.gov: 30 matches; took the newest 1'
+        // ERIC cannot list the newest first: said (2026-12-12); OSTI lists them so whatever is asked.
+        'ERIC: 40 matches; took the top 1 by relevance; sorting by date not applied; 39 more match; raise --max-results (up to 100) or narrow --from/--to',
+        'OSTI.gov: 30 matches; took the newest 1; 29 more match; raise --max-results (up to 100) or narrow --from/--to'
       ]);
 
       const cited = await searchMultipleSources(localSearchers, 'q', 'crossref,openalex,osti', { maxResults: 5, sortBy: 'citations' }, 1000, {});
       expect(cited.summary.split('\n').slice(1, 4)).toEqual([
         'Crossref: took the 1 most cited',
-        'OpenAlex: 50 matches; took the 1 most cited',
-        // OSTI takes no other order than the newest.
-        'OSTI.gov: 30 matches; took the newest 1'
+        'OpenAlex: 50 matches; took the 1 most cited; 49 more match; raise --max-results (up to 100) or narrow --from/--to',
+        // OSTI takes no other order than the newest, and says so (2026-12-12).
+        'OSTI.gov: 30 matches; took the newest 1; sorting by citations not applied; 29 more match; raise --max-results (up to 100) or narrow --from/--to'
       ]);
     });
 
@@ -303,7 +304,8 @@ describe('MultiSourceSearchService', () => {
 
       const result = await searchMultipleSources(localSearchers, 'q', 'pubmed,crossref,openreview,europepmc', { maxResults: 2 });
 
-      expect(result.source_details.pubmed).toEqual({ returned: 2, hits: 215, hits_kind: 'exact', order: 'relevance', more: true, query_run: 'q[MeSH Terms]', unread: 1 });
+      expect(result.source_details.pubmed).toEqual({ returned: 2, hits: 215, hits_kind: 'exact', order: 'relevance', more: true, query_run: 'q[MeSH Terms]', unread: 1,
+        more_available: 212 });
       // A relevance list's own total says nothing about how many papers are relevant.
       expect(result.source_details.crossref).toEqual({ returned: 2, hits: null, hits_kind: 'ranked', order: 'relevance', more: true });
       expect(result.source_details.openreview).toEqual({ returned: 1, hits: null, hits_kind: 'unknown', order: 'unknown', more: false });
@@ -311,7 +313,7 @@ describe('MultiSourceSearchService', () => {
       expect(result.truncated).toBe(true);
       expect(result.summary).toBe([
         '5 papers after merging duplicates, from 3 source(s).',
-        'PubMed: 215 matches; took the top 2 by relevance, 1 could not be read',
+        'PubMed: 215 matches; took the top 2 by relevance, 1 could not be read; 212 more match; raise --max-results (up to 100) or narrow --from/--to',
         'Crossref: took the top 2 by relevance',
         'OpenReview: took the first 1 it lists',
         'Could not search: Europe PMC (Europe PMC answered 503); it can be searched again on its own later.',

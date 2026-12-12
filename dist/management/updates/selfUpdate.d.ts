@@ -20,6 +20,11 @@ export type SelfCheck = {
     latest: string;
     update: boolean;
     releaseNotesUrl: string;
+    /** The installed version beside the newest release, as npm's check says it (a test build of the next is newer). */
+    status?: "update_available" | "up_to_date" | "newer_than_registry";
+    /** A private install's repository's version when the newest release is not there yet: what it updates to. */
+    offered?: string;
+    message?: string;
     changes?: ReleaseSummary[];
 } | {
     ok: false;
@@ -49,6 +54,7 @@ export interface CheckOptions {
 export declare function latestRelease(options: CheckOptions): Promise<{
     ok: true;
     latest: string;
+    offered?: string;
     summaries: ReleaseSummary[];
 } | {
     ok: false;

@@ -33,6 +33,8 @@ export interface FailureGroup {
     code: string;
     /** The kind of verification that stopped these papers (a key of CHALLENGE_TYPE_LABELS), when recorded. */
     challengeType?: string;
+    /** pdf_not_offered: these papers' kind in a few words (新闻, 视频, …). */
+    kind?: string;
     count: number;
     /** no_access: the evidence of the first item. */
     evidence?: string;
@@ -91,6 +93,8 @@ export interface ExportFailure extends FailureItem {
     code: string;
     /** The kind of the last verification page the paper waited on (trace.challengeType), when recorded. */
     challengeType?: string;
+    /** pdf_not_offered: the paper's kind in a few words (its page's own types, or the batch item's article_type). */
+    kind?: string;
     failureClass: FailureClass;
     record?: string;
     /** part "supplements": the paper itself was saved (the batch counts it succeeded). */

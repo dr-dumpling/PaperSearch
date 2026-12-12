@@ -2,6 +2,7 @@
 import type { FailureClass } from "../../../infrastructure/runlog/failureClass.js";
 import type { DownloadContent, DownloadWithFallbackResult } from "../types.js";
 import type { BatchFolderRecord } from "./batchFolder.js";
+import type { ArticleType } from "../../../models/articleType.js";
 
 export interface DownloadBatchItem {
   source?: string;
@@ -18,6 +19,8 @@ export interface DownloadBatchItem {
   published?: string;
   /** Its kind, said before the journal in the window (a CNKI record's 期刊, 博士论文…; records.ts). */
   kind?: string;
+  /** The search result's kind of paper (article_type), as the caller passed it. */
+  article_type?: ArticleType;
 }
 
 /**
@@ -58,6 +61,8 @@ export interface DownloadBatchItemResult
   paperId: string;
   doi?: string;
   status: "ok" | "error";
+  /** The search result's kind of paper, as the caller passed it. */
+  articleType?: ArticleType;
 }
 
 export interface DownloadBatchResult {

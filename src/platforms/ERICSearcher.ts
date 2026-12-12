@@ -74,6 +74,7 @@ export class ERICSearcher extends MetadataOnlySource {
       journal: doc.source || undefined,
       year: Number.isFinite(year) && year > 0 ? year : undefined,
       keywords: (doc.subject || []).slice(0, 12),
+      publicationTypes: doc.publicationtype || [],
       extra: {
         publicationType: (doc.publicationtype || []).join(' / '),
         peerReviewed: doc.peerreviewed === 'T',

@@ -16,6 +16,15 @@ export interface CrossrefRoute {
 }
 /** The publisher routes besides ACM (registry ids). */
 export declare const CROSSREF_ROUTES: Record<string, CrossrefRoute>;
+/**
+ * One paper for the versions of a preprint, in the place the first one listed had (2026-12-12: TechRxiv, ChemRxiv,
+ * Preprints.org and Research Square listed v1 and v2 as two papers): the latest version's record, first published
+ * when its first version was posted, with every version's DOI in `extra.versions`. `merged`: the records merged in.
+ */
+export declare function mergeVersions(papers: Paper[]): {
+    papers: Paper[];
+    merged: number;
+};
 export declare class CrossrefPrefixSearcher extends PaperSource {
     private readonly route;
     private readonly crossref;

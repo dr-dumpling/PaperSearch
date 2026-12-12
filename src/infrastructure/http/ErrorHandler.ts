@@ -99,7 +99,14 @@ export class ErrorHandler {
    */
   handleHttpError(error: any, operation: string): never {
     // Already this handler's own message (a source that reports, then catches and reports again).
-    if (error instanceof ApiError) throw error;
+    if (error instanceof ApiError && error.platform === this.platform) throw error;
+    // Another source's, for a source searched through it (bioRxiv and medRxiv through Europe PMC, USENIX through
+    // DBLP, SSRN through Crossref): said as this source's, so the report names the source asked for (2026-12-12).
+    if (error instanceof ApiError) {
+      const reason = error.message.replace(new RegExp(`^${error.platform}\\s+\\S+\\s+failed:\\s*`, 'i'), '');
+      throw new ApiError({ message: `${this.platform} ${operation} failed: ${reason} (through ${error.platform})`,
+        status: error.status, platform: this.platform, operation });
+    }
     const status = error.response?.status;
     const responseMessage = this.extractErrorMessage(error);
     const url = error.config?.url;

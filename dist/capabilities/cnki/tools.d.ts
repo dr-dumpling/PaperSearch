@@ -17,7 +17,7 @@ export declare const SEARCH_CNKI_TOOL: {
             };
             type: {
                 type: string;
-                enum: ("all" | "journal" | "thesis" | "conference" | "newspaper")[];
+                enum: ("conference" | "thesis" | "all" | "journal" | "newspaper")[];
                 default: string;
                 description: string;
             };
@@ -147,7 +147,7 @@ export declare const CNKI_TOOL_DEFINITIONS: {
                     };
                     type: {
                         type: string;
-                        enum: ("all" | "journal" | "thesis" | "conference" | "newspaper")[];
+                        enum: ("conference" | "thesis" | "all" | "journal" | "newspaper")[];
                         default: string;
                         description: string;
                     };
@@ -226,7 +226,7 @@ export declare const CNKI_TOOL_DEFINITIONS: {
             yearTo: import("zod").ZodOptional<import("zod").ZodNumber>;
             degree: import("zod").ZodOptional<import("zod").ZodEnum<["doctoral", "master"]>>;
         }, "strip", import("zod").ZodTypeAny, {
-            type: "all" | "journal" | "thesis" | "conference" | "newspaper";
+            type: "conference" | "thesis" | "all" | "journal" | "newspaper";
             pages: number;
             field: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI";
             query?: string | undefined;
@@ -239,7 +239,7 @@ export declare const CNKI_TOOL_DEFINITIONS: {
             yearFrom?: number | undefined;
             yearTo?: number | undefined;
         }, {
-            type?: "all" | "journal" | "thesis" | "conference" | "newspaper" | undefined;
+            type?: "conference" | "thesis" | "all" | "journal" | "newspaper" | undefined;
             pages?: number | undefined;
             query?: string | undefined;
             field?: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI" | undefined;
@@ -252,7 +252,7 @@ export declare const CNKI_TOOL_DEFINITIONS: {
             yearFrom?: number | undefined;
             yearTo?: number | undefined;
         }>, {
-            type: "all" | "journal" | "thesis" | "conference" | "newspaper";
+            type: "conference" | "thesis" | "all" | "journal" | "newspaper";
             pages: number;
             field: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI";
             query?: string | undefined;
@@ -265,7 +265,7 @@ export declare const CNKI_TOOL_DEFINITIONS: {
             yearFrom?: number | undefined;
             yearTo?: number | undefined;
         }, {
-            type?: "all" | "journal" | "thesis" | "conference" | "newspaper" | undefined;
+            type?: "conference" | "thesis" | "all" | "journal" | "newspaper" | undefined;
             pages?: number | undefined;
             query?: string | undefined;
             field?: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI" | undefined;
@@ -278,7 +278,7 @@ export declare const CNKI_TOOL_DEFINITIONS: {
             yearFrom?: number | undefined;
             yearTo?: number | undefined;
         }>, {
-            type: "all" | "journal" | "thesis" | "conference" | "newspaper";
+            type: "conference" | "thesis" | "all" | "journal" | "newspaper";
             pages: number;
             field: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI";
             query?: string | undefined;
@@ -291,7 +291,7 @@ export declare const CNKI_TOOL_DEFINITIONS: {
             yearFrom?: number | undefined;
             yearTo?: number | undefined;
         }, {
-            type?: "all" | "journal" | "thesis" | "conference" | "newspaper" | undefined;
+            type?: "conference" | "thesis" | "all" | "journal" | "newspaper" | undefined;
             pages?: number | undefined;
             query?: string | undefined;
             field?: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI" | undefined;
@@ -304,7 +304,7 @@ export declare const CNKI_TOOL_DEFINITIONS: {
             yearFrom?: number | undefined;
             yearTo?: number | undefined;
         }>, {
-            type: "all" | "journal" | "thesis" | "conference" | "newspaper";
+            type: "conference" | "thesis" | "all" | "journal" | "newspaper";
             pages: number;
             field: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI";
             query?: string | undefined;
@@ -317,7 +317,7 @@ export declare const CNKI_TOOL_DEFINITIONS: {
             yearFrom?: number | undefined;
             yearTo?: number | undefined;
         }, {
-            type?: "all" | "journal" | "thesis" | "conference" | "newspaper" | undefined;
+            type?: "conference" | "thesis" | "all" | "journal" | "newspaper" | undefined;
             pages?: number | undefined;
             query?: string | undefined;
             field?: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI" | undefined;
@@ -330,7 +330,7 @@ export declare const CNKI_TOOL_DEFINITIONS: {
             yearFrom?: number | undefined;
             yearTo?: number | undefined;
         }>, {
-            type: "all" | "journal" | "thesis" | "conference" | "newspaper";
+            type: "conference" | "thesis" | "all" | "journal" | "newspaper";
             pages: number;
             field: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI";
             query?: string | undefined;
@@ -343,7 +343,7 @@ export declare const CNKI_TOOL_DEFINITIONS: {
             yearFrom?: number | undefined;
             yearTo?: number | undefined;
         }, {
-            type?: "all" | "journal" | "thesis" | "conference" | "newspaper" | undefined;
+            type?: "conference" | "thesis" | "all" | "journal" | "newspaper" | undefined;
             pages?: number | undefined;
             query?: string | undefined;
             field?: "SU" | "TKA" | "KY" | "TI" | "FT" | "AU" | "AF" | "AB" | "LY" | "DOI" | undefined;
@@ -442,6 +442,9 @@ export declare const CNKI_TOOL_DEFINITIONS: {
                 id: string;
                 title: string;
                 source?: string | undefined;
+                abstract?: string | undefined;
+                database?: string | undefined;
+                issue?: string | undefined;
                 journal?: string | undefined;
                 date?: string | undefined;
                 cited?: string | undefined;
@@ -450,19 +453,19 @@ export declare const CNKI_TOOL_DEFINITIONS: {
                 issn?: string | undefined;
                 year?: string | undefined;
                 volume?: string | undefined;
-                issue?: string | undefined;
                 pages?: string | undefined;
                 published?: string | undefined;
-                abstract?: string | undefined;
                 affiliations?: string | undefined;
                 reference?: string | undefined;
-                database?: string | undefined;
                 authors?: string[] | undefined;
                 keywords?: string[] | undefined;
             }, {
                 id: string;
                 title: string;
                 source?: string | undefined;
+                abstract?: string | undefined;
+                database?: string | undefined;
+                issue?: string | undefined;
                 journal?: string | undefined;
                 date?: string | undefined;
                 cited?: string | undefined;
@@ -471,24 +474,25 @@ export declare const CNKI_TOOL_DEFINITIONS: {
                 issn?: string | undefined;
                 year?: string | undefined;
                 volume?: string | undefined;
-                issue?: string | undefined;
                 pages?: string | undefined;
                 published?: string | undefined;
-                abstract?: string | undefined;
                 affiliations?: string | undefined;
                 reference?: string | undefined;
-                database?: string | undefined;
                 authors?: string[] | undefined;
                 keywords?: string[] | undefined;
             }>, "many">;
             savePath: import("zod").ZodOptional<import("zod").ZodString>;
             folderName: import("zod").ZodOptional<import("zod").ZodString>;
             school: import("zod").ZodOptional<import("zod").ZodString>;
+            content: import("zod").ZodOptional<import("zod").ZodUnion<[import("zod").ZodString, import("zod").ZodArray<import("zod").ZodString, "many">]>>;
         }, "strip", import("zod").ZodTypeAny, {
             items: {
                 id: string;
                 title: string;
                 source?: string | undefined;
+                abstract?: string | undefined;
+                database?: string | undefined;
+                issue?: string | undefined;
                 journal?: string | undefined;
                 date?: string | undefined;
                 cited?: string | undefined;
@@ -497,17 +501,15 @@ export declare const CNKI_TOOL_DEFINITIONS: {
                 issn?: string | undefined;
                 year?: string | undefined;
                 volume?: string | undefined;
-                issue?: string | undefined;
                 pages?: string | undefined;
                 published?: string | undefined;
-                abstract?: string | undefined;
                 affiliations?: string | undefined;
                 reference?: string | undefined;
-                database?: string | undefined;
                 authors?: string[] | undefined;
                 keywords?: string[] | undefined;
             }[];
             school?: string | undefined;
+            content?: string | string[] | undefined;
             savePath?: string | undefined;
             folderName?: string | undefined;
         }, {
@@ -515,6 +517,9 @@ export declare const CNKI_TOOL_DEFINITIONS: {
                 id: string;
                 title: string;
                 source?: string | undefined;
+                abstract?: string | undefined;
+                database?: string | undefined;
+                issue?: string | undefined;
                 journal?: string | undefined;
                 date?: string | undefined;
                 cited?: string | undefined;
@@ -523,17 +528,15 @@ export declare const CNKI_TOOL_DEFINITIONS: {
                 issn?: string | undefined;
                 year?: string | undefined;
                 volume?: string | undefined;
-                issue?: string | undefined;
                 pages?: string | undefined;
                 published?: string | undefined;
-                abstract?: string | undefined;
                 affiliations?: string | undefined;
                 reference?: string | undefined;
-                database?: string | undefined;
                 authors?: string[] | undefined;
                 keywords?: string[] | undefined;
             }[];
             school?: string | undefined;
+            content?: string | string[] | undefined;
             savePath?: string | undefined;
             folderName?: string | undefined;
         }>;

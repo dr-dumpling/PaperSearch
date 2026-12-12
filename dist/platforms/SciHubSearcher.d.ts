@@ -23,10 +23,6 @@ export declare class SciHubSearcher extends PaperSource {
      */
     private getCurrentMirror;
     /**
-     * 标记镜像站点失败并切换到下一个
-     */
-    private markMirrorFailed;
-    /**
      * 通过 DOI 或 URL 搜索论文
      */
     search(query: string, options?: SearchOptions): Promise<Paper[]>;

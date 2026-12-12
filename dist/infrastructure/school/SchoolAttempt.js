@@ -1,3 +1,4 @@
+import { pageKind } from "../../models/articleType.js";
 /**
  * Chrome did not start where this command runs, without its own sandbox either (the launch's rule, backend.py
  * _chrome_persistent, record 732; WorkBuddy, 2026-12-11: macOS forbade its helpers their sandbox). The backend says
@@ -7,6 +8,11 @@
 export const CHROME_SANDBOX_BLOCKED = "chrome_sandbox_blocked";
 /** What to do about it, said once a batch: its first paper's note, last line, finished card, JSON, `paper-search failures`. */
 export const CHROME_BLOCKED_HINT = "请在系统终端（macOS 的“终端”、Windows 的 PowerShell）里运行同一条下载命令";
+/**
+ * A batch's paper after the download profile could not be had (another download on it, or this command's own browser
+ * that would not end): not tried this way, left for 接着下 (SchoolBackendClient.profileStuck, 2026-12-12).
+ */
+export const PROFILE_BUSY_UNTRIED = "profile_busy_untried";
 /** A paper after the first one the app kept from the download browser: the first one's note says what to do. */
 const CHROME_BLOCKED_AGAIN = "下载浏览器在运行这条命令的环境里起不来（见本批第一篇的说明），本批（或这条命令）不再启动它，这一篇没有走学校订阅下载；这不是学校、网站或 PaperSearch 的问题，也不代表没有权限。";
 /**
@@ -43,6 +49,9 @@ const MESSAGES = {
     cancelled: "下载已取消。",
     profile_busy: "另一项下载正在使用专属下载环境，请等待其结束后重试。若上次进程异常退出，请按文档检查残留锁。",
     profile_unavailable: "无法锁定专属下载环境，请检查目录是否可写。",
+    institution_list_not_shown: "学校列表没有出来：出版社的机构搜索对学校的名字没有返回结果（程序照人的做法补输过），选学校的页面等到了时间；不是没有权限，也不是学校不在列表里。设置里开了“失败后自动重试”时，批量最后会再试一次；也可以稍后“接着下”。",
+    pdf_transfer_timeout: "PDF 很大（{size}），在设定的时间里没传完（同一浏览器里同时在下的大文件会争用网速）；PDF 已经开始传，不是没有权限，也不是页面卡住。设置里开了“失败后自动重试”时，批量最后会再试一次；也可以稍后“接着下”。",
+    [PROFILE_BUSY_UNTRIED]: "本批前面一篇发现下载浏览器的专属环境被占着（另一项下载正在用它，或上一篇的下载浏览器没能结束），本批余下的篇目不再走学校订阅下载，这一篇没有去试；这不代表没有权限。等另一项下载结束或关掉残留的下载浏览器后，说“接着下”即可。",
     // Switching schools needs the last school's sign-in cleared, which cannot be done while the
     // download browser is open (orchestrator.py, action close_browser).
     browser_busy: "换学校前要先清掉上一所学校的登录，但下载浏览器正开着。等正在进行的下载结束或关掉下载浏览器后，重新下载这一篇。",
@@ -65,7 +74,7 @@ const MESSAGES = {
     generic_institution_entry_missing: "这家出版社还没有专门的规则，按通用规则没有找到机构登录入口；可以把这篇报告给我们补规则，或在校园网下下载。",
     publisher_institution_entry_missing: "PaperSearch 在出版社的文章页上没找到学校登录入口：多半是这本期刊的页面和 PaperSearch 的规则对不上（期刊从别的出版社并过来、网站改版等），是 PaperSearch 要补的规则（暂不支持），不代表没有权限。截图和诊断记录见 paper-search failures，可以发给我们修规则；急用可在校园网下自己下载。",
     no_institution_entry: "这个网站没有学校登录入口：文章页上只有网站自己的个人账户登录（邮箱和密码、ORCID），或者什么登录都没有（开放获取的网站常这样），程序没有去登录，也没有等你登录。这不代表学校没有订阅：开放获取的文章可以直接在网站上阅读和下载，订阅内容可以在校园网或学校 VPN 下下载。",
-    pdf_not_offered: "这篇文章在网站上只有网页全文，文章页上没有任何 PDF（开放获取，不用学校登录）；勾选了 Markdown 时网页全文已存为 Markdown。这不代表没有权限，也不是下载出错。",
+    pdf_not_offered: "出版社没有这一篇的 PDF：它在网站上只有网页全文，文章页上没有任何 PDF（如只有网页的开放获取文章，期刊的新闻、视频、研究亮点这类条目），学校登录也不会有；勾选了 Markdown 时网页全文已存为 Markdown。这不代表没有权限，也不是下载出错。",
     not_pdf: "开放获取的地址给的不是 PDF，而是一个网页或别的文件（如 Word 文档；不是人机验证页），也没写 PDF 的地址：可能是失效的链接，或网站只把 PDF 放在网页里。装了桌面扩展时，学校订阅下载会用浏览器再试一次。",
     access_blocked: "出版社网站拦截了当前网络（可能是当前网络被网站防护拦截，也可能是下载过多被暂停）；本次未取得 PDF，同一期刊本批后续文章直接跳过。可换网络或稍后再试。",
     rate_limited: "这家出版社一小时内的下载已到上限（防止学校因下载过多被暂停访问）；批量下载会等到可以继续时再下这一篇，单篇请稍后再试。",
@@ -120,6 +129,7 @@ const SHORT_REASONS = {
     login_page_closed: "浏览器被关或占用",
     browser_closed: "浏览器被关或占用",
     profile_busy: "浏览器被关或占用",
+    [PROFILE_BUSY_UNTRIED]: "浏览器被关或占用",
     browser_busy: "浏览器被关或占用",
     login_credentials_rejected: "学校账号有问题",
     idp_account_locked: "学校账号有问题",
@@ -179,6 +189,8 @@ const SHORT_REASONS = {
     browser_operation_timeout: "中途卡住",
     browser_connection_lost: "中途卡住",
     backend_exited: "中途卡住",
+    pdf_transfer_timeout: "PDF 很大传输超时",
+    institution_list_not_shown: "学校列表没有出来",
     download_timeout: "中途卡住",
     timeout: "中途卡住",
     login_not_reached: "中途卡住",
@@ -197,6 +209,8 @@ const REASON_DETAILS = {
     login_page_closed: "浏览器被关闭",
     browser_closed: "浏览器被关闭",
     profile_busy: "浏览器被占用",
+    institution_list_not_shown: "出版社的机构搜索没有返回结果",
+    [PROFILE_BUSY_UNTRIED]: "浏览器被占用，没有去试",
     browser_busy: "浏览器被占用",
     login_credentials_rejected: "密码被学校拒绝",
     idp_account_locked: "账号被锁",
@@ -237,6 +251,10 @@ export function schoolReasonWithDetail(code, unknown) {
     const detail = schoolReasonDetail(code);
     const short = schoolShortReason(code, unknown);
     return detail && detail !== short ? `${short}（${detail}）` : short;
+}
+/** A slow large PDF in a few words with its size: "PDF 很大（69 MB），传输超时"; without a size, the short reason. */
+export function transferReason(sizeMb) {
+    return sizeMb ? `PDF 很大（${sizeMb} MB），传输超时` : SHORT_REASONS.pdf_transfer_timeout;
 }
 export function schoolShortReason(code, unknown = SHORT_REASONS.download_failed) {
     return code && Object.hasOwn(SHORT_REASONS, code) ? SHORT_REASONS[code] : unknown;
@@ -306,6 +324,13 @@ export function schoolAttemptDetails(code, trace) {
     // A verification that stopped the paper: which kind it was (a key the normalizer kept).
     const kind = knownCode === "captcha_required" && trace?.challengeType
         && Object.hasOwn(CHALLENGE_TYPE_LABELS, trace.challengeType) ? CHALLENGE_TYPE_LABELS[trace.challengeType] : "";
+    if (knownCode === "pdf_transfer_timeout") {
+        return { code: knownCode, message: message.replace("{size}", trace?.pdfSizeMb ? `${trace.pdfSizeMb} MB` : "大小不明") };
+    }
+    // A paper without a PDF whose page names its kind (JSON-LD @type, dc.type, …): said first.
+    const page = knownCode === "pdf_not_offered" ? pageKind(trace?.pageKind) : undefined;
+    if (page)
+        return { code: knownCode, message: `出版社页面标明这一篇是${page.label}（${trace.pageKind}）。${message}` };
     return { code: knownCode, message: kind ? `${message}验证类型：${kind}。` : message };
 }
 //# sourceMappingURL=SchoolAttempt.js.map

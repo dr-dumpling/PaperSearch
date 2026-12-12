@@ -107,23 +107,23 @@ export declare const JOURNAL_METRICS_TOOL_DEFINITIONS: {
             includeRaw: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodBoolean>>;
         }, "strip", import("zod").ZodTypeAny, {
             includeRaw: boolean;
+            journals?: string | string[] | undefined;
             journal?: string | undefined;
             file?: string | undefined;
-            journals?: string | string[] | undefined;
         }, {
+            journals?: string | string[] | undefined;
             journal?: string | undefined;
             file?: string | undefined;
-            journals?: string | string[] | undefined;
             includeRaw?: boolean | undefined;
         }>, {
             includeRaw: boolean;
+            journals?: string | string[] | undefined;
             journal?: string | undefined;
             file?: string | undefined;
-            journals?: string | string[] | undefined;
         }, {
+            journals?: string | string[] | undefined;
             journal?: string | undefined;
             file?: string | undefined;
-            journals?: string | string[] | undefined;
             includeRaw?: boolean | undefined;
         }>;
         argsOptional: true;

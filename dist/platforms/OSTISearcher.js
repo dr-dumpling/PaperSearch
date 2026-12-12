@@ -4,7 +4,7 @@
  * Every word must match; the total is the `X-Total-Count` header.
  */
 import { PaperFactory } from '../models/Paper.js';
-import { hasAuthor, withSearchInfo } from './PaperSource.js';
+import { dayRange, hasAuthor, withSearchInfo } from './PaperSource.js';
 import { MetadataOnlySource } from './MetadataOnlySource.js';
 export class OSTISearcher extends MetadataOnlySource {
     options = ['maxResults', 'year', 'author'];
@@ -15,11 +15,13 @@ export class OSTISearcher extends MetadataOnlySource {
         try {
             const maxResults = Math.min(options.maxResults || 10, 100);
             const params = { q: query, rows: maxResults, page: 1 };
-            const years = MetadataOnlySource.years(options.year);
-            if (years) {
-                params.publication_date_start = `01/01/${years[0]}`;
-                params.publication_date_end = `12/31/${years[1]}`;
-            }
+            // The years and a date window, as one range of days (dayRange): OSTI takes days, written MM/DD/YYYY.
+            const days = dayRange(options);
+            const us = (day) => `${day.slice(5, 7)}/${day.slice(8, 10)}/${day.slice(0, 4)}`;
+            if (days.from)
+                params.publication_date_start = us(days.from);
+            if (days.to)
+                params.publication_date_end = us(days.to);
             if (options.author)
                 params.author = options.author;
             const { data, headers } = await this.getJson('/records', params, 'OSTI search');
@@ -59,6 +61,7 @@ export class OSTISearcher extends MetadataOnlySource {
             issue: record.journal_issue || undefined,
             year: publishedDate ? publishedDate.getUTCFullYear() : undefined,
             keywords: record.subjects || [],
+            publicationTypes: record.product_type ? [record.product_type] : [],
             extra: {
                 productType: record.product_type || '',
                 reportNumber: record.report_number || '',

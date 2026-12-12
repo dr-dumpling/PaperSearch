@@ -164,6 +164,9 @@ def serialize_download_result(result, *, phase=None, full_text=None,
         "pdf_url_role": _url_role(_get(result, "pdf_url")),
     }
     from ..browser.challenge.kinds import LABELS as CHALLENGE_TYPES
+    page_kind = _get(result, "page_kind")
+    if type(page_kind) is str and page_kind:
+        packet["page_kind"] = page_kind[:200]
     challenge_type = _get(result, "challenge_type")
     if type(challenge_type) is str and challenge_type in CHALLENGE_TYPES:
         packet["challenge_type"] = challenge_type

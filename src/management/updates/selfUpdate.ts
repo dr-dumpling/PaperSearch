@@ -52,7 +52,10 @@ export function compareVersions(a: string, b: string): number | undefined {
 
 export type SelfCheck =
   | { ok: true; source: "npm" | "github"; current: string; latest: string; update: boolean; releaseNotesUrl: string;
-      changes?: ReleaseSummary[] }
+      /** The installed version beside the newest release, as npm's check says it (a test build of the next is newer). */
+      status?: "update_available" | "up_to_date" | "newer_than_registry";
+      /** A private install's repository's version when the newest release is not there yet: what it updates to. */
+      offered?: string; message?: string; changes?: ReleaseSummary[] }
   | { ok: false; source: "npm" | "github"; current: string; code: string; message: string };
 
 /** No login to read: none on this computer, or one gh has that cannot be read here (over SSH on macOS). */
@@ -86,22 +89,41 @@ export interface CheckOptions {
  * (npm's or npmmirror's answer, or the private repository's package.json).
  */
 export async function latestRelease(options: CheckOptions):
+    Promise<{ ok: true; latest: string; offered?: string; summaries: ReleaseSummary[] } | { ok: false; code: string; message: string }> {
+  const { source } = options;
+  if (source.kind === "npm") return npmRelease(options);
+  const token = options.githubToken ?? githubToken(options.env ?? process.env);
+  if (!token) return { ok: false, ...noLogin(options.ghStatus) };
+  // The newest release is npm's (the public repository's releases publish it); the private repository has a version
+  // only once it is pushed there, and may be behind: it said 0.9.1 with 0.9.3 released (2026-12-12). Its own version
+  // stays what this install updates to (`offered`); a preview pushed there ahead of npm is the newest.
+  const [found, released] = await Promise.all([repositoryRelease(options, token), npmRelease(options)]);
+  if (!found.ok || !released.ok || !((compareVersions(released.latest, found.latest) ?? 0) > 0)) {
+    return found.ok && released.ok ? { ...found, summaries: mergeSummaries(found.summaries, released.summaries) } : found;
+  }
+  return { ok: true, latest: released.latest, offered: found.latest, summaries: mergeSummaries(released.summaries, found.summaries) };
+}
+
+/** npm's newest stable release (npm's registry or npmmirror, index.ts). */
+async function npmRelease(options: CheckOptions):
+    Promise<{ ok: true; latest: string; summaries: ReleaseSummary[] } | { ok: false; code: string; message: string }> {
+  const timeout = options.timeoutMs ?? 15_000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const answer = await (options.queryNpm ?? queryLatestAnswer)(controller.signal);
+    return typeof answer === "string" ? { ok: true, latest: answer, summaries: [] }
+      : { ok: true, latest: answer.version, summaries: answer.summaries ?? [] };
+  } catch {
+    return { ok: false, code: "update_check_failed", message: "检查更新出错，请稍后再试" };
+  } finally { clearTimeout(timer); }
+}
+
+/** The version in the private repository's package.json on its branch, read with the GitHub login. */
+async function repositoryRelease(options: CheckOptions, token: string):
     Promise<{ ok: true; latest: string; summaries: ReleaseSummary[] } | { ok: false; code: string; message: string }> {
   const { source } = options;
   const timeout = options.timeoutMs ?? 15_000;
-  if (source.kind === "npm") {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeout);
-    try {
-      const answer = await (options.queryNpm ?? queryLatestAnswer)(controller.signal);
-      return typeof answer === "string" ? { ok: true, latest: answer, summaries: [] }
-        : { ok: true, latest: answer.version, summaries: answer.summaries ?? [] };
-    } catch {
-      return { ok: false, code: "update_check_failed", message: "检查更新出错，请稍后再试" };
-    } finally { clearTimeout(timer); }
-  }
-  const token = options.githubToken ?? githubToken(options.env ?? process.env);
-  if (!token) return { ok: false, ...noLogin(options.ghStatus) };
   try {
     const response = await (options.get ?? axios.get)<string>(
       `https://api.github.com/repos/${source.owner}/${source.repo}/contents/package.json?ref=${encodeURIComponent(source.branch ?? "main")}`,
@@ -123,8 +145,16 @@ export async function checkSelf(options: CheckOptions): Promise<SelfCheck> {
   if (!found.ok) return { ok: false, source: source.kind, current, code: found.code, message: found.message };
   const compared = source.kind === "npm" ? compareStableRelease(current, found.latest) : compareVersions(found.latest, current);
   if (compared === undefined) return { ok: false, source: source.kind, current, code: "update_check_failed", message: "检查更新出错" };
-  return { ok: true, source: source.kind, current, latest: found.latest, update: compared > 0, releaseNotesUrl: RELEASE_NOTES,
-    changes: changesFor(mergeSummaries(found.summaries, options.summaries ?? []), current, found.latest) };
+  const offered = found.offered;
+  const update = offered ? (compareVersions(offered, current) ?? 0) > 0 : compared > 0;
+  return { ok: true, source: source.kind, current, latest: found.latest, update,
+    status: compared > 0 ? "update_available" : compared < 0 ? "newer_than_registry" : "up_to_date",
+    ...(offered ? { offered } : {}),
+    ...(offered && compared > 0 && !update
+      // The versions are in `latest` and `offered`; one sentence for the settings window, in its six languages.
+      ? { message: "最新版本还没有推送到这个安装更新所用的仓库，推送后才能更新" } : {}),
+    releaseNotesUrl: RELEASE_NOTES,
+    changes: changesFor(mergeSummaries(found.summaries, options.summaries ?? []), current, update && offered ? offered : found.latest) };
 }
 
 /**
@@ -221,7 +251,9 @@ export async function installSelf(checked: Extract<SelfCheck, { ok: true }>, opt
       shell: process.platform === "win32" && !argv[0].endsWith(".exe") && argv[0].endsWith(".cmd") });
     return { status: done.status, stderr: String(done.stderr ?? "") };
   });
-  let target = `papersearch@${checked.latest}`;
+  // A private install whose repository is behind the newest release updates to the repository's version (checkSelf).
+  const version = checked.offered ?? checked.latest;
+  let target = `papersearch@${version}`;
   let folder = "";
   try {
     if (options.source.kind === "github") {
@@ -233,7 +265,7 @@ export async function installSelf(checked: Extract<SelfCheck, { ok: true }>, opt
         `https://api.github.com/repos/${owner}/${repo}/tarball/${encodeURIComponent(branch ?? "main")}`,
         { timeout: 300_000, responseType: "arraybuffer", maxRedirects: 5, headers: githubHeaders(token, "application/vnd.github+json") });
       folder = mkdtempSync(join(tmpdir(), "papersearch-update-"));
-      target = join(folder, `papersearch-${checked.latest}.tgz`);
+      target = join(folder, `papersearch-${version}.tgz`);
       writeFileSync(target, Buffer.from(response.data));
     }
     const deniedBy = (stderr: string) => /EACCES|EPERM|permission denied/i.test(stderr);
@@ -248,7 +280,7 @@ export async function installSelf(checked: Extract<SelfCheck, { ok: true }>, opt
       return { ok: false, code: denied ? "npm_permission_denied" : "npm_install_failed",
         message: denied ? "没有权限更新全局安装的 PaperSearch，请在终端运行更新命令" : "更新 PaperSearch 出错" };
     }
-    return { ok: true, from: checked.current, to: checked.latest };
+    return { ok: true, from: checked.current, to: version };
   } catch {
     return { ok: false, code: "update_download_failed", message: "下载新版本出错，请稍后再试" };
   } finally {

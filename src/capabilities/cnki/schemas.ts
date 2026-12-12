@@ -68,5 +68,8 @@ export const DownloadCnkiSchema = z
     savePath: z.coerce.string().optional(),
     folderName: z.coerce.string().optional(),
     school: z.coerce.string().optional(),
+    // As download_batch's (an AI passes it from habit, and it was refused, WorkBuddy 2026-12-12): CNKI gives the PDF;
+    // supplementary files or Markdown asked for are said not to be there (handleDownloadCnki).
+    content: z.union([z.string(), z.array(z.string())]).optional(),
   })
   .strip();

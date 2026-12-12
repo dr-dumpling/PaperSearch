@@ -370,9 +370,9 @@ export declare const BODY_SNIPPET_SEARCH_TOOL_DEFINITIONS: {
             venue?: string | string[] | undefined;
             fieldsOfStudy?: string | string[] | undefined;
             fields?: string | string[] | undefined;
+            publicationDateOrYear?: string | undefined;
             paperIds?: string | string[] | undefined;
             minCitationCount?: number | undefined;
-            publicationDateOrYear?: string | undefined;
         }, {
             query: string;
             year?: string | undefined;
@@ -381,9 +381,9 @@ export declare const BODY_SNIPPET_SEARCH_TOOL_DEFINITIONS: {
             fieldsOfStudy?: string | string[] | undefined;
             limit?: number | undefined;
             fields?: string | string[] | undefined;
+            publicationDateOrYear?: string | undefined;
             paperIds?: string | string[] | undefined;
             minCitationCount?: number | undefined;
-            publicationDateOrYear?: string | undefined;
         }>;
         handle: (args: any, searchers: import("../../registry/searchers.js").Searchers) => Promise<{
             content: {

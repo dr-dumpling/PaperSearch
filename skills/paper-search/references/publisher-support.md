@@ -16,7 +16,7 @@ Symbols: ✓ tested and got; ✓OA tested only with open-access articles; ○ ha
 | Elsevier | Journals' own sites (cell.com, thelancet.com, ard.eular.org, oarsijournal.com, gastrojournal.org, jacc.org, etc.) | `10.1016`, `10.1053` | ✓ | ✓ |
 | ASH (Blood, Blood Advances, etc.) | ScienceDirect, ashpublications.org | `10.1182` (`10.1182/blood.`, `10.1182/bloodadvances.` via Elsevier) | ✓OA | ✓ |
 | Wiley | onlinelibrary.wiley.com and society subdomains (agupubs, acsjournals, physoc, etc.) | `10.1002`, `10.1111` | ✓ | ✓ |
-| Springer Nature | SpringerLink, nature.com, BMC, SpringerOpen | `10.1007`, `10.1038`, `10.1186` | ✓ | ✓ |
+| Springer Nature | SpringerLink, nature.com, BMC, SpringerOpen | `10.1007`, `10.1038`, `10.1186` | ✓ (Nature's news, video and research-highlight items have no PDF: `pdf_not_offered`) | ✓ |
 | Oxford Academic (OUP) | academic.oup.com | `10.1093` | ✓ | ✓ |
 | Wolters Kluwer (LWW) | Ovid, journals.lww.com | `10.1097`, `10.2106` | ✓ | ✓ |
 | Taylor & Francis | tandfonline.com | `10.1080` | ✓ | ✓ |

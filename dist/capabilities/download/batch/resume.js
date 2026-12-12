@@ -15,6 +15,7 @@ import { SCHOOL_UPDATE_NEEDED } from "../../../infrastructure/school/index.js";
 import { markdownPro } from "../content/markdown/pro.js";
 import { RUN_FOLDER } from "../../../infrastructure/runlog/runFolder.js";
 import { namingOf, readCnkiRecords } from "../../cnki/index.js";
+import { ARTICLE_TYPES } from "../../../models/articleType.js";
 /**
  * Why a paper not saved is not downloaded again: another try would end the same (user, 2026-11-24, after Nature Digest's
  * natureasia.com). Its site offers no school login (网站不提供学校登录), or no PDF (网站没有 PDF, CAA Reviews); the DOI
@@ -132,6 +133,11 @@ function readPapers(dir) {
                     && stage?.status === "ok") ? { byVisit: true } : {}),
                 ...(status === "ok" && saved ? { source: String(saved.stage) } : {}),
                 ...(status !== "ok" && failed ? { reason: String(failed.code) } : {}),
+                ...(typeof item.articleType === "string" ? { articleType: item.articleType } : {}),
+                ...(status !== "ok" && typeof failed?.trace?.pageKind === "string"
+                    ? { pageKind: String(failed.trace.pageKind) } : {}),
+                ...(status !== "ok" && typeof failed?.trace?.pdfSizeMb === "number"
+                    ? { pdfSizeMb: Number(failed.trace.pdfSizeMb) } : {}),
                 ...(status !== "ok" && item.stopped === true ? { stopped: true } : {}),
                 ...(typeof version === "string" && version ? { version } : {}),
                 ...(markdown?.status === "ok" && typeof markdown.path === "string" ? { markdownFile: markdown.path } : {}),
@@ -243,6 +249,8 @@ export function planResume(which, env = process.env, options = {}) {
     const item = (paper) => ({
         ...(paper.doi ? { doi: paper.doi } : {}), paperId: paper.paperId, ...(paper.title ? { title: paper.title } : {}),
         ...(cnki.has(paper.paperId) ? { source: "cnki", ...namingOf(cnki.get(paper.paperId)) } : {}),
+        ...(paper.articleType && ARTICLE_TYPES.includes(paper.articleType)
+            ? { article_type: paper.articleType } : {}),
     });
     for (const paper of [...papers.values()].sort((a, b) => a.index - b.index)) {
         if (paper.status !== "ok") {

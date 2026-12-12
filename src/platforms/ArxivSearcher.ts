@@ -13,7 +13,7 @@ import { sanitizeDoi } from '../infrastructure/security/SecurityUtils.js';
 import { normalizeArxivId, publishedDoi } from '../infrastructure/arxiv.js';
 import { downloadPdfFromUrl, safeFilename } from '../infrastructure/pdf/PdfDownload.js';
 import { Paper, PaperFactory } from '../models/Paper.js';
-import { PaperSource, SearchOptions, DownloadOptions, PlatformCapabilities } from './PaperSource.js';
+import { PaperSource, SearchOptions, DownloadOptions, PlatformCapabilities, dayRange, withSearchInfo } from './PaperSource.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
 import { logDebug } from '../utils/Logger.js';
 import { RateLimiter } from '../infrastructure/rate-limit/RateLimiter.js';
@@ -344,12 +344,30 @@ export class ArxivSearcher extends PaperSource {
   }
 
   private async searchViaWebFallback(query: string, options: SearchOptions, maxResults: number): Promise<Paper[]> {
-    const params: Record<string, string | number> = {
-      query,
-      searchtype: 'all',
-      abstracts: 'show',
-      size: this.webFallbackPageSize(maxResults)
-    };
+    // The site's advanced search takes the author and the days (of the first version) as the API does: the simple one
+    // took neither, and a year or a date window gave this month's papers (2026-12-12). A category it cannot take.
+    const days = dayRange(options);
+    const advanced = Boolean(options.author || days.from || days.to);
+    const params: Record<string, string | number> = advanced
+      ? {
+        advanced: '',
+        'terms-0-operator': 'AND',
+        'terms-0-term': query,
+        'terms-0-field': 'all',
+        ...(options.author ? { 'terms-1-operator': 'AND', 'terms-1-term': options.author, 'terms-1-field': 'author' } : {}),
+        'classification-include_cross_list': 'include',
+        ...(days.from || days.to
+          ? { 'date-filter_by': 'date_range', 'date-from_date': days.from ?? '', 'date-to_date': days.to ?? '', 'date-date_type': 'submitted_date_first' }
+          : { 'date-filter_by': 'all_dates' }),
+        abstracts: 'show',
+        size: this.webFallbackPageSize(maxResults)
+      }
+      : {
+        query,
+        searchtype: 'all',
+        abstracts: 'show',
+        size: this.webFallbackPageSize(maxResults)
+      };
     const order = this.mapWebSortOrder(options);
     if (order) {
       params.order = order;
@@ -357,7 +375,7 @@ export class ArxivSearcher extends PaperSource {
 
     const response = await ErrorHandler.retryWithBackoff(
       () =>
-        axios.get('https://arxiv.org/search/', {
+        axios.get(advanced ? 'https://arxiv.org/search/advanced' : 'https://arxiv.org/search/', {
           params,
           timeout: TIMEOUTS.DEFAULT,
           headers: { 'User-Agent': USER_AGENT }
@@ -370,7 +388,8 @@ export class ArxivSearcher extends PaperSource {
       }
     );
 
-    return this.parseWebSearchResponse(response.data).slice(0, maxResults);
+    const papers = this.parseWebSearchResponse(response.data).slice(0, maxResults);
+    return options.category ? withSearchInfo(papers, { notApplied: ['category'] }) : papers;
   }
 
   private parseWebSearchResponse(htmlData: string): Paper[] {
@@ -483,32 +502,19 @@ export class ArxivSearcher extends PaperSource {
    * 构建搜索查询
    */
   private buildSearchQuery(query: string, options: SearchOptions): string {
-    let searchQuery = this.normalizeSearchQuery(query);
+    // Without words, the author alone (2026-12-12).
+    let searchQuery = [
+      this.normalizeSearchQuery(query),
+      ...(options.author ? [`au:"${options.author}"`] : []),
+      ...(options.category ? [`cat:${options.category}`] : [])
+    ].filter(Boolean).join(' AND ');
 
-    // 添加作者过滤
-    if (options.author) {
-      searchQuery += ` AND au:"${options.author}"`;
-    }
-
-    // 添加分类过滤
-    if (options.category) {
-      searchQuery += ` AND cat:${options.category}`;
-    }
-
-    // 添加年份过滤（arXiv使用日期范围）
-    if (options.year) {
-      const year = options.year;
-      if (year.includes('-')) {
-        // 年份范围
-        const [startYear, endYear] = year.split('-');
-        if (startYear) {
-          searchQuery += ` AND submittedDate:[${startYear}0101 TO `;
-          searchQuery += endYear ? `${endYear}1231]` : '*]';
-        }
-      } else {
-        // 单一年份
-        searchQuery += ` AND submittedDate:[${year}0101 TO ${year}1231]`;
-      }
+    // The years and the date window as one range of days (dayRange), searched by the first version's submission: the
+    // window used to be applied only to the top papers by relevance, and kept none of them (2026-12-12).
+    const days = dayRange(options);
+    if (days.from || days.to) {
+      const at = (day: string | undefined, time: string) => (day ? `${day.replace(/-/g, '')}${time}` : '*');
+      searchQuery += ` AND submittedDate:[${at(days.from, '0000')} TO ${at(days.to, '2359')}]`;
     }
 
     return searchQuery;
@@ -616,8 +622,9 @@ export class ArxivSearcher extends PaperSource {
       const abstract = entry.summary[0];
 
       // 提取日期
-      const publishedDate = this.parseDate(entry.published[0]);
-      const updatedDate = this.parseDate(entry.updated[0]);
+      // The day (UTC) of the first and the latest version, as every source gives a date: not its time of day.
+      const publishedDate = this.parseDate(String(entry.published[0]).slice(0, 10));
+      const updatedDate = this.parseDate(String(entry.updated[0]).slice(0, 10));
 
       // 提取DOI
       const doi = publishedDoi(entry['arxiv:doi']?.[0]) || '';

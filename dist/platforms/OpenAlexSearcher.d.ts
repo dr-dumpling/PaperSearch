@@ -11,6 +11,11 @@ export declare class OpenAlexSearcher extends PaperSource {
     constructor();
     getCapabilities(): PlatformCapabilities;
     search(query: string, options?: SearchOptions): Promise<Paper[]>;
+    /**
+     * The OpenAlex source (journal) of a name or an abbreviation: the first it finds whose name or abbreviation is it
+     * (hasJournal: "Arthritis Rheumatol" is "Arthritis & Rheumatology").
+     */
+    private sourceFor;
     downloadPdf(_paperId: string, _options?: DownloadOptions): Promise<string>;
     readPaper(_paperId: string, _options?: DownloadOptions): Promise<string>;
     getPaperByDoi(doi: string): Promise<Paper | null>;

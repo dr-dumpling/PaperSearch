@@ -65,3 +65,12 @@ describe('PMCSearcher', () => {
     expect(urls.some(url => url.includes('oa.fcgi'))).toBe(false);
   });
 });
+
+describe('PMCSearcher dates', () => {
+  // 2026-12-12: as in PubMed, a paper online in May showed its December issue's date.
+  it('dates a paper by when it first came out, online before its issue', () => {
+    const paper = (new PMCSearcher() as any).parseSummary({ uid: '1', title: 'T', pubdate: '2026 Dec', epubdate: '2026 May 10' });
+    expect(paper.publishedDate.toISOString().slice(0, 10)).toBe('2026-05-10');
+    expect(paper.year).toBe(2026);
+  });
+});

@@ -2,7 +2,7 @@ import { PRO_FEATURES_ENV, proFeatures } from "../../config/edition.js";
 import { getConfigPath } from "../../config/ConfigService.js";
 import { paperSearchCommand } from "../../config/selfCommand.js";
 import { paperSearchVersion } from "../../config/version.js";
-import type { ChildProcess } from "node:child_process";
+import { execFileSync, type ChildProcess } from "node:child_process";
 import {
   mkdirSync,
   openSync,
@@ -25,7 +25,7 @@ import {
   type StdioRpcTransportOptions,
 } from "./StdioRpcClient.js";
 import { sanitizeDoi } from "../security/SecurityUtils.js";
-import { CHROME_SANDBOX_BLOCKED } from "./SchoolAttempt.js";
+import { CHROME_SANDBOX_BLOCKED, PROFILE_BUSY_UNTRIED } from "./SchoolAttempt.js";
 import { decodeSchoolProgress } from "./SchoolProgress.js";
 import { CNKI_FIELDS, CNKI_MAX_CONDITIONS, CNKI_MAX_PAGES, CNKI_TYPES, cnkiToolOutcome, isCnkiId, type CnkiSearchOutcome, type CnkiSearchRequest } from "./cnki.js";
 import {
@@ -74,6 +74,8 @@ export const SCHOOL_CLEANUP_TIMEOUT_MS = 5_000;
  * the paper did not finish, through no fault of its own. A batch's download is tried once more on its next backend.
  */
 export const SCHOOL_BACKEND_EXITED = "backend_exited";
+/** A batch's paper whose browser or backend went away under it: downloaded once more on the next one (download). */
+const BROWSER_GONE_CODES = new Set([SCHOOL_BACKEND_EXITED, "browser_closed", "browser_connection_lost"]);
 
 /**
  * For every backend process PaperSearch starts: its pipes in UTF-8, as PaperSearch
@@ -258,6 +260,14 @@ export class SchoolBackendClient implements SchoolBackend {
    * it would not while the command runs, so no later download of this client starts it again (record 732).
    */
   private chromeBlocked = false;
+  /**
+   * A batch's download found the profile held and could not free it (another download on it, or a browser of this
+   * command's that would not end): the batch's later papers are not tried this way (PROFILE_BUSY_UNTRIED) but left for
+   * 接着下, instead of each failing at once as 浏览器被占用 (52 papers in four minutes, 2026-12-12).
+   */
+  private profileStuck = false;
+  /** Said once a command: the lock's file could not be deleted (the environment refused it). */
+  private lockLeftNoted = false;
 
   async withBatchSession<T>(run: (backend: SchoolBackend) => Promise<T>): Promise<T> {
     const scoped = new SchoolBackendClient({
@@ -274,7 +284,8 @@ export class SchoolBackendClient implements SchoolBackend {
       if (session) {
         await scoped.closeBatchBrowser(session);
         if (await scoped.closeSession(session)) {
-          unlinkSync(join(scoped.profileDir, DOWNLOAD_LOCK_FILE));
+          await endLeftoverBrowser(scoped.profileDir);
+          releaseDownloadLock(join(scoped.profileDir, DOWNLOAD_LOCK_FILE));
         } else {
           throw new SchoolCleanupError();
         }
@@ -341,9 +352,14 @@ export class SchoolBackendClient implements SchoolBackend {
         message: "The download browser cannot start where this command runs; not tried again.",
         trace: { chromeBlockedBefore: true } };
     }
+    if (this.profileStuck && this.keepBatchBrowser && request.batch) {
+      return { kind: "attempt_error", identifier: request.identifier, code: PROFILE_BUSY_UNTRIED,
+        message: "The download profile stayed held; this paper was not tried, left for a resume." };
+    }
     this.downloads += 1;
     try {
       const outcome = await this.download(request);
+      if (this.keepBatchBrowser && request.batch && profileHeld(outcome)) this.profileStuck = true;
       if (outcome.kind === "attempt_error" && outcome.code === CHROME_SANDBOX_BLOCKED) {
         // Another window's paper said it first (并行下载): this one's note is a later paper's.
         const before = this.chromeBlocked;
@@ -353,9 +369,13 @@ export class SchoolBackendClient implements SchoolBackend {
       // A batch's paper whose backend exited under it (并行下载: another window's browser got stuck and the backend
       // ended, Windows 2026-12-07: four papers in other windows failed as invalid_download_result): once more, on the
       // batch's next backend. Twice, it fails as backend_exited.
-      if (!(outcome.kind === "attempt_error" && outcome.code === SCHOOL_BACKEND_EXITED) || !this.keepBatchBrowser
-          || !request.batch || request.signal?.aborted) return outcome;
-      process.stderr.write(`[学校订阅] 下载后端中途退出，换一个新的后端重下这一篇：${outcome.identifier}\n`);
+      // So too a paper whose browser went away under it (closed or its driver gone; the user's Mac, 2026-12-12: two papers
+      // downloading at once failed as 浏览器被关闭 and the next one reopened it): once more on the browser opened again.
+      const gone = outcome.kind === "attempt_error" && BROWSER_GONE_CODES.has(outcome.code);
+      if (!gone || !this.keepBatchBrowser || !request.batch || request.signal?.aborted) return outcome;
+      process.stderr.write(outcome.code === SCHOOL_BACKEND_EXITED
+        ? `[学校订阅] 下载后端中途退出，换一个新的后端重下这一篇：${outcome.identifier}\n`
+        : `[学校订阅] 下载浏览器中途退出，重新打开后重下这一篇：${outcome.identifier}\n`);
       return await this.download(request);
     } finally {
       this.downloads -= 1;
@@ -411,7 +431,10 @@ export class SchoolBackendClient implements SchoolBackend {
     // Cross-process exclusion covers cache clear, browser use, and child cleanup.
     const lockPath = join(this.profileDir, DOWNLOAD_LOCK_FILE);
     try {
-      if (!this.retainedSession) takeDownloadLock(this.profileDir);
+      if (!this.retainedSession) {
+        await endOwnLeftoverBrowser(this.profileDir);
+        takeDownloadLock(this.profileDir);
+      }
     } catch (error) {
       settleClaim(undefined, error);
       return attemptError(
@@ -471,7 +494,7 @@ export class SchoolBackendClient implements SchoolBackend {
     // Other windows' downloads still on it: the last of them closes it (its browser is gone for them too).
     if (session && (session.users ?? 0) > 0) return outcome;
     try {
-      return await this.closeAfterDownload(session, outcome, identifier, lockPath);
+      return await this.closeAfterDownload(session, outcome, lockPath);
     } finally {
       if (this.retainedSession === session) this.retainedSession = undefined;
       session?.settleClosed?.();
@@ -521,6 +544,7 @@ export class SchoolBackendClient implements SchoolBackend {
     await this.closeProgressSession();
     const lockPath = join(this.profileDir, DOWNLOAD_LOCK_FILE);
     try {
+      await endOwnLeftoverBrowser(this.profileDir);
       takeDownloadLock(this.profileDir);
     } catch (error) {
       return { kind: "failed", reason: (error as NodeJS.ErrnoException).code === "EEXIST" ? "profile_busy" : "profile_unavailable" };
@@ -539,18 +563,17 @@ export class SchoolBackendClient implements SchoolBackend {
       // A failed cleanup keeps the lock for inspection, as a download's does.
       return { kind: "backend_unavailable", readiness: incompatible("cleanup_failed", "School backend MCP process cleanup failed.") };
     }
-    try {
-      unlinkSync(lockPath);
-    } catch {
-      // The search's answer stands; the next download reports a lock it cannot take.
-    }
+    // The search's answer stands whether or not the lock's file could be deleted (releaseDownloadLock).
+    releaseDownloadLock(lockPath);
     return outcome;
   }
 
   /** A download's backend closed after it (not reused), and the profile's lock let go. */
   private async closeAfterDownload(session: ActiveSession | undefined, outcome: SchoolInvocationOutcome,
-    identifier: string, lockPath: string): Promise<SchoolInvocationOutcome> {
-    if (session && !(await this.closeSession(session))) {
+    lockPath: string): Promise<SchoolInvocationOutcome> {
+    // A backend killed but not seen to exit within the cleanup's time is given a little longer before the profile is
+    // taken for held (its exit was on the way, 2026-12-12).
+    if (session && !(await this.closeSession(session)) && !(await session.transport.waitForExit(Math.min(3_000, this.cleanupTimeoutMs)))) {
       return {
         kind: "backend_unavailable",
         readiness: incompatible(
@@ -566,15 +589,15 @@ export class SchoolBackendClient implements SchoolBackend {
       outcome.readiness.code === "cleanup_failed"
     )
       return outcome;
-    // A failed cleanup intentionally retains the lock for operator inspection.
-    try {
-      unlinkSync(lockPath);
-    } catch {
-      return attemptError(
-        identifier,
-        "profile_unavailable",
-        "School backend profile lock could not be released.",
-      );
+    // The browser its backend started, still on the profile once the backend has gone (a stuck tab's backend ended,
+    // 2026-12-12): ended, so that the next paper opens the profile again.
+    await endLeftoverBrowser(this.profileDir);
+    // A lock whose file the environment would not delete (WorkBuddy asks before deleting more files, 2026-12-12) is
+    // released all the same: this command takes it again (takeDownloadLock), a later one finds its owner gone. The
+    // paper's own outcome stands.
+    if (!releaseDownloadLock(lockPath) && !this.lockLeftNoted) {
+      this.lockLeftNoted = true;
+      process.stderr.write("[学校订阅] 下载锁的文件没能删除（运行环境拒绝删除文件），不影响继续下载；以后会自动收回。\n");
     }
     return outcome;
   }
@@ -1165,28 +1188,145 @@ function canReuseBatchBrowser(outcome: SchoolInvocationOutcome): boolean {
 /** One backend at a time per profile: downloads, and updating the extension, hold this lock. */
 export const DOWNLOAD_LOCK_FILE = ".paper-search-download.lock";
 
+/** The locks this process holds now, by path: its own lock found on disk otherwise is one it let go of. */
+const heldDownloadLocks = new Set<string>();
+
 /**
  * Take the profile's download lock, or throw (``EEXIST`` while another process
  * holds it). A lock is reclaimed only when its owner has exited and no browser
  * still holds a profile: the browser may outlive the process that started it.
+ * This process's own lock, let go of but its file left (``releaseDownloadLock``),
+ * is taken again once no browser holds the profile. A stale lock whose file cannot
+ * be deleted is written over.
  */
 export function takeDownloadLock(profileDir: string): string {
   const lockPath = join(profileDir, DOWNLOAD_LOCK_FILE);
   mkdirSync(profileDir, { recursive: true, mode: 0o700 });
+  const mine = `${JSON.stringify({ pid: process.pid })}\n`;
+  if (existsSync(lockPath) && !heldDownloadLocks.has(lockPath) && downloadLockOwner(lockPath) === process.pid
+      && !browserProfileInUse(profileDir)) {
+    writeFileSync(lockPath, mine, { mode: 0o600 });
+    heldDownloadLocks.add(lockPath);
+    return lockPath;
+  }
   if (existsSync(lockPath) && isStaleDownloadLock(lockPath, profileDir)) {
-    unlinkSync(lockPath);
+    try {
+      unlinkSync(lockPath);
+    } catch {
+      // Not deleted (the environment refused it): written over as this process's.
+      writeFileSync(lockPath, mine, { mode: 0o600 });
+      heldDownloadLocks.add(lockPath);
+      process.stderr.write("[学校订阅] 已回收上次异常退出留下的下载锁。\n");
+      return lockPath;
+    }
     process.stderr.write("[学校订阅] 已回收上次异常退出留下的下载锁。\n");
   }
   const descriptor = openSync(lockPath, "wx", 0o600);
   try {
-    writeFileSync(descriptor, `${JSON.stringify({ pid: process.pid })}\n`);
+    writeFileSync(descriptor, mine);
   } catch (error) {
     unlinkSync(lockPath);
     throw error;
   } finally {
     closeSync(descriptor);
   }
+  heldDownloadLocks.add(lockPath);
   return lockPath;
+}
+
+/**
+ * Let go of the profile's download lock: its file deleted, true; false when the file is left (the environment refused
+ * to delete it, WorkBuddy 2026-12-12), which this process takes again and a later one finds its owner gone.
+ */
+export function releaseDownloadLock(lockPath: string): boolean {
+  heldDownloadLocks.delete(lockPath);
+  try {
+    unlinkSync(lockPath);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
+}
+
+/** The process the lock names, or undefined when it cannot be read. */
+function downloadLockOwner(lockPath: string): number | undefined {
+  try {
+    const owner = Number((JSON.parse(readFileSync(lockPath, "utf8")) as { pid?: unknown }).pid);
+    return Number.isSafeInteger(owner) && owner > 0 ? owner : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Before this process takes the lock it let go of: a browser of its own still on the profile ended
+ * (``endLeftoverBrowser``). Nothing when the lock is another process's or not on disk.
+ */
+export async function endOwnLeftoverBrowser(profileDir: string): Promise<void> {
+  const lockPath = join(profileDir, DOWNLOAD_LOCK_FILE);
+  if (existsSync(lockPath) && !heldDownloadLocks.has(lockPath) && downloadLockOwner(lockPath) === process.pid) {
+    await endLeftoverBrowser(profileDir);
+  }
+}
+
+/**
+ * The download browser left on the profile after its backend has gone: given a moment to quit by itself, then ended,
+ * but only a process whose command line names this profile's directory (``ps``; where that cannot be read, nothing is
+ * ended). True when no browser holds the profile afterwards. Chrome's ``SingletonLock`` names the holder on macOS and
+ * Linux; on Windows nothing is found and nothing is ended.
+ */
+export async function endLeftoverBrowser(profileDir: string, graceMs = 3_000): Promise<boolean> {
+  const deadline = Date.now() + graceMs;
+  while (browserProfileInUse(profileDir) && Date.now() < deadline) await new Promise((done) => setTimeout(done, 200));
+  const holders = profileHolders(profileDir).filter((pid) => commandNames(pid, join(profileDir, "browser_profiles")));
+  for (const signal of ["SIGTERM", "SIGKILL"] as const) {
+    const alive = holders.filter(isProcessAlive);
+    if (!alive.length) break;
+    for (const pid of alive) safeKill(pid, signal);
+    const until = Date.now() + 2_000;
+    while (holders.some(isProcessAlive) && Date.now() < until) await new Promise((done) => setTimeout(done, 100));
+  }
+  return !browserProfileInUse(profileDir);
+}
+
+/** The live processes Chrome's ``SingletonLock`` names in each profile under ``profileDir/browser_profiles``. */
+function profileHolders(profileDir: string): number[] {
+  const profiles = join(profileDir, "browser_profiles");
+  let entries: string[] = [];
+  try {
+    entries = readdirSync(profiles);
+  } catch {
+    return [];
+  }
+  const pids: number[] = [];
+  for (const entry of entries) {
+    try {
+      const pid = Number(/-(\d+)$/.exec(readlinkSync(join(profiles, entry, "SingletonLock")))?.[1]);
+      if (Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid && processAlive(pid)) pids.push(pid);
+    } catch {
+      // no Chrome lock in this profile
+    }
+  }
+  return pids;
+}
+
+/** Whether the process's command line names ``dir`` (``ps -o command=``); false when it cannot be read. */
+function commandNames(pid: number, dir: string): boolean {
+  if (process.platform === "win32") return false;
+  try {
+    return execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8", timeout: 2_000 }).includes(dir);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The profile could not be had for a batch's paper: another download holds it, a browser of this command's would not
+ * end, or the backend would not close (``profile_busy``, ``profile_unavailable``, ``cleanup_failed``).
+ */
+function profileHeld(outcome: SchoolInvocationOutcome): boolean {
+  if (outcome.kind === "backend_unavailable") return outcome.readiness.code === "cleanup_failed";
+  return outcome.kind === "attempt_error" && (outcome.code === "profile_busy" || outcome.code === "profile_unavailable");
 }
 
 /**

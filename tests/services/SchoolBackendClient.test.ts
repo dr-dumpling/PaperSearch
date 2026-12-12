@@ -1,9 +1,12 @@
-import { ChildProcess } from "node:child_process";
+import { ChildProcess, spawn } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,6 +27,7 @@ import {
   SCHOOL_DOWNLOAD_TIMEOUT_MS,
   SCHOOL_STARTUP_TIMEOUT_MS,
   SchoolBackendClient,
+  endLeftoverBrowser,
   resolveDefaultSchoolProfileDir,
 } from "../../src/infrastructure/school/SchoolBackendClient.js";
 import {
@@ -33,6 +37,9 @@ import {
 } from "../../src/infrastructure/school/index.js";
 import * as schoolPort from "../../src/infrastructure/school/index.js";
 import { setPaperSearchVersion } from "../../src/config/version.js";
+import { classifyFailureCode } from "../../src/infrastructure/runlog/failureClass.js";
+import { onceMoreAtEnd, onceMoreSaid } from "../../src/capabilities/download/batch/itemOutcome.js";
+import { DownloadCnkiSchema } from "../../src/capabilities/cnki/schemas.js";
 
 interface FakeLogEntry {
   event: "start" | "call" | "signal" | "list" | "initialize";
@@ -1095,8 +1102,109 @@ describe("SchoolBackendClient", () => {
       expect(await backend.downloadLegalDoi({ identifier: "10.1000/second", outputDir: tempDir,
         batch: { ...batch, index: 2, done: 1, failed: 1 } })).toMatchObject({ kind: "success" });
     });
-    expect(readLog().filter((row) => row.event === "start")).toHaveLength(2);
+    // The first paper tried once more on a new backend (its driver gone again there), the second on a third.
+    expect(readLog().filter((row) => row.event === "start")).toHaveLength(3);
     await expectAllChildrenExited();
+  });
+
+  it("downloads a batch's paper once more, once, when its browser went away under it (2026-12-12)", async () => {
+    const batch = { id: "batch-closed", index: 1, total: 3, done: 0, succeeded: 0, failed: 0 };
+    const three = (backend: SchoolBackend) => Promise.all(["first", "stuck", "third"].map((name, at) =>
+      backend.downloadLegalDoi({ identifier: `10.1000/${name}`, outputDir: tempDir, batch: { ...batch, index: at + 1 } })));
+    const stuckTries = () => readLog().filter((row) => row.event === "call" && row.tool === "school_download"
+      && row.arguments?.identifier === "10.1000/stuck").length;
+    expect((await fakeClient("batch_browser_closed").withBatchSession(three)).map((outcome) => outcome.kind))
+      .toEqual(["success", "success", "success"]);
+    expect(stuckTries()).toBe(2);
+    await expectAllChildrenExited();
+    rmSync(logPath, { force: true });
+    rmSync(`${logPath}.closed`, { force: true });
+    const outcomes = await fakeClient("batch_browser_closed_always").withBatchSession(three);
+    expect(outcomes.map((outcome) => outcome.kind === "attempt_error" ? outcome.code : outcome.kind))
+      .toEqual(["success", "browser_closed", "success"]);
+    expect(stuckTries()).toBe(2);
+    await expectAllChildrenExited();
+  });
+
+  it("takes download_batch's content in download_cnki: CNKI's PDF, nothing refused (WorkBuddy, 2026-12-12)", () => {
+    const item = { id: "cnki:Pe2nFq1PBOM11SpCErZ-LwM1UHjV0uMR", title: "电针对膝关节骨关节炎的影响" };
+    expect(DownloadCnkiSchema.safeParse({ items: [item], content: "pdf,supplements" }).success).toBe(true);
+    expect(DownloadCnkiSchema.safeParse({ items: [item], content: ["pdf"] }).success).toBe(true);
+  });
+
+  it("says a slow large PDF with its size, tries it again at the end, and counts it apart from 原因不明", () => {
+    expect(schoolPort.schoolAttemptDetails("pdf_transfer_timeout", { pdfSizeMb: 69 } as never).message).toContain("PDF 很大（69 MB）");
+    expect(schoolPort.transferReason(69)).toBe("PDF 很大（69 MB），传输超时");
+    expect(schoolPort.transferReason(undefined)).toBe("PDF 很大传输超时");
+    expect(classifyFailureCode("pdf_transfer_timeout")).toBe("external");
+    const failed = { status: "error", message: "", attempts: [{ stage: "entitled_access", status: "error", code: "pdf_transfer_timeout",
+      message: "", pdfSizeMb: 69 }] } as never;
+    expect(onceMoreAtEnd(failed)).toBe(true);
+    expect(onceMoreSaid([failed])).toBe("PDF 很大、传输超时的 1 篇再试一次");
+  });
+
+  it("goes on with a batch's next paper when the lock's file could not be deleted (WorkBuddy, 2026-12-12)", async () => {
+    // WorkBuddy refused to delete more files after 50: the lock's file stayed after a stuck tab's backend was ended,
+    // and the batch's next 52 papers failed at once as 浏览器被占用. The lock here is this process's, let go of before.
+    if (process.platform === "win32" || process.getuid?.() === 0) return;
+    const lock = join(profileDir, ".paper-search-download.lock");
+    mkdirSync(profileDir, { recursive: true });
+    writeFileSync(lock, `${JSON.stringify({ pid: process.pid })}\n`);
+    chmodSync(profileDir, 0o555);  // nothing in it can be deleted
+    const batch = { id: "batch-lock-left", index: 1, total: 2, done: 0, succeeded: 0, failed: 0 };
+    try {
+      const outcomes = await fakeClient("batch_browser_driver_lost").withBatchSession(async (backend) => [
+        await backend.downloadLegalDoi({ identifier: "10.1000/first", outputDir: tempDir, batch }),
+        await backend.downloadLegalDoi({ identifier: "10.1000/second", outputDir: tempDir,
+          batch: { ...batch, index: 2, done: 1, failed: 1 } }),
+      ]);
+      expect(outcomes.map((outcome) => outcome.kind === "attempt_error" ? outcome.code : outcome.kind))
+        .toEqual(["browser_connection_lost", "success"]);
+      expect(readLog().filter((row) => row.event === "start")).toHaveLength(3);
+      expect(JSON.parse(readFileSync(lock, "utf8")).pid).toBe(process.pid);
+    } finally {
+      chmodSync(profileDir, 0o755);
+    }
+    await expectAllChildrenExited();
+  });
+
+  it("leaves a batch's later papers untried once the profile stays held by another download", async () => {
+    const lock = join(profileDir, ".paper-search-download.lock");
+    mkdirSync(profileDir, { recursive: true });
+    writeFileSync(lock, `${JSON.stringify({ pid: process.ppid })}\n`);  // a live process's
+    const batch = { id: "batch-held", index: 1, total: 3, done: 0, succeeded: 0, failed: 0 };
+    const outcomes = await fakeClient("batch_browser").withBatchSession(async (backend) => [
+      await backend.downloadLegalDoi({ identifier: "10.1000/first", outputDir: tempDir, batch }),
+      await backend.downloadLegalDoi({ identifier: "10.1000/second", outputDir: tempDir, batch: { ...batch, index: 2 } }),
+      await backend.downloadLegalDoi({ identifier: "10.1000/third", outputDir: tempDir, batch: { ...batch, index: 3 } }),
+    ]);
+    expect(outcomes.map((outcome) => outcome.kind === "attempt_error" ? outcome.code : outcome.kind))
+      .toEqual(["profile_busy", "profile_busy_untried", "profile_busy_untried"]);
+    expect(schoolPort.schoolAttemptDetails("profile_busy_untried").message).toContain("没有去试");
+    expect(readLog().filter((row) => row.event === "start")).toHaveLength(0);
+    expect(JSON.parse(readFileSync(lock, "utf8")).pid).toBe(process.ppid);
+  });
+
+  it("ends the download browser left on the profile, only a process naming the profile", async () => {
+    if (process.platform === "win32") return;
+    const profiles = join(profileDir, "browser_profiles");
+    const holder = (dir: string) => spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)", dir], { stdio: "ignore" });
+    mkdirSync(join(profiles, "chrome"), { recursive: true });
+    const left = holder(profiles);
+    symlinkSync(`host-${left.pid}`, join(profiles, "chrome", "SingletonLock"));
+    await waitUntil(() => isProcessAlive(left.pid!), "the stand-in browser");
+    expect(await endLeftoverBrowser(profileDir, 50)).toBe(true);
+    await waitUntil(() => !isProcessAlive(left.pid!), "the stand-in browser ended");
+    rmSync(join(profiles, "chrome", "SingletonLock"));
+    const other = holder(tempDir);  // a process not naming the profile is never ended
+    symlinkSync(`host-${other.pid}`, join(profiles, "chrome", "SingletonLock"));
+    try {
+      await waitUntil(() => isProcessAlive(other.pid!), "the other process");
+      expect(await endLeftoverBrowser(profileDir, 50)).toBe(false);
+      expect(isProcessAlive(other.pid!)).toBe(true);
+    } finally {
+      other.kill("SIGKILL");
+    }
   });
 
   it("starts the download browser no more once the app running the command keeps it from starting (record 732)", async () => {

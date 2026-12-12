@@ -126,6 +126,7 @@
   "已切到下载浏览器": "Download browser shown",
   "未能切到下载浏览器，请从程序坞或任务栏打开": "Couldn't switch; open it from the Dock or taskbar",
   "未能切到下载浏览器，请从程序坞打开": "Couldn't switch; open it from the Dock",
+  "下载浏览器已退出，下一篇会重新打开": "Browser quit; reopens for the next paper",
   "机构登录": "School login",
   "浏览器下载": "Browser download",
   "点击时这一篇已经保存好了，没有跳过": "Already saved; not skipped",
@@ -806,6 +807,7 @@
   "单篇论文": "One paper",
   "网站已阻止当前访问，未取得 PDF": "Site blocked access; no PDF",
   "读不到 GitHub 登录（远程连接读不到），请在这台电脑上直接操作": "Can't read the GitHub login over a remote connection; use this computer directly",
+  "最新版本还没有推送到这个安装更新所用的仓库，推送后才能更新": "Latest release isn't in this install's repository yet; update once pushed",
   "要你处理": "Needs you",
   "你标记过没权限": "You marked no access",
   "等你登录超时": "Login wait timed out",
@@ -819,6 +821,7 @@
   "出版社没开通本校": "Not enabled for school",
   "浏览器被关闭": "Browser closed",
   "浏览器被占用": "Browser in use",
+  "浏览器被占用，没有去试": "Browser in use; not tried",
   "密码被学校拒绝": "Password rejected",
   "账号被锁或密码过期": "Locked or expired",
   "没认出的人机验证": "Unrecognized bot check",
@@ -832,6 +835,16 @@
   "达到每小时下载上限": "Hourly limit reached",
   "网站不提供学校登录": "No school login offered",
   "网站没有 PDF": "No PDF on the site",
+  "研究论文": "Research paper",
+  "病例报告": "Case report",
+  "综述": "Review",
+  "指南": "Guideline",
+  "来信": "Letter",
+  "社论评论": "Editorial or comment",
+  "新闻": "News",
+  "视频": "Video",
+  "勘误": "Correction",
+  "已撤稿": "Retracted",
   "网站给的不是 PDF": "Web page, not a PDF",
   "网站暂未适配": "Site not adapted yet",
   "附录暂未适配": "Files not adapted yet",
@@ -967,6 +980,13 @@
   "没拿到 PDF": "Didn't get the PDF",
   "PDF 待核对": "PDF to check",
   "中途卡住": "Stuck midway",
+  "PDF 很大传输超时": "Large PDF timed out",
+  "学校列表没有出来": "School list did not load",
+  "知网检索": "CNKI search",
+  "正在打开知网": "Opening CNKI",
+  "知网检索完成": "CNKI search done",
+  "知网检索未完成": "CNKI search not finished",
+  "出版社的机构搜索没有返回结果": "Publisher's search found nothing",
   "网页没有全文": "No full text on page",
   "图或表没取到": "Figures/tables missing",
   "首页没认出这篇": "First page doesn't match",
@@ -992,6 +1012,14 @@
   "自动登录关着，这次没有填写账号；打开自动登录再测": "Auto sign-in off: nothing filled in; turn it on and retest"
  },
  "patterns": [
+  [
+   "^知网检索第 (\\d+)/(\\d+) 页$",
+   "CNKI search, page $1/$2"
+  ],
+  [
+   "^PDF 很大（(\\d+) MB），传输超时$",
+   "Large PDF ($1 MB) timed out"
+  ],
   [
    "^完成 (\\d+)/(\\d+)$",
    "Done $1/$2"

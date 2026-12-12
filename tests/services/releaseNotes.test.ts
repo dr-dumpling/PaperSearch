@@ -90,7 +90,8 @@ describe("one-sentence release notes", () => {
 
   it("carries them from the private repository's package.json too, and links the Releases", async () => {
     const get = (async () => ({ data: JSON.stringify(pkgWith(["0.8.5", "0.8.4"])) })) as never;
-    const result = await checkSelf({ current: "0.8.4", source: { kind: "github", owner: "o", repo: "r", branch: "main" }, githubToken: "t", get });
+    const result = await checkSelf({ current: "0.8.4", source: { kind: "github", owner: "o", repo: "r", branch: "main" }, githubToken: "t", get,
+      queryNpm: async () => "0.8.5" });
     expect(result).toMatchObject({ ok: true, latest: "0.8.5", update: true, releaseNotesUrl: RELEASES });
     if (result.ok) expect(result.changes?.map((s) => s.version)).toEqual(["0.8.5"]);
     const npm = await checkSelf({ current: "0.8.4", source: { kind: "npm" },

@@ -33,10 +33,16 @@ export class USENIXSearcher extends PaperSource {
     }
     async search(query, options = {}) {
         const maxResults = options.maxResults || 10;
-        const dblpResults = await this.dblp.search(`${query} USENIX`, {
-            ...options,
-            maxResults: Math.min(Math.max(maxResults * 4, 40), 100)
-        });
+        let dblpResults;
+        try {
+            dblpResults = await this.dblp.search(`${query} USENIX`, {
+                ...options,
+                maxResults: Math.min(Math.max(maxResults * 4, 40), 100)
+            });
+        }
+        catch (error) {
+            this.handleHttpError(error, 'search');
+        }
         const papers = dblpResults
             .filter(paper => this.isUsenixPaper(paper))
             .map(paper => this.toUsenixPaper(paper))

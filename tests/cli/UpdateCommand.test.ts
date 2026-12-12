@@ -76,6 +76,35 @@ describe("CLI update notices", () => {
     expect(failure.stdout + failure.stderr).not.toContain("private proxy credentials");
   });
 
+  // A range with no release in it (a test build's version, user 2026-12-12): said as an ok result, not an error.
+  it("says there are no release notes in a range that holds none", () => {
+    writeFileSync(guard, 'globalThis.fetch = async () => { throw new Error("offline"); };');
+    const json = cli(["update", "notes", "--since", "99.0.0-test1"]);
+    expect(json.status).toBe(0);
+    const said = JSON.parse(json.stdout);
+    expect(said).toEqual(expect.objectContaining({ ok: true, changes: [] }));
+    expect(said.message).toBe("99.0.0 之后没有版本说明。");
+    const english = cli(["update", "notes", "--since", "99.0.0", "--lang", "en", "--format", "text"]);
+    expect(english.status).toBe(0);
+    expect(english.stdout.trim()).toBe("No release notes after 99.0.0.");
+    // A version asked for by itself without its sentence is still an error.
+    expect(cli(["update", "notes", "1.2.3"]).status).toBe(1);
+  });
+
+  // Arguments over a cap (user, 2026-12-12): the CLI's error shape, in words, not zod's list of issues.
+  it("reports a maxResults over the cap and a malformed date window as invalid arguments", () => {
+    for (const args of [["search", "knee", "--max-results", "150"], ["search", "knee", "--from", "2026-13-01"]]) {
+      const result = cli(args);
+      expect(result.status).toBe(1);
+      const error = JSON.parse(result.stdout).error;
+      expect(error).toEqual(expect.objectContaining({ name: "ToolArgumentError", code: "INVALID_ARGUMENTS" }));
+      expect(error.message).not.toContain("too_big");
+      expect(result.stderr).toContain(args[2] === "--max-results"
+        ? "maxResults 150 is over the limit: each source returns at most 100 papers per search. Narrow the search: a shorter date window (--from/--to) or a more specific query."
+        : "from: must be a day written YYYY-MM-DD");
+    }
+  });
+
   // paper-search update notes (user, 2026-12-01): each version's one sentence, as npm's answer carries them.
   (fromNpm ? it : it.skip)("lists what each version changed from npm's answer, and the installed one's without it", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };

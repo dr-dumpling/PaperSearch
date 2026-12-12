@@ -2,7 +2,7 @@ import { normalizeArxivId } from '../../infrastructure/arxiv.js';
 import type { Searchers } from '../../registry/searchers.js';
 import { TIMEOUTS } from '../../config/constants.js';
 import { PaperFactory, type Paper } from '../../models/Paper.js';
-import { PaperSource, type SearchOptions } from '../../platforms/PaperSource.js';
+import { PaperSource, dateWindowText, inDateWindow, withSearchInfo, type SearchOptions } from '../../platforms/PaperSource.js';
 import { logDebug } from '../../utils/Logger.js';
 import { withTimeout } from '../../infrastructure/security/SecurityUtils.js';
 import {
@@ -10,7 +10,9 @@ import {
   getPlatformMetadata,
   resolvePlatformId
 } from '../../registry/platformMetadata.js';
-import { dedupePapers, describeSourceSearch, searchMultipleSources, summarizeSourceSearch } from './MultiSourceSearchService.js';
+import {
+  dedupePapers, defaultMaxResults, describeSourceSearch, mergeOwnRecords, searchMultipleSources, summarizeSourceSearch, windowSearchOptions, wordsNeeded
+} from './MultiSourceSearchService.js';
 import type { MultiSourceSearchResult } from './types.js';
 
 /**
@@ -25,15 +27,42 @@ function messageLine(text: string): string {
 /** The first line of a search of several sources: how many papers, how many sources, what to look at. */
 function multiSourceHeadline(result: MultiSourceSearchResult): string {
   const failed = result.failed_sources.length;
+  const window = result.date_window ? dateWindowText({ dateFrom: result.date_window.from ?? undefined, dateTo: result.date_window.to ?? undefined }) : undefined;
   return `Found ${result.total} papers across ${result.sources_used.length - failed} source(s)`
+    + (window ? `, first published ${window}` : '')
     + (failed ? `; ${failed} could not be searched` : '')
     + (result.truncated ? '; some sources have more' : '')
     + '. Report it by `summary`, line by line.';
 }
 
 /** `PubMed: 215 matches; took the top 10 by relevance.` for the first line of a one-source search. */
-function oneSourceLine(source: string, papers: Paper[], options: SearchOptions): string {
-  return messageLine(`${summarizeSourceSearch(source, describeSourceSearch(source, papers, options), options.author)}.`);
+export function oneSourceLine(source: string, papers: Paper[], options: SearchOptions): string {
+  return messageLine(`${summarizeSourceSearch(source, describeSourceSearch(source, papers, options), options.author, options.maxResults)}.`);
+}
+
+/** `from`/`to` (YYYY-MM-DD) as the searchers take them (`SearchOptions.dateFrom`/`dateTo`), for every search tool. */
+export function dateWindowOf(args: { from?: string; to?: string }): Pick<SearchOptions, 'dateFrom' | 'dateTo'> {
+  return { ...(args.from ? { dateFrom: args.from } : {}), ...(args.to ? { dateTo: args.to } : {}) };
+}
+
+/**
+ * One source's search kept to the date window, the same for search_papers and each source's own tool (search_pubmed …):
+ * the source narrows its own query where it can (`dateFrom`/`dateTo`), and only papers first published in the window
+ * are kept (`inDateWindow`). `note`: with a window, the line saying what was kept and left out.
+ */
+export async function searchInWindow(source: string, searcher: PaperSource, query: string, given: SearchOptions):
+    Promise<{ papers: Paper[]; note: string }> {
+  // 10 papers for words, 100 for a journal's or an author's (defaultMaxResults); a source that cannot search without
+  // words is not asked (wordsNeeded).
+  const options: SearchOptions = { ...given, maxResults: defaultMaxResults(query, given.maxResults) };
+  const notSearched = wordsNeeded(source, query, options);
+  const listed = notSearched ? withSearchInfo([], { notSearched }) : await searcher.search(query, windowSearchOptions(source, options));
+  // A paper it listed twice is shown once (mergeOwnRecords), as in a search of several sources.
+  const papers = inDateWindow(mergeOwnRecords(listed), options);
+  const detail = describeSourceSearch(source, papers, options);
+  // Its line after the count when it says more than the count: a date window, not searched, more matches than taken.
+  const said = dateWindowText(options) || detail.not_searched || detail.more_available;
+  return { papers, note: said ? ` ${oneSourceLine(source, papers, options)}` : '' };
 }
 
 function jsonTextResponse(text: string) {
@@ -70,10 +99,11 @@ export async function handleGenericSearch(platform: string, args: any, searchers
     throw new Error(`Unsupported platform: ${platform}`);
   }
 
-  const { query, ...searchOptions } = args;
-  const results = await searcher.search(query, searchOptions as SearchOptions);
+  const { query, from, to, ...rest } = args;
+  const searchOptions: SearchOptions = { ...rest, ...dateWindowOf({ from, to }) };
+  const { papers: results } = await searchInWindow(resolvedPlatform, searcher, query, searchOptions);
   const displayName = getPlatformMetadata(platform)?.displayName || platform;
-  const line = oneSourceLine(resolvedPlatform, results, searchOptions as SearchOptions);
+  const line = oneSourceLine(resolvedPlatform, results, searchOptions);
 
   return jsonTextResponse(
     `Found ${results.length} ${displayName} papers. ${line}\n\n${JSON.stringify(
@@ -91,6 +121,8 @@ export async function handleSearchPapers(args: any, searchers: Searchers) {
     sources,
     maxResults,
     year,
+    from,
+    to,
     author,
     journal,
     category,
@@ -103,8 +135,10 @@ export async function handleSearchPapers(args: any, searchers: Searchers) {
 
   const results: Record<string, any>[] = [];
   const searchOptions: SearchOptions = {
-    maxResults,
+    // 10 for words, 100 for a journal's or an author's papers with none (defaultMaxResults).
+    maxResults: defaultMaxResults(query, maxResults),
     year,
+    ...dateWindowOf({ from, to }),
     author,
     journal,
     category,
@@ -125,7 +159,8 @@ export async function handleSearchPapers(args: any, searchers: Searchers) {
       throw new Error(`Unsupported platform: ${platform}`);
     }
 
-    const platformResults = await (searcher as PaperSource).search(query, searchOptions);
+    // Only papers first published in the date window, whatever the source (inDateWindow).
+    const { papers: platformResults } = await searchInWindow(resolvedPlatform, searcher as PaperSource, query, searchOptions);
     // The same paper twice in one source's list (OpenAIRE, CORE: two records of one work) is shown once.
     results.push(...dedupePapers(platformResults).map((paper: Paper) => PaperFactory.toDict(paper)));
     const line = oneSourceLine(resolvedPlatform, platformResults, searchOptions);

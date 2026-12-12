@@ -5,7 +5,7 @@
  */
 import axios from "axios";
 import { API_ENDPOINTS, DEFAULT_MAILTO, USER_AGENT } from "../../config/constants.js";
-import { plainText } from "../../utils/plainText.js";
+import { plainText } from "../../models/plainText.js";
 import { normalDoi } from "./library.js";
 /** Crossref's types, and CSL's (doi.org's answer), as Zotero's item types. */
 const ITEM_TYPES = {

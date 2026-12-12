@@ -42,6 +42,8 @@ export interface RunItem {
     paperId: string;
     doi?: string;
     title?: string;
+    /** The search result's kind of paper (article_type), as the caller passed it. */
+    articleType?: string;
 }
 interface CollapsedEvent {
     state: string;

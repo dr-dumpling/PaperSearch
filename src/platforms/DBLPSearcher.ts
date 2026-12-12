@@ -1,5 +1,5 @@
 import axios, { AxiosInstance } from 'axios';
-import { Paper, PaperFactory } from '../models/Paper.js';
+import { Paper, PaperFactory, partialDate } from '../models/Paper.js';
 import { DownloadOptions, PaperSource, PlatformCapabilities, SearchOptions, withSearchInfo } from './PaperSource.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
 import { logDebug } from '../utils/Logger.js';
@@ -140,7 +140,7 @@ export class DBLPSearcher extends PaperSource {
       authors: this.parseAuthors(info.authors?.author),
       abstract: '',
       doi,
-      publishedDate: year ? new Date(Date.UTC(year, 0, 1)) : null,
+      publishedDate: year ? partialDate(year) : null,
       pdfUrl: '',
       url,
       source: 'dblp',
@@ -149,6 +149,7 @@ export class DBLPSearcher extends PaperSource {
       issue: info.number || undefined,
       pages: info.pages || undefined,
       year,
+      publicationTypes: info.type ? [info.type] : [],
       extra: {
         dblpKey: info.key || '',
         dblpType: info.type || '',

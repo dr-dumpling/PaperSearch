@@ -125,6 +125,14 @@ async function updateNotes(version, flags, source) {
     const changes = asked !== undefined ? all.filter((s) => s.version === releaseOf(asked))
         : since !== undefined ? summariesAfter(all, since, latest ?? "")
             : newer ? summariesAfter(all, current, latest ?? "") : all.filter((s) => s.version === releaseOf(current));
+    if (!changes.length && since !== undefined) {
+        // A range with no release in it (a test build, a version not released, or none newer): said, not an error.
+        const message = language === "en" ? `No release notes after ${releaseOf(since)}.`
+            : language === "zh-Hant" ? `${releaseOf(since)} 之後沒有版本說明。` : `${releaseOf(since)} 之后没有版本说明。`;
+        if (text)
+            return message;
+        return { ok: true, current, latest, ...(found.ok ? {} : { checked: false }), changes, message, releaseNotesUrl: RELEASES };
+    }
     if (!changes.length) {
         const url = asked !== undefined ? releaseUrl(asked) : RELEASES;
         const message = asked !== undefined ? `没有 ${releaseOf(asked)} 的一句话说明（只保留最近 10 版），完整说明见 ${url}`
@@ -151,6 +159,7 @@ function usage(pro = proFeatures()) {
 
 Usage:
   paper-search search <query> [--platform crossref] [--max-results 10] [--year 2024]
+  paper-search search <query> [--from YYYY-MM-DD] [--to YYYY-MM-DD]
   paper-search search <query> [--sources crossref,openalex,pmc] [--max-results 10]
   paper-search search <query> [--sources no-key] [--max-results 10]
   paper-search journal-metrics <journal...> [--include-raw]
@@ -705,8 +714,10 @@ async function run(parsed) {
         const query = typeof flags.query === "string"
             ? flags.query
             : positionals.join(" ").trim();
-        if (!query) {
-            throw new CliError("Missing search query", "MISSING_QUERY");
+        // A journal's or an author's papers need no words (2026-12-12); with neither, words are needed.
+        const scoped = [flags.journal, flags.author].some((value) => typeof value === "string" && value.trim());
+        if (!query && !scoped) {
+            throw new CliError("Missing search query (or --journal / --author to list their papers)", "MISSING_QUERY");
         }
         const args = {
             ...flagsToArgs(flags),

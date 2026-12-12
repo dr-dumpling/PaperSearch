@@ -6,5 +6,13 @@ export type ToolName = string | 'search_papers' | 'search_arxiv' | 'search_webof
  * "33782057" as numbers (`--year 2024`, `--arg query=33782057`), and the tool refused them (2026-12-08; since May).
  */
 export declare function numbersAsText(schema: z.ZodTypeAny, args: unknown): unknown;
+/**
+ * Arguments a tool refused, said in words: which argument, what it was and what it takes. Zod's own error is a JSON
+ * list of issues (`too_big`), which the command line printed as it was (2026-12-12: `--max-results 150`).
+ */
+export declare class ToolArgumentError extends Error {
+    readonly code = "INVALID_ARGUMENTS";
+    constructor(message: string);
+}
 export declare function parseToolArgs(toolName: ToolName, args: unknown): any;
 //# sourceMappingURL=schemas.d.ts.map

@@ -173,6 +173,7 @@ export class RunLedger {
             paperId: item.paperId,
             ...(item.doi ? { doi: item.doi } : {}),
             ...(item.title ? { title: item.title } : {}),
+            ...(item.articleType ? { articleType: item.articleType } : {}),
             status: result.status,
             ...(result.path ? { path: result.path } : {}),
             ...(result.format ? { format: result.format } : {}),

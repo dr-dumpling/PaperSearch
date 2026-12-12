@@ -17,6 +17,7 @@ import { markdownPro } from "../content/markdown/pro.js";
 import { RUN_FOLDER } from "../../../infrastructure/runlog/runFolder.js";
 import type { SupplementFile } from "../types.js";
 import { namingOf, readCnkiRecords } from "../../cnki/index.js";
+import { ARTICLE_TYPES, type ArticleType } from "../../../models/articleType.js";
 
 /** The content kinds a batch asked for, as the ledger keeps them. */
 export type ResumeContent = "main" | "supplements" | "both" | "markdown";
@@ -76,6 +77,12 @@ export interface LedgerPaper {
   markdownFile?: string;
   /** Saved with a PDF its first page did not confirm (PDF 待核对): that PDF (its ``path``; in a record before 2026-12-11, in the run's diagnostics). */
   review?: string;
+  /** The search result's kind of paper the batch was given (article_type). */
+  articleType?: string;
+  /** Not saved for want of a PDF: the article page's own types (its failed stage's pageKind). */
+  pageKind?: string;
+  /** Not saved for a slow large PDF: its size in whole MB (its failed stage's pdfSizeMb). */
+  pdfSizeMb?: number;
 }
 
 /**
@@ -192,6 +199,11 @@ function readPapers(dir: string): LedgerPaper[] {
           && (stage as Record<string, unknown>)?.status === "ok") ? { byVisit: true } : {}),
         ...(status === "ok" && saved ? { source: String(saved.stage) } : {}),
         ...(status !== "ok" && failed ? { reason: String(failed.code) } : {}),
+        ...(typeof item.articleType === "string" ? { articleType: item.articleType } : {}),
+        ...(status !== "ok" && typeof (failed?.trace as Record<string, unknown> | undefined)?.pageKind === "string"
+          ? { pageKind: String((failed!.trace as Record<string, unknown>).pageKind) } : {}),
+        ...(status !== "ok" && typeof (failed?.trace as Record<string, unknown> | undefined)?.pdfSizeMb === "number"
+          ? { pdfSizeMb: Number((failed!.trace as Record<string, unknown>).pdfSizeMb) } : {}),
         ...(status !== "ok" && item.stopped === true ? { stopped: true } : {}),
         ...(typeof version === "string" && version ? { version } : {}),
         ...(markdown?.status === "ok" && typeof markdown.path === "string" ? { markdownFile: markdown.path } : {}),
@@ -302,6 +314,8 @@ export function planResume(which: string, env: Record<string, string | undefined
   const item = (paper: LedgerPaper): DownloadBatchItem => ({
     ...(paper.doi ? { doi: paper.doi } : {}), paperId: paper.paperId, ...(paper.title ? { title: paper.title } : {}),
     ...(cnki.has(paper.paperId) ? { source: "cnki", ...namingOf(cnki.get(paper.paperId)) } : {}),
+    ...(paper.articleType && (ARTICLE_TYPES as readonly string[]).includes(paper.articleType)
+      ? { article_type: paper.articleType as ArticleType } : {}),
   });
   for (const paper of [...papers.values()].sort((a, b) => a.index - b.index)) {
     if (paper.status !== "ok") {

@@ -1,7 +1,7 @@
 import axios, { AxiosInstance } from 'axios';
 import * as xml2js from 'xml2js';
 import { Paper, PaperFactory } from '../models/Paper.js';
-import { PaperSource, SearchOptions, DownloadOptions, PlatformCapabilities, yearRange } from './PaperSource.js';
+import { PaperSource, SearchOptions, DownloadOptions, PlatformCapabilities, withSearchInfo, yearRange } from './PaperSource.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
 
 export class OpenAIRESearcher extends PaperSource {
@@ -37,7 +37,10 @@ export class OpenAIRESearcher extends PaperSource {
   async search(query: string, options: SearchOptions = {}): Promise<Paper[]> {
     try {
       const years = yearRange(options.year);
-      const xml = await this.searchXml(query, Math.min(options.maxResults || 10, 100), years);
+      const maxResults = Math.min(options.maxResults || 10, 100);
+      // The years are checked here on more of its list: its publications search answers 500 to any date parameter
+      // (fromDateAccepted, toDateAccepted, 2026-12-12), so none is sent.
+      const xml = await this.searchXml(query, years ? Math.min(Math.max(maxResults * 4, 40), 100) : maxResults);
       const trimmed = (xml || '').trim();
       if (!trimmed) {
         throw new Error('Empty XML response received from OpenAIRE');
@@ -56,17 +59,20 @@ export class OpenAIRESearcher extends PaperSource {
       });
       const resultNodes = this.collectNodes(parsed, 'result');
       const papers: Paper[] = [];
+      let listed = 0;
 
       for (const node of resultNodes) {
         const paper = this.parseResult(node);
         if (!paper) continue;
-        // The service filters by date already; a record without a year, or outside, is left out here too.
+        listed += 1;
+        // A record without a year, or outside the years, is left out.
         if (years && (!paper.year || paper.year < years[0] || (years[1] !== undefined && paper.year > years[1]))) continue;
-        papers.push(paper);
-        if (papers.length >= (options.maxResults || 10)) break;
+        if (papers.length < maxResults) papers.push(paper);
       }
 
-      return papers;
+      // Fewer than asked for because records were left out here: how many it listed, and by what.
+      return withSearchInfo(papers, years && papers.length < maxResults && listed > papers.length
+        ? { listed, listedMatch: 'in the years asked for' } : {});
     } catch (error) {
       this.handleHttpError(error, 'search');
     }
@@ -80,11 +86,7 @@ export class OpenAIRESearcher extends PaperSource {
     throw new Error('OpenAIRE is a discovery source; direct full-text reading is not supported.');
   }
 
-  private async searchXml(query: string, maxResults: number, years?: [number, number | undefined]): Promise<string> {
-    // The years go to the service (fromDateAccepted, toDateAccepted), not only to the records fetched.
-    const dates = years
-      ? { fromDateAccepted: `${years[0]}-01-01`, ...(years[1] ? { toDateAccepted: `${years[1]}-12-31` } : {}) }
-      : {};
+  private async searchXml(query: string, maxResults: number): Promise<string> {
     const profiles = [
       { page: 1, userAgent: USER_AGENT },
       { page: 0, userAgent: USER_AGENT },
@@ -97,10 +99,12 @@ export class OpenAIRESearcher extends PaperSource {
         try {
           // A DOI in keywords is a syntax error (HTTP 409); it has its own parameter.
           const doi = query.match(/^\s*(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)?(10\.\d{4,9}\/\S+)\s*$/i)?.[1];
-          const response = await this.client.get('/search/researchProducts', {
+          // Publications: /search/researchProducts answers 405 to every request since OpenAIRE moved its graph API
+          // (2026-12-12); the publications search of the same API still answers, in the same format.
+          const response = await this.client.get('/search/publications', {
             params: doi
               ? { doi, page: profile.page, size: maxResults }
-              : { keywords: query.replace(/\//g, ' '), page: profile.page, size: maxResults, ...dates },
+              : { keywords: query.replace(/\//g, ' '), page: profile.page, size: maxResults },
             headers: { 'User-Agent': profile.userAgent }
           });
           if ([403, 429, 500, 502, 503, 504].includes(response.status)) {
@@ -145,6 +149,7 @@ export class OpenAIRESearcher extends PaperSource {
       url: urls[0] || (doi ? `https://doi.org/${doi}` : ''),
       source: 'openaire',
       year: publishedDate?.getUTCFullYear(),
+      publicationTypes: [...new Set(this.collectNodes(node, 'instancetype').map(each => String(each?.$?.classname || '')).filter(Boolean))],
       extra: {
         openAccess: flat.some(value => /open access|openaire/i.test(value)),
         sourceHint: 'openaire'

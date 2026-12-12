@@ -14,6 +14,7 @@ import {
   SearchMedRxivSchema,
   SearchOpenAlexSchema,
   SearchPMCStyleSchema,
+  SearchOpenAIRESchema,
   SearchPubMedSchema,
   SearchSciHubSchema,
   SearchScienceDirectSchema,
@@ -24,7 +25,7 @@ import {
   SearchWebOfScienceSchema
 } from './sourceSchemas.js';
 import { SOURCE_HANDLERS } from './sourceHandlers.js';
-import { SOURCE_TOOLS, createRegistrySearchTools } from './sourceTools.js';
+import { DATE_WINDOW_PROPERTIES, SOURCE_TOOLS, createRegistrySearchTools } from './sourceTools.js';
 import type { ToolDefinition } from '../../registry/tools.js';
 
 
@@ -34,7 +35,7 @@ export const SEARCH_PAPERS_TOOL = {
   inputSchema: {
     type: 'object',
     properties: {
-      query: { type: 'string', description: 'Search query string' },
+      query: { type: 'string', description: 'Search words; "" (or none) with author or journal lists their papers (then maxResults defaults to 100)' },
       platform: {
         type: 'string',
         enum: [...SEARCH_PLATFORM_VALUES, 'all'],
@@ -53,6 +54,7 @@ export const SEARCH_PAPERS_TOOL = {
         description: 'Maximum number of results to return'
       },
       year: { type: 'string', description: 'Year filter (e.g., "2023", "2020-2023", "2020-")' },
+      ...DATE_WINDOW_PROPERTIES,
       author: { type: 'string', description: 'Author name filter' },
       journal: { type: 'string', description: 'Journal name filter' },
       category: { type: 'string', description: 'Category filter (e.g., a bioRxiv subject such as neuroscience)' },
@@ -136,7 +138,7 @@ export const METADATA_SEARCH_TOOL_DEFINITIONS = {
   search_pmc: { tool: SOURCE_TOOLS.search_pmc, schema: SearchPMCStyleSchema, handle: SOURCE_HANDLERS.search_pmc },
   search_europepmc: { tool: SOURCE_TOOLS.search_europepmc, schema: SearchPMCStyleSchema, handle: SOURCE_HANDLERS.search_europepmc },
   search_core: { tool: SOURCE_TOOLS.search_core, schema: SearchCoreSchema, handle: SOURCE_HANDLERS.search_core },
-  search_openaire: { tool: SOURCE_TOOLS.search_openaire, schema: SearchPMCStyleSchema, handle: SOURCE_HANDLERS.search_openaire },
+  search_openaire: { tool: SOURCE_TOOLS.search_openaire, schema: SearchOpenAIRESchema, handle: SOURCE_HANDLERS.search_openaire },
 } satisfies Record<string, ToolDefinition>;
 
 /** The generic search tools (search_dblp …, the registry's generic platforms and their aliases): one schema and handler, by platform. */

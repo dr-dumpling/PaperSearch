@@ -1,5 +1,5 @@
 import type { Searchers } from '../../registry/searchers.js';
-import type { Paper } from '../../models/Paper.js';
+import { type Paper } from '../../models/Paper.js';
 export type OutputMetadata = Partial<Pick<Paper, 'title' | 'journal' | 'year' | 'publishedDate'>> & {
     /** The journal's abbreviation ("Sci Transl Med"): NLM's, else the publisher's short title. */
     journalAbbreviation?: string;

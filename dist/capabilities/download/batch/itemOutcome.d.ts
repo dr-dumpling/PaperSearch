@@ -50,7 +50,10 @@ export declare function unexplainedFailure(result: DownloadWithFallbackResult | 
  * 2026-12-08: a maintenance window runs for hours; the user's rule, a site's passing trouble is tried again later).
  */
 export declare function publisherStillDown(result: DownloadWithFallbackResult | undefined): boolean;
-/** Tried once more at the batch's end, with the school it had (with 失败后自动重试): 原因不明, or the publisher's outage. */
+/** A large PDF that had begun to come when its time ran out (pdf_transfer_timeout): tried once more at the end, alone. */
+export declare function transferCut(result: DownloadWithFallbackResult | undefined): boolean;
+/** The publisher's institution search that listed nothing for the school (institution_list_not_shown): once more at the end. */
+export declare function schoolListNotShown(result: DownloadWithFallbackResult | undefined): boolean;
 export declare function onceMoreAtEnd(result: DownloadWithFallbackResult | undefined): boolean;
 /** That last try's line: "原因不明的 2 篇再试一次", "出版社暂时停止服务的 1 篇再试一次", or both kinds. */
 export declare function onceMoreSaid(results: (DownloadWithFallbackResult | undefined)[]): string;

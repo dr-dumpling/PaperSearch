@@ -118,6 +118,18 @@ def notifications_allowed() -> str:
 TEST_NOTIFICATION = "测试通知：需要你登录或验证时，会这样提醒你"
 
 
+
+#: The download browser asked for is no longer running (it got stuck and was ended, or was closed): said instead of a
+#: switch that failed, which sent the user to the Dock for a browser that was not there (2026-12-12).
+BROWSER_GONE = "下载浏览器已退出，下一篇会重新打开"
+
+
+def _browser_gone(pids: list[Any]) -> bool:
+    """None of the download browser's processes (known ones) runs any more."""
+    from .progress_reporter import _pid_alive
+
+    return not any(isinstance(pid, int) and pid > 0 and _pid_alive(pid) for pid in pids)
+
 class Notifier:
     """A system notification when a step starts to need the user, once per prompt."""
 
@@ -321,7 +333,8 @@ class Api:
 
                     pid = state.get("browser_pid")
                     if not isinstance(pid, int) or pid <= 0 or not activate_mac(pid):
-                        return "未能切到下载浏览器，请从程序坞打开"
+                        gone = isinstance(pid, int) and pid > 0 and _browser_gone([pid])
+                        return BROWSER_GONE if gone else "未能切到下载浏览器，请从程序坞打开"
                 if os.name == "nt":
                     # The window raises the browser itself, as on macOS, whatever the paper
                     # is fetching and between papers: a request left for the article's watch
@@ -331,7 +344,7 @@ class Api:
                         from ..browser.foreground import activate_windows
 
                         if not activate_windows(pids):
-                            return "未能切到下载浏览器，请从任务栏打开"
+                            return BROWSER_GONE if _browser_gone(pids) else "未能切到下载浏览器，请从任务栏打开"
                     if isinstance(state.get("owner_pid"), int) and state["owner_pid"] > 0:
                         # The click gives this foreground window permission to let
                         # the exact backend process activate its browser on Windows.

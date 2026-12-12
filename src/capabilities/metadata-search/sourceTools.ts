@@ -2,6 +2,15 @@
 import { getGenericPlatformToolDescriptors } from '../../registry/platformMetadata.js';
 import type { CliTool } from '../../registry/tools.js';
 
+/** The date window every search tool takes, as listed (schemas.ts `DATE_WINDOW`): search_papers and each source's own. */
+export const DATE_WINDOW_PROPERTIES = {
+  from: {
+    type: 'string',
+    description: 'First day of a date window, YYYY-MM-DD (CLI --from). Only papers first published (published_date: online or in print, whichever was earlier) on or after it are kept; papers without a date are left out. For "the last N days or weeks".'
+  },
+  to: { type: 'string', description: 'Last day of the date window, YYYY-MM-DD (CLI --to); either end may be given alone.' }
+};
+
 export const SOURCE_TOOLS = {
   search_arxiv: {
     name: 'search_arxiv',
@@ -28,7 +37,8 @@ export const SOURCE_TOOLS = {
           type: 'string',
           enum: ['asc', 'desc'],
           description: 'Sort order: ascending or descending'
-        }
+        },
+        ...DATE_WINDOW_PROPERTIES
       },
       required: ['query']
     }
@@ -58,7 +68,8 @@ export const SOURCE_TOOLS = {
           type: 'string',
           enum: ['asc', 'desc'],
           description: 'Sort order: ascending or descending'
-        }
+        },
+        ...DATE_WINDOW_PROPERTIES
       },
       required: ['query']
     }
@@ -88,7 +99,8 @@ export const SOURCE_TOOLS = {
           type: 'string',
           enum: ['relevance', 'date'],
           description: 'Sort results by relevance or date'
-        }
+        },
+        ...DATE_WINDOW_PROPERTIES
       },
       required: ['query']
     }
@@ -110,7 +122,8 @@ export const SOURCE_TOOLS = {
           type: 'number',
           description: 'Number of days to search back (default: 30)'
         },
-        category: { type: 'string', description: 'Category filter (e.g., neuroscience, genomics)' }
+        category: { type: 'string', description: 'Category filter (e.g., neuroscience, genomics)' },
+        ...DATE_WINDOW_PROPERTIES
       },
       required: ['query']
     }
@@ -132,7 +145,8 @@ export const SOURCE_TOOLS = {
           type: 'number',
           description: 'Number of days to search back (default: 30)'
         },
-        category: { type: 'string', description: 'Category filter (e.g., infectious_diseases, epidemiology)' }
+        category: { type: 'string', description: 'Category filter (e.g., infectious_diseases, epidemiology)' },
+        ...DATE_WINDOW_PROPERTIES
       },
       required: ['query']
     }
@@ -155,7 +169,8 @@ export const SOURCE_TOOLS = {
           type: 'array',
           items: { type: 'string' },
           description: 'Fields of study filter (e.g., ["Computer Science", "Biology"])'
-        }
+        },
+        ...DATE_WINDOW_PROPERTIES
       },
       required: ['query']
     }
@@ -176,7 +191,8 @@ export const SOURCE_TOOLS = {
         fetchDetails: {
           type: 'boolean',
           description: 'Fetch detailed information for each paper (slower)'
-        }
+        },
+        ...DATE_WINDOW_PROPERTIES
       },
       required: ['query']
     }
@@ -206,7 +222,8 @@ export const SOURCE_TOOLS = {
         author: {
           type: 'string',
           description: 'Author name filter'
-        }
+        },
+        ...DATE_WINDOW_PROPERTIES
       },
       required: ['query']
     }
@@ -282,7 +299,8 @@ export const SOURCE_TOOLS = {
         openAccess: {
           type: 'boolean',
           description: 'Filter for open access articles only'
-        }
+        },
+        ...DATE_WINDOW_PROPERTIES
       },
       required: ['query']
     }
@@ -313,7 +331,8 @@ export const SOURCE_TOOLS = {
           type: 'string',
           enum: ['Journal', 'Book', 'Chapter'],
           description: 'Publication type filter'
-        }
+        },
+        ...DATE_WINDOW_PROPERTIES
       },
       required: ['query']
     }
@@ -344,7 +363,8 @@ export const SOURCE_TOOLS = {
           type: 'string',
           enum: ['ar', 'cp', 're', 'bk', 'ch'],
           description: 'Document type: ar=article, cp=conference paper, re=review, bk=book, ch=chapter'
-        }
+        },
+        ...DATE_WINDOW_PROPERTIES
       },
       required: ['query']
     }
@@ -374,7 +394,9 @@ export const SOURCE_TOOLS = {
           type: 'string',
           enum: ['asc', 'desc'],
           description: 'Sort order: ascending or descending'
-        }
+        },
+        journal: { type: 'string', description: 'Journal name or abbreviation; with no search words, lists its papers' },
+        ...DATE_WINDOW_PROPERTIES
       },
       required: ['query']
     }
@@ -387,7 +409,10 @@ export const SOURCE_TOOLS = {
       properties: {
         query: { type: 'string', description: 'Search query string' },
         maxResults: { type: 'number', minimum: 1, maximum: 100, description: 'Maximum number of results to return' },
-        year: { type: 'string', description: 'Single publication year filter, e.g. "2024"' }
+        year: { type: 'string', description: 'Single publication year filter, e.g. "2024"' },
+        author: { type: 'string', description: 'Author name; with no search words, lists their papers' },
+        journal: { type: 'string', description: 'Journal name or abbreviation; with no search words, lists its papers' },
+        ...DATE_WINDOW_PROPERTIES
       },
       required: ['query']
     }
@@ -399,7 +424,8 @@ export const SOURCE_TOOLS = {
       type: 'object',
       properties: {
         query: { type: 'string', description: 'DOI string or text containing a DOI' },
-        maxResults: { type: 'number', minimum: 1, maximum: 1, description: 'Unpaywall returns at most one result' }
+        maxResults: { type: 'number', minimum: 1, maximum: 1, description: 'Unpaywall returns at most one result' },
+        ...DATE_WINDOW_PROPERTIES
       },
       required: ['query']
     }
@@ -412,7 +438,10 @@ export const SOURCE_TOOLS = {
       properties: {
         query: { type: 'string', description: 'Search query string' },
         maxResults: { type: 'number', minimum: 1, maximum: 100, description: 'Maximum number of results to return' },
-        year: { type: 'string', description: 'Publication year filter' }
+        year: { type: 'string', description: 'Publication year filter' },
+        author: { type: 'string', description: 'Author name; with no search words, lists their papers' },
+        journal: { type: 'string', description: 'Journal name or abbreviation; with no search words, lists its papers' },
+        ...DATE_WINDOW_PROPERTIES
       },
       required: ['query']
     }
@@ -425,7 +454,10 @@ export const SOURCE_TOOLS = {
       properties: {
         query: { type: 'string', description: 'Search query string' },
         maxResults: { type: 'number', minimum: 1, maximum: 100, description: 'Maximum number of results to return' },
-        year: { type: 'string', description: 'Publication year filter' }
+        year: { type: 'string', description: 'Publication year filter' },
+        author: { type: 'string', description: 'Author name; with no search words, lists their papers' },
+        journal: { type: 'string', description: 'Journal name or abbreviation; with no search words, lists its papers' },
+        ...DATE_WINDOW_PROPERTIES
       },
       required: ['query']
     }
@@ -443,7 +475,8 @@ export const SOURCE_TOOLS = {
           maximum: 500,
           description: 'Maximum number of results to return. Default cap is 100; set CORE_MAX_RESULTS_CAP up to 500 to raise it.'
         },
-        year: { type: 'string', description: 'Publication year filter' }
+        year: { type: 'string', description: 'Publication year filter' },
+        ...DATE_WINDOW_PROPERTIES
       },
       required: ['query']
     }
@@ -456,7 +489,8 @@ export const SOURCE_TOOLS = {
       properties: {
         query: { type: 'string', description: 'Search query string' },
         maxResults: { type: 'number', minimum: 1, maximum: 100, description: 'Maximum number of results to return' },
-        year: { type: 'string', description: 'Publication year filter' }
+        year: { type: 'string', description: 'Publication year filter' },
+        ...DATE_WINDOW_PROPERTIES
       },
       required: ['query']
     }
@@ -486,7 +520,8 @@ const GENERIC_SEARCH_PROPERTIES = {
     type: 'string',
     enum: ['asc', 'desc'],
     description: 'Sort order: ascending or descending'
-  }
+  },
+  ...DATE_WINDOW_PROPERTIES
 };
 
 export function createRegistrySearchTools(): CliTool[] {

@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { PaperFactory } from '../models/Paper.js';
-import { PaperSource, withSearchInfo, yearRange, fourDigits } from './PaperSource.js';
+import { PaperSource, withSearchInfo, dayRange, hasJournal } from './PaperSource.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
 /** OPENALEX_API_KEY, optional: a larger daily allowance. */
 const openAlexAuth = () => (process.env.OPENALEX_API_KEY ? { api_key: process.env.OPENALEX_API_KEY } : {});
@@ -41,7 +41,7 @@ export class OpenAlexSearcher extends PaperSource {
             fullText: false,
             citations: true,
             requiresApiKey: false,
-            supportedOptions: ['maxResults', 'year', 'author', 'sortBy']
+            supportedOptions: ['maxResults', 'year', 'author', 'journal', 'sortBy']
         };
     }
     async search(query, options = {}) {
@@ -52,24 +52,32 @@ export class OpenAlexSearcher extends PaperSource {
             const ordered = options.sortBy === 'date' || options.sortBy === 'citations';
             const params = {
                 ...openAlexAuth(),
-                ...(ordered ? {} : { search: query }),
+                // Without words, the journal or the author alone (2026-12-12).
+                ...(ordered || !query.trim() ? {} : { search: query }),
                 per_page: Math.min(options.maxResults || 10, 200),
                 ...(options.sortBy === 'date' ? { sort: 'publication_date:desc' } : {}),
                 ...(options.sortBy === 'citations' ? { sort: 'cited_by_count:desc' } : {})
             };
             // A comma separates filters and `|` means "or" in a filter's value.
             const filterText = (text) => text.replace(/[,|]/g, ' ').replace(/\s+/g, ' ').trim();
-            const filters = ordered ? [`title_and_abstract.search:${filterText(query)}`] : [];
+            const filters = ordered && filterText(query) ? [`title_and_abstract.search:${filterText(query)}`] : [];
+            // A journal by its OpenAlex source (it has no filter on a journal's name): none of that name, no search.
+            if (options.journal?.trim()) {
+                const source = await this.sourceFor(options.journal);
+                if (!source)
+                    return withSearchInfo([], { notSearched: `no journal named "${options.journal.trim()}" in OpenAlex` });
+                filters.push(`primary_location.source.id:${source}`);
+            }
             // The author as the paper names them ("David J. Hunter", "D.J. Hunter"): a surname or a full
             // name. It was not sent before 2026-12-08, and the papers were anyone's.
             if (options.author && filterText(options.author))
                 filters.push(`raw_author_name.search:${filterText(options.author)}`);
-            // `2020`, `2018-2022`, or `2018-` (from 2018 on).
-            const years = yearRange(options.year);
-            if (years) {
-                const [from, to] = years;
-                filters.push(`from_publication_date:${fourDigits(from)}-01-01`, ...(to === undefined ? [] : [`to_publication_date:${fourDigits(to)}-12-31`]));
-            }
+            // The years (`2020`, `2018-2022`, or `2018-`, from 2018 on) and the date window, as one range of days.
+            const days = dayRange(options);
+            if (days.from)
+                filters.push(`from_publication_date:${days.from}`);
+            if (days.to)
+                filters.push(`to_publication_date:${days.to}`);
             if (filters.length)
                 params.filter = filters.join(',');
             const response = await this.client.get('', { params });
@@ -84,6 +92,20 @@ export class OpenAlexSearcher extends PaperSource {
                 throw new Error(spent);
             this.handleHttpError(error, 'search');
         }
+    }
+    /**
+     * The OpenAlex source (journal) of a name or an abbreviation: the first it finds whose name or abbreviation is it
+     * (hasJournal: "Arthritis Rheumatol" is "Arthritis & Rheumatology").
+     */
+    async sourceFor(journal) {
+        const response = await axios.get('https://api.openalex.org/sources', {
+            params: { ...openAlexAuth(), search: journal, 'per-page': 10 },
+            timeout: TIMEOUTS.DEFAULT,
+            headers: { Accept: 'application/json', 'User-Agent': USER_AGENT }
+        });
+        const sources = (response.data?.results || []);
+        const match = sources.find(source => hasJournal([source.display_name, source.abbreviated_title, ...(source.alternate_titles || [])], journal));
+        return match?.id?.replace('https://openalex.org/', '');
     }
     async downloadPdf(_paperId, _options = {}) {
         throw new Error('OpenAlex does not host PDFs directly. Use pdf_url or download_with_fallback.');
@@ -130,8 +152,14 @@ export class OpenAlexSearcher extends PaperSource {
             url,
             source: 'openalex',
             categories: concepts.slice(0, 5),
+            // The journal and its volume, issue and pages: every OpenAlex paper had them empty (2026-12-12).
+            journal: primaryLocation.source?.display_name || undefined,
+            volume: item.biblio?.volume || undefined,
+            issue: item.biblio?.issue || undefined,
+            pages: [item.biblio?.first_page, item.biblio?.last_page].filter(Boolean).join('-') || undefined,
             citationCount: item.cited_by_count || 0,
             year: item.publication_date ? Number(item.publication_date.slice(0, 4)) || undefined : undefined,
+            publicationTypes: item.type ? [item.type] : [],
             extra: {
                 openAccess: Boolean(openAccess.is_oa),
                 oaStatus: openAccess.oa_status || '',

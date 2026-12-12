@@ -74,6 +74,7 @@ export class EconBizSearcher extends MetadataOnlySource {
       journal: (hit.isPartOf || [])[0]?.split(';')[0].trim() || undefined,
       year: Number.isFinite(year) ? year : undefined,
       keywords: (hit.subject || []).slice(0, 12),
+      publicationTypes: [hit.type || '', ...(hit.type_genre || [])],
       extra: { type: hit.type || '', genre: (hit.type_genre || []).join(' / '), links: urls }
     });
   }

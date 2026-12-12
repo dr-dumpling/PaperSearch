@@ -1,10 +1,10 @@
 ---
 name: paper-search
 description: |
-  Literature work with the paper-search command: search papers, verify DOI/PMID, full-text snippets, journal IF and quartiles, citations and references, download full texts and supplements, save to Zotero.
-  Also for "start setup" and Chinese requests (找文献、知网、查期刊、下载论文、请开始配置).
+  Search Chinese and international literature (CNKI, PubMed, arXiv and more), verify DOI/PMID, full-text snippets, journal IF and quartiles, citations, full texts and supplements, Zotero.
+  Also for "start setup" and Chinese requests (找文献、知网、查分区、原文片段、下载全文、补充材料、请开始配置).
 metadata:
-  version: "0.9.3"
+  version: "0.9.4"
 ---
 
 # Literature search and download (paper-search)
@@ -131,7 +131,9 @@ This Skill has five literature capabilities, and `zotero`, which reads and write
 
 - Name the subject as a group: `paper-search search "<words>" --sources <group>`, one of `medicine`, `cs`, `engineering`, `physics`, `math`, `chemistry`, `economics`, `social`, `education`, `humanities`, `general`; a question across two subjects names both (`--sources medicine,social`). The groups and their sources: `references/search-sources.md`.
 - By default search only the question's subject group(s). When the user asks for a thorough search (查全, a systematic review, "don't miss any"), also add `general` (`--sources medicine,general`); for a medical topic where the user wants preprints, also add `biorxiv,medrxiv` (`--sources medicine,biorxiv,medrxiv`).
-- Search words in English, 3–8 concept words; years go in `--year` (`2020-` for "since 2020", `2018-2022`, `2020`), only years the user gave; `--sort-by date` or `--sort-by citations` only when the user asks for the newest or the most cited.
+- Search words in English, 3–8 concept words; years go in `--year` (`2020-` for "since 2020", `2018-2022`, `2020`), only years the user gave; days and weeks ("the last 30 days") go in `--from YYYY-MM-DD` (and `--to`), not in the query; `--sort-by date` or `--sort-by citations` only when the user asks for the newest or the most cited. A journal's (or an author's) recent papers: `--journal` (or `--author`) with `--from/--to` and no search words (`search "" --platform pubmed --journal "Arthritis Rheumatol" --from … --to …`); never make up a word to fill the query. Never write dates into the query (PubMed `[dp]`, `[Date - Publication]` also match the print issue's date and bring back papers first out months earlier).
+- How many to take (`--max-results`, per source; details in `references/cli-contract.md`): a topic or a few key papers, the default (10); checking one paper, 3–5; a number the user names, that number (over 100: split `--from/--to`, month by month, and merge); everything in a closed set (a journal or an author over a period, "all/所有/全部/列全"), `--max-results 100` on a named `--platform` (a search with no words takes 100 by itself), then compare the line's "N matches" with what was taken: when it says more match, split the dates, and never call a cut list complete; a topic within a period, the default first, then tell the user "N matches" and ask before taking all; "how many are there", the line's "N matches", without fetching them.
+- Which papers a download of a journal's, an author's or a period's papers keeps, by each paper's `article_type`: `research`, `case_report`, `review`, `guideline`, `letter` and `unknown` by default; `news`, `editorial`, `correction` and `other` left out; `retracted` never downloaded and named to the user apart. A preprint server's paper (`preprint: true`) is `other` but no journal's: keep it when the user asked for preprints or for an author's work. Before downloading, tell the user how many papers of each kind there are and list the titles of those left out, so a wrong kind can be added back. A source that cannot tell the kinds apart (all `unknown`; `references/search-sources.md`, "Kinds of paper") is said to be so: list a journal by kind on `pubmed` or `europepmc`. Pass each paper's `article_type` on in the `download_batch` items as the results gave it.
 - Report the search by `summary`, line by line, before the papers: the total, one line per source, the sources that could not be searched, and that more can be fetched; fetch more only when the user asks. Add no notes of your own on how the sources' counts or orders compare. The template is under "Metadata search" in `references/capability-routing.md`.
 - Do not bring up API keys in a search report; when the user asks which keys would add sources, see "Keys" in `references/search-sources.md`.
 

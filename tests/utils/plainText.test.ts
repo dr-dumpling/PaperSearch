@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { plainText } from "../../src/utils/plainText.js";
+import { plainText } from "../../src/models/plainText.js";
 
 describe("plainText", () => {
   it("drops markup and decodes entities in metadata text", () => {

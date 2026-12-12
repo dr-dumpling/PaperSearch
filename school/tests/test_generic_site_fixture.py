@@ -118,6 +118,7 @@ class GenericSiteFixtureTests(unittest.TestCase):
         self.throttled = ""  # "": none; "pdf": the PDF address answers the site's throttle page; "article": its pages too
         self.idp_session = False  # the school's sign-in kept from a paper before: its IdP hands the login back at once
         self.lands_home = False  # the site's login ends on its home page, not the article
+        self.store_missing = False  # the PDF address answers its file store's 404 NoSuchKey (Nature's news items)
 
         def respond(route):
             url = route.request.url
@@ -148,6 +149,10 @@ class GenericSiteFixtureTests(unittest.TestCase):
                 route.fulfill(status=200, content_type="text/html", body=moved(HOME if self.lands_home else ARTICLE))
             elif plain == HOME and self.lands_home:
                 route.fulfill(status=200, content_type="text/html", body=HOME_HTML)
+            elif plain == PDF and self.signed_in and self.store_missing:
+                route.fulfill(status=404, content_type="application/xml",
+                              body='<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchKey</Code><Message>The '
+                                   'specified key does not exist.</Message></Error>')
             elif plain == PDF and self.signed_in:
                 # Served as a download: headless Chrome keeps an inline PDF's body in its
                 # viewer, out of the capture's reach (the transport has its own tests).
@@ -186,6 +191,18 @@ class GenericSiteFixtureTests(unittest.TestCase):
         self.assertTrue(decisions[-1].startswith("in (session): session line: Example University"), decisions)
         record = json.loads(Path(result.record_path).read_text(encoding="utf-8"))
         self.assertEqual(record["status"], "success")
+
+    def test_an_article_whose_pdf_its_store_does_not_have_ends_at_once_as_having_none(self):
+        # Nature's news and video items (2026-12-12): their PDF address answered 404 NoSuchKey; each waited 37 s there,
+        # went through the school's login and was retried as 原因不明.
+        import time
+        self.store_missing = True
+        started = time.monotonic()
+        result = self.d.fetch_one(self.page, PaperRecord(doi=DOI, title=TITLE), self.root / "run")
+        self.assertEqual((result.state, result.reason), ("pdf_not_offered", "pdf_not_offered"), result.events[-12:])
+        self.assertEqual(len([u for u in self.requests if u.split("?", 1)[0] == PDF]), 1)
+        self.assertIn("pdf_missing_at_publisher", [e["state"] for e in result.events])
+        self.assertLess(time.monotonic() - started, 40)
 
     def test_a_login_ending_on_the_home_page_with_the_school_signed_in_opens_the_article_again(self):
         # ACS (10.1021/jacs.6c10351, Windows 2026-11-26): the school chosen, its sign-in kept from the paper before,

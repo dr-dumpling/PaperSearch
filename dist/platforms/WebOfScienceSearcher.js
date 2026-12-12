@@ -3,7 +3,7 @@
  * 支持 Web of Science Starter API 和 Web of Science Researcher API
  */
 import axios from 'axios';
-import { PaperFactory } from '../models/Paper.js';
+import { PaperFactory, partialDate } from '../models/Paper.js';
 import { PaperSource } from './PaperSource.js';
 import { escapeQueryValue, validateQueryComplexity } from '../infrastructure/security/SecurityUtils.js';
 import { RateLimiter } from '../infrastructure/rate-limit/RateLimiter.js';
@@ -374,7 +374,7 @@ export class WebOfScienceSearcher extends PaperSource {
             const abstractText = record.abstract || '';
             // 提取出版信息
             const year = record.source?.publishYear;
-            const publishedDate = year ? new Date(Date.UTC(year, 0, 1)) : null;
+            const publishedDate = year ? partialDate(year) : null;
             const journal = record.source?.sourceTitle || '';
             // 提取DOI
             const doi = record.identifiers?.doi || '';
@@ -404,6 +404,7 @@ export class WebOfScienceSearcher extends PaperSource {
                 issue: record.source?.issue || undefined,
                 pages: record.source?.pages || undefined,
                 year: year,
+                publicationTypes: record.types || [],
                 extra: {
                     uid: record.uid,
                     doctype: record.types?.[0],

@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { Ajv } from "ajv";
-import { plainText } from "../../utils/plainText.js";
+import { plainText } from "../../models/plainText.js";
 const DOWNLOAD_TOOL = "school_download";
 const CACHE_CLEAR_TOOL = "school_cache_clear";
 const BATCH_PROGRESS_TOOL = "school_batch_progress";

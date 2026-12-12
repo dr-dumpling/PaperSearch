@@ -5,7 +5,7 @@
  */
 
 import axios, { AxiosInstance } from 'axios';
-import type { Paper } from '../models/Paper.js';
+import { partialDate, type Paper } from '../models/Paper.js';
 import { DownloadOptions, PaperSource, PlatformCapabilities, SearchOptions, yearRange } from './PaperSource.js';
 import { ErrorHandler } from '../infrastructure/http/ErrorHandler.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
@@ -77,8 +77,18 @@ export abstract class MetadataOnlySource extends PaperSource {
     return String(name ?? '').replace(/\s*\[[^\]]*\]\s*/g, ' ').replace(/\s*\(ORCID:[^)]*\)\s*/gi, ' ').replace(/\s+/g, ' ').trim();
   }
 
+  /** A month written as a number or a name ("3", "03", "March"); undefined for none. */
+  protected static monthOf(value: unknown): number | undefined {
+    const text = String(value ?? '').trim().toLowerCase();
+    const number = Number(text);
+    if (text && Number.isInteger(number)) return number >= 1 && number <= 12 ? number : undefined;
+    const index = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(text.slice(0, 3));
+    return index >= 0 ? index + 1 : undefined;
+  }
+
+  /** A year, a month or a day, as precise as the record gives it (partialDate: a year is not its 1st of January). */
   protected static date(year?: number, month?: number, day?: number): Date | null {
     if (!year || !Number.isFinite(year)) return null;
-    return new Date(Date.UTC(year, Math.max(0, (month || 1) - 1), day || 1));
+    return partialDate(year, month, day);
   }
 }

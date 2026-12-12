@@ -301,6 +301,72 @@ class PageTypeWithoutPdfTests(unittest.TestCase):
         self.assertNotEqual(result.reason, "pdf_not_offered")
 
 
+class StoreHasNoPdfTests(unittest.TestCase):
+    """The publisher's file store answering the article's PDF address with 404 NoSuchKey (Nature's news, video and
+    research-highlight items, 2026-12-12: each waited 37 s at it, then went through the school's login, and was retried
+    as 原因不明): the article has no PDF for anyone, ended as pdf_not_offered without a login."""
+
+    NO_SUCH_KEY = (b'<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchKey</Code><Message>The specified key '
+                   b'does not exist.</Message></Error>')
+
+    def response(self, status=404, kind="application/xml; charset=UTF-8", body=NO_SUCH_KEY):
+        answer = Mock(status=status, headers={"content-type": kind})
+        answer.body.return_value = body
+        return answer
+
+    def test_what_a_store_says_of_a_missing_file(self):
+        from paper_search_school.engine.article.pdf import ArticlePdf
+        self.assertTrue(ArticlePdf.missing_in_store(self.response()))
+        self.assertTrue(ArticlePdf.missing_in_store(self.response(kind="", body=b"<Error><Code>BlobNotFound</Code></Error>")))
+        self.assertFalse(ArticlePdf.missing_in_store(self.response(status=403)))
+        self.assertFalse(ArticlePdf.missing_in_store(self.response(body=b"<html>Page not found</html>")))
+        self.assertFalse(ArticlePdf.missing_in_store(self.response(kind="application/pdf", body=b"%PDF-1.7 NoSuchKey")))
+
+    def fetch(self, at_load):
+        d = item_downloader(at_load)
+        d.login.complete_login_from_current_page = Mock(return_value=True)
+
+        def capture(page, doi, result):
+            result._pdf_not_at_publisher = "https://journal.example/articles/x.pdf"
+            return None, "", None
+
+        d.pdf_step.capture_pdf = Mock(side_effect=capture)
+        return d, fetch(d)
+
+    def test_the_article_ends_as_having_no_pdf_signed_in_or_not(self):
+        for at_load in (("in", "session", "signed in"), ("unknown", "", "")):
+            d, result = self.fetch(at_load)
+            self.assertEqual((result.reason, result.state), ("pdf_not_offered", "pdf_not_offered"))
+            said = next(e["detail"] for e in result.events if e["state"] == "pdf_not_offered")
+            self.assertIn("store has no file at the article's PDF address", said)
+            d.login.complete_login_from_current_page.assert_not_called()
+
+
+class PageKindTests(unittest.TestCase):
+    """An article without a PDF goes to PaperSearch with its page's own types, which say its kind (网站没有 PDF（新闻）)."""
+
+    def test_the_page_types_go_with_a_paper_without_a_pdf_only(self):
+        from types import SimpleNamespace
+        result = DownloadResult(doi="10.1038/d41586-026-03990-4", status="failed", state="pdf_not_offered", reason="pdf_not_offered")
+        result.page_kind = "Nature Video; WebPage <script>"
+        self.assertEqual(bridge._browser_artifacts(result, SimpleNamespace(name="x"))["page_kind"], "Nature Video; WebPage script")
+        result.state = result.reason = "pdf_not_captured"
+        self.assertNotIn("page_kind", bridge._browser_artifacts(result, SimpleNamespace(name="x")))
+
+    def test_the_article_page_s_types_are_read_when_it_is_checked(self):
+        d = item_downloader(("in", "session", "signed in"))
+        d.login.complete_login_from_current_page = Mock(return_value=True)
+
+        def capture(page, doi, result):
+            result._pdf_not_at_publisher = "https://journal.example/articles/x.pdf"
+            return None, "", None
+
+        d.pdf_step.capture_pdf = Mock(side_effect=capture)
+        with patch("paper_search_school.engine.article_download.ItemDownload._page_types", return_value="News; article"):
+            result = fetch(d)
+        self.assertEqual((result.reason, result.page_kind), ("pdf_not_offered", "News; article"))
+
+
 class DownloadTermsTests(unittest.TestCase):
     ARTICLE = "https://journal.example/en/articles/2026/1/f/"
 

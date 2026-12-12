@@ -166,7 +166,8 @@ export class CORESearcher extends PaperSource {
             authors: this.nameList(item.authors),
             abstract: item.abstract || '',
             doi: item.doi || '',
-            publishedDate: item.publishedDate ? this.parseDate(item.publishedDate) : null,
+            // The day as CORE writes it ("2025-09-05T00:00:00+01:00" is the 5th, not the 4th in UTC).
+            publishedDate: item.publishedDate ? this.parseDate(item.publishedDate.slice(0, 10)) : null,
             pdfUrl,
             url: item.url || (item.doi ? `https://doi.org/${item.doi}` : ''),
             source: 'core',
@@ -174,6 +175,7 @@ export class CORESearcher extends PaperSource {
             keywords: keywords.slice(0, 10),
             citationCount: Number(item.citationCount || 0),
             year: item.yearPublished,
+            publicationTypes: item.documentType ? [item.documentType] : [],
             extra: {
                 repository: item.repository?.name || '',
                 language: item.language || '',

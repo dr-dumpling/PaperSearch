@@ -9,6 +9,13 @@ export interface SearchOptions {
     maxResults?: number;
     /** 年份过滤 */
     year?: string;
+    /**
+     * The window of first publication (`published_date`, online or in print, whichever was earlier), days as
+     * `YYYY-MM-DD`, either end open: `--from`/`--to`. Every source's papers are kept to it (`inDateWindow`); a source
+     * that can narrow its own query to it does, so the window is not crowded out by older papers.
+     */
+    dateFrom?: string;
+    dateTo?: string;
     /** 作者过滤 */
     author?: string;
     /** 期刊过滤 */
@@ -61,12 +68,23 @@ export interface SearchInfo {
      * because records were left out after they came back (not papers, or not by the author asked for).
      */
     listed?: number;
+    /** Records it listed that were more records or versions of a paper it gave, merged into that paper. */
+    merged?: number;
+    /** With `listed`: what the records were checked for, when not the author alone (`in the years asked for`). */
+    listedMatch?: string;
     /**
      * The papers are the newest or the most cited of the source's top `pool` by relevance, ordered
      * here (`orderPool`): Crossref's own order by date or citations takes any record with any one of
      * the words, and drifted off the topic.
      */
     pool?: number;
+    /**
+     * With `pool`: which of its papers the pool was, when not its top by relevance (`added to it most recently`: PubMed's
+     * newest were chosen among the 1,000 records it added last, when it had more).
+     */
+    poolBy?: string;
+    /** Why the source was not searched (`it needs search words`: a journal or an author alone it cannot search by). */
+    notSearched?: string;
     /** Limits given that the source could not apply to this search, though it takes them at other times. */
     notApplied?: (keyof SearchOptions)[];
     /**
@@ -76,11 +94,39 @@ export interface SearchInfo {
     order?: 'oldest';
     /** With `order: 'oldest'`: the first day of the postings listed (`2026-12-01`). */
     since?: string;
+    /**
+     * With a date window (`dateFrom`/`dateTo`): papers left out as first published outside it, as having no date, and
+     * as dated only by a year or a month that runs over the window's edge (`imprecise`).
+     */
+    outsideWindow?: number;
+    undated?: number;
+    imprecise?: number;
 }
+/** `2026-11-12 to 2026-12-12`, `from 2026-11-12 on`, `up to 2026-12-12`; undefined without a window. */
+export declare function dateWindowText(options: Pick<SearchOptions, 'dateFrom' | 'dateTo'>): string | undefined;
+/**
+ * The papers first published in the window (`dateFrom`/`dateTo`, both days included), the same for every source:
+ * `published_date` is the first appearance; a paper without one is left out. The counts left out go with the list
+ * (`outsideWindow`, `undated`), beside what the source said. Without a window, `papers` as they are.
+ */
+export declare function inDateWindow(papers: Paper[], options: SearchOptions): Paper[];
+/**
+ * The days a source's own date filter takes, `YYYY-MM-DD`: the date window and the years (`--year`) together, the
+ * later start and the earlier end. Crossref takes one filter name given twice as "either", so the two are one range.
+ */
+export declare function dayRange(options: SearchOptions): {
+    from?: string;
+    to?: string;
+};
 /** `2020` → [2020, 2020]; `2018-2022` → [2018, 2022]; `2018-` → [2018, undefined]; anything else → undefined. */
 export declare function yearRange(year?: string): [number, number | undefined] | undefined;
 /** A year as the sources take it, four digits ("0999", not "999"): the years `yearRange` reads are four digits. */
 export declare function fourDigits(year: number): string;
+/**
+ * Whether a journal is the one asked for, by its name or abbreviation: each word asked for begins a word of it ("Arthritis
+ * Rheumatol" is "Arthritis & Rheumatology", not "Arthritis und Rheuma").
+ */
+export declare function hasJournal(names: (string | undefined)[], wanted?: string): boolean;
 /** Whether one of `authors` carries `wanted` (a surname, or a full name in any order). */
 export declare function hasAuthor(authors: string[], wanted?: string): boolean;
 /**
@@ -90,6 +136,19 @@ export declare function hasAuthor(authors: string[], wanted?: string): boolean;
  * matches; in the title or abstract, 397, all on the topic (2026-12-07). A query that already has
  * fields, operators, quotes or brackets is left as it is.
  */
+/**
+ * The newest papers by when they first came out (published_date) are read among at most this many of a source's matches
+ * in its own date order (PubMed and PubMed Central): its order is when a record was added or its issue's date, and the
+ * newest by first appearance were past the cut (2026-12-12: 9 of the 14 papers Arthritis & Rheumatology put online in
+ * the last 30 days were not among "the newest 100").
+ */
+export declare const NEWEST_POOL = 1000;
+/**
+ * The words of a search for the newest first: in the title or abstract (`inTitleAbstract`), unless a journal or an author
+ * already narrows it. "Arthritis" with the journal Arthritis & Rheumatology matched the journal's name, and in the
+ * title or abstract left out 9 of its 14 newest papers (2026-12-12).
+ */
+export declare function newestWords(query: string, options: SearchOptions, inTitleOrAbstract?: (query: string) => string): string;
 export declare function inTitleAbstract(query: string): string;
 /**
  * How many of a source's papers by relevance are ordered by date or citations here: four times the

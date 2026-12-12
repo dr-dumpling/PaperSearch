@@ -99,6 +99,8 @@ export interface RunItem {
   paperId: string;
   doi?: string;
   title?: string;
+  /** The search result's kind of paper (article_type), as the caller passed it. */
+  articleType?: string;
 }
 
 interface CollapsedEvent {
@@ -231,6 +233,7 @@ export class RunLedger {
       paperId: item.paperId,
       ...(item.doi ? { doi: item.doi } : {}),
       ...(item.title ? { title: item.title } : {}),
+      ...(item.articleType ? { articleType: item.articleType } : {}),
       status: result.status,
       ...(result.path ? { path: result.path } : {}),
       ...(result.format ? { format: result.format } : {}),

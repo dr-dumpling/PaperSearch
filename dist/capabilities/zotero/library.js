@@ -6,7 +6,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { plainText } from "../../utils/plainText.js";
+import { plainText } from "../../models/plainText.js";
 import { ZoteroError } from "./ZoteroClient.js";
 const KEY = /^[A-Z0-9]{8}$/;
 /** What a quick search or a listing gives at most in a tool's answer, unless more is asked for. */

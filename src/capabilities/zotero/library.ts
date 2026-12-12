@@ -6,7 +6,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { plainText } from "../../utils/plainText.js";
+import { plainText } from "../../models/plainText.js";
 import { ZoteroClient, ZoteroError } from "./ZoteroClient.js";
 import type { ZoteroAttachment, ZoteroCollection, ZoteroDuplicateGroup, ZoteroItemDetails, ZoteroItemSummary, ZoteroObject } from "./types.js";
 

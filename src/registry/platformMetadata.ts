@@ -87,6 +87,18 @@ export interface PlatformMetadata {
    * 2026-12-07. A source asked for one it does not take keeps its `listOrder`, and the report says so.
    */
   sorts?: ('date' | 'citations')[];
+  /**
+   * `days`: the source searches a date window (`--from`/`--to`) by its days itself, so papers in it are not crowded out
+   * by others. Without it, a source that takes `year` is searched in the window's years, and one that does not is
+   * not narrowed at all; either way the days are checked on what it gives, and its line says so (2026-12-12). `none`:
+   * it takes `year` but checks it on the records it fetched (OpenReview), so it cannot search by date either.
+   */
+  dateWindow?: 'days' | 'none';
+  /**
+   * What the source can search by without search words (a journal's or an author's papers, 2026-12-12). A search with no
+   * words is not sent to a source that cannot take its journal or author alone; its line says it needs search words.
+   */
+  withoutWords?: ('journal' | 'author')[];
 }
 
 /** How long a search of several sources waits for Crossref and the sources searched through it. */
@@ -95,6 +107,7 @@ const CROSSREF_WAIT_MS = 45000;
 export const PLATFORM_METADATA: PlatformMetadata[] = [
   {
     id: 'crossref',
+    dateWindow: 'days',
     displayName: 'Crossref',
     sorts: ['date', 'citations'],
     listOrder: 'relevance',
@@ -104,7 +117,8 @@ export const PLATFORM_METADATA: PlatformMetadata[] = [
     hitCount: 'ranked',
     // Crossref took 5 to 15 seconds a search on 2026-12-07; the default 15 s wait lost it in most groups.
     searchTimeoutMs: CROSSREF_WAIT_MS,
-    supportedOptions: ['maxResults', 'year', 'author', 'sortBy', 'sortOrder'],
+    supportedOptions: ['maxResults', 'year', 'author', 'journal', 'sortBy', 'sortOrder'],
+    withoutWords: ['journal', 'author'],
     schemaKind: 'crossref',
     supportsDoiLookup: true,
     doiLookupOrder: 10,
@@ -113,13 +127,15 @@ export const PLATFORM_METADATA: PlatformMetadata[] = [
   },
   {
     id: 'openalex',
+    dateWindow: 'days',
     displayName: 'OpenAlex',
     sorts: ['date', 'citations'],
     listOrder: 'relevance',
     sourceKind: 'official-api',
     defaultInAll: true,
     hitCount: 'exact',
-    supportedOptions: ['maxResults', 'year', 'author', 'sortBy'],
+    supportedOptions: ['maxResults', 'year', 'author', 'journal', 'sortBy'],
+    withoutWords: ['journal', 'author'],
     schemaKind: 'openalex',
     optionalConfigKeys: [['OPENALEX_API_KEY']],
     supportsDoiLookup: true,
@@ -129,6 +145,7 @@ export const PLATFORM_METADATA: PlatformMetadata[] = [
   },
   {
     id: 'pubmed',
+    dateWindow: 'days',
     displayName: 'PubMed',
     sorts: ['date'],
     listOrder: 'relevance',
@@ -138,6 +155,7 @@ export const PLATFORM_METADATA: PlatformMetadata[] = [
     hitCount: 'exact',
     optionalConfigKeys: [['PUBMED_API_KEY'], ['NCBI_EMAIL'], ['NCBI_TOOL']],
     supportedOptions: ['maxResults', 'year', 'author', 'journal', 'sortBy'],
+    withoutWords: ['journal', 'author'],
     schemaKind: 'pubmed',
     supportsDoiLookup: true,
     doiLookupOrder: 40,
@@ -146,6 +164,7 @@ export const PLATFORM_METADATA: PlatformMetadata[] = [
   },
   {
     id: 'pmc',
+    dateWindow: 'days',
     aliases: ['pubmed_central'],
     displayName: 'PubMed Central',
     sorts: ['date'],
@@ -153,7 +172,8 @@ export const PLATFORM_METADATA: PlatformMetadata[] = [
     sourceKind: 'official-api',
     defaultInAll: true,
     hitCount: 'exact',
-    supportedOptions: ['maxResults', 'year'],
+    supportedOptions: ['maxResults', 'year', 'author', 'journal', 'sortBy'],
+    withoutWords: ['journal', 'author'],
     schemaKind: 'pmc-style',
     supportsDoiLookup: true,
     isRepository: true,
@@ -167,6 +187,7 @@ export const PLATFORM_METADATA: PlatformMetadata[] = [
   },
   {
     id: 'europepmc',
+    dateWindow: 'days',
     aliases: ['europe_pmc'],
     displayName: 'Europe PMC',
     sorts: ['date', 'citations'],
@@ -177,7 +198,8 @@ export const PLATFORM_METADATA: PlatformMetadata[] = [
     hitCount: 'exact',
     // Europe PMC takes up to half a minute to answer at times (2026-12-07: 4 to 33 s, and 503s).
     searchTimeoutMs: 75000,
-    supportedOptions: ['maxResults', 'year', 'author', 'sortBy'],
+    supportedOptions: ['maxResults', 'year', 'author', 'journal', 'sortBy'],
+    withoutWords: ['journal', 'author'],
     schemaKind: 'pmc-style',
     supportsDoiLookup: true,
     isRepository: true,
@@ -191,6 +213,7 @@ export const PLATFORM_METADATA: PlatformMetadata[] = [
   },
   {
     id: 'arxiv',
+    dateWindow: 'days',
     displayName: 'arXiv',
     sorts: ['date'],
     listOrder: 'relevance',
@@ -198,6 +221,7 @@ export const PLATFORM_METADATA: PlatformMetadata[] = [
     defaultInAll: true,
     noKeyDefault: true,
     supportedOptions: ['maxResults', 'year', 'author', 'category', 'sortBy', 'sortOrder'],
+    withoutWords: ['author'],
     schemaKind: 'arxiv',
     supportsDoiLookup: true,
     doiLookupOrder: 90,
@@ -209,6 +233,7 @@ export const PLATFORM_METADATA: PlatformMetadata[] = [
   },
   {
     id: 'biorxiv',
+    dateWindow: 'days',
     displayName: 'bioRxiv',
     sorts: ['date', 'citations'],
     listOrder: 'relevance-recent',
@@ -227,6 +252,7 @@ export const PLATFORM_METADATA: PlatformMetadata[] = [
   },
   {
     id: 'medrxiv',
+    dateWindow: 'days',
     displayName: 'medRxiv',
     sorts: ['date', 'citations'],
     listOrder: 'relevance-recent',
@@ -245,14 +271,16 @@ export const PLATFORM_METADATA: PlatformMetadata[] = [
   },
   {
     id: 'semantic',
+    dateWindow: 'days',
     displayName: 'Semantic Scholar',
     listOrder: 'relevance',
+    sorts: ['date', 'citations'],
     sourceKind: 'official-api',
     defaultInAll: true,
     hitCount: 'ranked',
     worksOnlyWithKey: true,
     optionalConfigKeys: [['SEMANTIC_SCHOLAR_API_KEY']],
-    supportedOptions: ['maxResults', 'year', 'fieldsOfStudy', 'sortBy'],
+    supportedOptions: ['maxResults', 'year', 'fieldsOfStudy', 'sortBy', 'sortOrder'],
     schemaKind: 'semantic-scholar',
     supportsDoiLookup: true,
     capabilityProfileSources: [{ group: 'metadata_free', order: 90 }],
@@ -293,6 +321,8 @@ export const PLATFORM_METADATA: PlatformMetadata[] = [
   },
   {
     id: 'openaire',
+    // Its years are checked on the records it lists: its search answers 500 to a date parameter (2026-12-12).
+    dateWindow: 'none',
     displayName: 'OpenAIRE',
     sourceKind: 'official-api',
     defaultInAll: true,
@@ -434,6 +464,7 @@ export const PLATFORM_METADATA: PlatformMetadata[] = [
   },
   {
     id: 'acm',
+    dateWindow: 'days',
     displayName: 'ACM Digital Library',
     sorts: ['date', 'citations'],
     listOrder: 'relevance',
@@ -442,7 +473,8 @@ export const PLATFORM_METADATA: PlatformMetadata[] = [
     searchTimeoutMs: CROSSREF_WAIT_MS,
     directTool: true,
     toolName: 'search_acm',
-    supportedOptions: ['maxResults', 'year', 'author', 'sortBy', 'sortOrder'],
+    supportedOptions: ['maxResults', 'year', 'author', 'journal', 'sortBy', 'sortOrder'],
+    withoutWords: ['journal', 'author'],
     schemaKind: 'generic',
     capabilityProfileSources: [{ group: 'metadata_free', order: 150 }],
     capabilityGroups: ['metadata_search'],
@@ -464,6 +496,7 @@ export const PLATFORM_METADATA: PlatformMetadata[] = [
   },
   {
     id: 'openreview',
+    dateWindow: 'none',
     displayName: 'OpenReview',
     sourceKind: 'official-api',
     defaultInAll: true,
@@ -492,10 +525,12 @@ export const PLATFORM_METADATA: PlatformMetadata[] = [
     sourceKind: 'metadata-proxy',
     defaultInAll: false,
     hitCount: 'ranked',
+    dateWindow: 'days',
     listOrder: 'relevance',
     sorts: ['date', 'citations'],
     searchTimeoutMs: CROSSREF_WAIT_MS,
-    supportedOptions: ['maxResults', 'year', 'author', 'sortBy', 'sortOrder'],
+    supportedOptions: ['maxResults', 'year', 'author', 'journal', 'sortBy', 'sortOrder'],
+    withoutWords: ['journal', 'author'],
     schemaKind: 'generic',
     capabilityProfileSources: [{ group: 'metadata_free', order }],
     capabilityGroups: ['metadata_search'],
@@ -522,6 +557,8 @@ export const PLATFORM_METADATA: PlatformMetadata[] = [
     hitCount: 'exact',
     // OSTI lists the newest first whatever is asked, ERIC by relevance whatever is asked; the others
     // rank by relevance and can list the newest first.
+    // EconBiz and ERIC search by year only; the others by day (OSF and its servers by month).
+    ...(id === 'econbiz' || id === 'eric' ? {} : { dateWindow: 'days' as const }),
     listOrder: id === 'osti' ? 'newest' : 'relevance',
     sorts: id === 'osti' || id === 'eric' ? [] : ['date'],
     supportedOptions: id === 'osti' || id === 'eric' ? ['maxResults', 'year', 'author'] : ['maxResults', 'year', 'author', 'sortBy'],

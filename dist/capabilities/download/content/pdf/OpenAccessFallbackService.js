@@ -161,6 +161,8 @@ export async function downloadWithFallback(searchers, options, tiers = createDef
             ...(result.school ? { school: result.school } : {}),
             ...(result.schools ? { schools: result.schools } : {}),
             ...(typeof result.trace?.challengeType === "string" ? { challengeType: result.trace.challengeType } : {}),
+            ...(typeof result.trace?.pageKind === "string" ? { pageKind: result.trace.pageKind } : {}),
+            ...(typeof result.trace?.pdfSizeMb === "number" ? { pdfSizeMb: result.trace.pdfSizeMb } : {}),
         });
         if (result.review) {
             review = result.review;

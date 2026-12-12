@@ -2,8 +2,63 @@
  * 学术论文搜索平台的抽象基类
  * 定义了所有平台搜索器必须实现的核心接口
  */
+import { dateSpan, partialDate } from '../models/Paper.js';
 import { ErrorHandler } from '../infrastructure/http/ErrorHandler.js';
 import { logDebug } from '../utils/Logger.js';
+/** `2026-11-12 to 2026-12-12`, `from 2026-11-12 on`, `up to 2026-12-12`; undefined without a window. */
+export function dateWindowText(options) {
+    const { dateFrom: from, dateTo: to } = options;
+    if (from && to)
+        return `${from} to ${to}`;
+    if (from)
+        return `from ${from} on`;
+    return to ? `up to ${to}` : undefined;
+}
+/**
+ * The papers first published in the window (`dateFrom`/`dateTo`, both days included), the same for every source:
+ * `published_date` is the first appearance; a paper without one is left out. The counts left out go with the list
+ * (`outsideWindow`, `undated`), beside what the source said. Without a window, `papers` as they are.
+ */
+export function inDateWindow(papers, options) {
+    if (!options.dateFrom && !options.dateTo)
+        return papers;
+    let outside = 0;
+    let undated = 0;
+    let imprecise = 0;
+    const kept = papers.filter(paper => {
+        const date = paper.publishedDate;
+        if (!date || Number.isNaN(date.getTime())) {
+            undated += 1;
+            return false;
+        }
+        // A year or a month is all its days (`dateSpan`): kept when it lies inside the window, left out when it lies
+        // outside, and counted apart when it runs over an edge (2025 for a window of March and April 2025).
+        const { first, last } = dateSpan(date);
+        const from = options.dateFrom;
+        const to = options.dateTo;
+        if ((!from || first >= from) && (!to || last <= to))
+            return true;
+        if ((to && first > to) || (from && last < from))
+            outside += 1;
+        else
+            imprecise += 1;
+        return false;
+    });
+    return withSearchInfo(kept, { ...searchInfoOf(papers), outsideWindow: outside, undated, ...(imprecise ? { imprecise } : {}) });
+}
+/**
+ * The days a source's own date filter takes, `YYYY-MM-DD`: the date window and the years (`--year`) together, the
+ * later start and the earlier end. Crossref takes one filter name given twice as "either", so the two are one range.
+ */
+export function dayRange(options) {
+    const years = yearRange(options.year);
+    const starts = [options.dateFrom, years ? `${fourDigits(years[0])}-01-01` : undefined].filter(Boolean);
+    const ends = [options.dateTo, years?.[1] !== undefined ? `${fourDigits(years[1])}-12-31` : undefined].filter(Boolean);
+    return {
+        ...(starts.length ? { from: starts.sort().pop() } : {}),
+        ...(ends.length ? { to: ends.sort()[0] } : {}),
+    };
+}
 /** `2020` → [2020, 2020]; `2018-2022` → [2018, 2022]; `2018-` → [2018, undefined]; anything else → undefined. */
 export function yearRange(year) {
     const match = (year || '').trim().match(/^(\d{4})(?:\s*-\s*(\d{4})?)?$/);
@@ -17,6 +72,20 @@ export function yearRange(year) {
 /** A year as the sources take it, four digits ("0999", not "999"): the years `yearRange` reads are four digits. */
 export function fourDigits(year) {
     return String(year).padStart(4, '0');
+}
+/**
+ * Whether a journal is the one asked for, by its name or abbreviation: each word asked for begins a word of it ("Arthritis
+ * Rheumatol" is "Arthritis & Rheumatology", not "Arthritis und Rheuma").
+ */
+export function hasJournal(names, wanted) {
+    const words = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const asked = words(wanted || '');
+    if (!asked.length)
+        return true;
+    return names.some(name => {
+        const theirs = words(name || '');
+        return asked.every(word => theirs.some(their => their.startsWith(word)));
+    });
 }
 /** Whether one of `authors` carries `wanted` (a surname, or a full name in any order). */
 export function hasAuthor(authors, wanted) {
@@ -35,6 +104,21 @@ export function hasAuthor(authors, wanted) {
  * matches; in the title or abstract, 397, all on the topic (2026-12-07). A query that already has
  * fields, operators, quotes or brackets is left as it is.
  */
+/**
+ * The newest papers by when they first came out (published_date) are read among at most this many of a source's matches
+ * in its own date order (PubMed and PubMed Central): its order is when a record was added or its issue's date, and the
+ * newest by first appearance were past the cut (2026-12-12: 9 of the 14 papers Arthritis & Rheumatology put online in
+ * the last 30 days were not among "the newest 100").
+ */
+export const NEWEST_POOL = 1000;
+/**
+ * The words of a search for the newest first: in the title or abstract (`inTitleAbstract`), unless a journal or an author
+ * already narrows it. "Arthritis" with the journal Arthritis & Rheumatology matched the journal's name, and in the
+ * title or abstract left out 9 of its 14 newest papers (2026-12-12).
+ */
+export function newestWords(query, options, inTitleOrAbstract = inTitleAbstract) {
+    return options.journal?.trim() || options.author?.trim() ? query.trim() : inTitleOrAbstract(query);
+}
 export function inTitleAbstract(query) {
     const text = query.trim();
     if (/\b(AND|OR|NOT)\b|["()[\]]/.test(text))
@@ -68,10 +152,13 @@ export function orderPool(papers, sortBy, ascending = false) {
         .map(entry => entry.paper);
 }
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-function utcDay(year, month, day) {
-    if (!(month >= 1 && month <= 12 && day >= 1 && day <= 31))
+/** A year, a month or a day as written; a month or day out of range is no date. */
+function calendarPart(year, month, day) {
+    if (month !== undefined && !(month >= 1 && month <= 12))
         return null;
-    return new Date(Date.UTC(year, month - 1, day));
+    if (day !== undefined && !(day >= 1 && day <= 31))
+        return null;
+    return partialDate(year, month, day);
 }
 /**
  * A date as a source writes it, the same on every computer: a calendar day is midnight UTC of that
@@ -85,14 +172,15 @@ export function calendarDate(text) {
     const value = String(text ?? '').trim();
     if (!value)
         return null;
+    // A year or a month alone stays a year or a month (`partialDate`), not its first day.
     const numeric = value.match(/^(\d{4})(?:[-/](\d{1,2})(?:[-/](\d{1,2}))?)?$/);
     if (numeric)
-        return utcDay(Number(numeric[1]), Number(numeric[2] || 1), Number(numeric[3] || 1));
+        return calendarPart(Number(numeric[1]), numeric[2] ? Number(numeric[2]) : undefined, numeric[3] ? Number(numeric[3]) : undefined);
     // PubMed and PubMed Central: "2021 Nov 23", "2021 Nov", "2021 Nov-Dec", "2021 Spring".
     const named = value.match(/^(\d{4})\s+([A-Za-z]{3})[A-Za-z]*\.?(?:\s+(\d{1,2})\b)?/);
     if (named) {
         const month = MONTHS.indexOf(named[2].toLowerCase()) + 1;
-        return utcDay(Number(named[1]), month || 1, month && named[3] ? Number(named[3]) : 1);
+        return calendarPart(Number(named[1]), month || undefined, month && named[3] ? Number(named[3]) : undefined);
     }
     const date = new Date(value);
     if (Number.isNaN(date.getTime()))

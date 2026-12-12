@@ -4,7 +4,7 @@
  * `pdfUrl`; the download funnel fetches it), and a total for every search.
  */
 import { AxiosInstance } from 'axios';
-import type { Paper } from '../models/Paper.js';
+import { type Paper } from '../models/Paper.js';
 import { DownloadOptions, PaperSource, PlatformCapabilities, SearchOptions } from './PaperSource.js';
 export declare abstract class MetadataOnlySource extends PaperSource {
     protected readonly client: AxiosInstance;
@@ -28,6 +28,9 @@ export declare abstract class MetadataOnlySource extends PaperSource {
     static allWords(query: string): string;
     /** "Wu, Mian [Univ. of Memphis]" and "Xiao, Jie (ORCID:0000000255205439)" → "Wu, Mian", "Xiao, Jie". */
     protected static personName(name: unknown): string;
+    /** A month written as a number or a name ("3", "03", "March"); undefined for none. */
+    protected static monthOf(value: unknown): number | undefined;
+    /** A year, a month or a day, as precise as the record gives it (partialDate: a year is not its 1st of January). */
     protected static date(year?: number, month?: number, day?: number): Date | null;
 }
 //# sourceMappingURL=MetadataOnlySource.d.ts.map

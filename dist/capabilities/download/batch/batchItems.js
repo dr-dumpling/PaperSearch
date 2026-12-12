@@ -32,6 +32,7 @@ export function itemOptions(item, options) {
         ...(options.fulltext && options.mode === "entitled_only" ? { fulltextPageOnly: true } : {}),
         ...(options.school?.trim() ? { school: options.school.trim() } : {}),
         ...(itemMetadata(item) ? { outputMetadata: itemMetadata(item) } : {}),
+        ...(item.article_type ? { articleType: item.article_type } : {}),
     };
 }
 /**
@@ -73,6 +74,7 @@ export function runItem(index, request) {
         paperId: request.paperId,
         ...(request.doi ? { doi: request.doi } : {}),
         ...(request.title ? { title: request.title } : {}),
+        ...(request.articleType ? { articleType: request.articleType } : {}),
     };
 }
 /**
@@ -137,6 +139,7 @@ export function itemResult(result, index, options) {
         index,
         paperId: options.paperId,
         ...(options.doi ? { doi: options.doi } : {}),
+        ...(options.articleType ? { articleType: options.articleType } : {}),
     };
 }
 export function summary(mode, batchId, items, extra = {}) {

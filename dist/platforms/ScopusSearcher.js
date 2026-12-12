@@ -12,14 +12,35 @@
  * Scopus is the largest abstract and citation database of peer-reviewed literature
  */
 import axios from "axios";
-import { PaperSource, yearRange, fourDigits, } from "./PaperSource.js";
-import { PaperFactory } from "../models/Paper.js";
+import { PaperSource, yearRange, fourDigits, calendarDate, dayRange, } from "./PaperSource.js";
+import { PaperFactory, withPrecision } from "../models/Paper.js";
 import { RateLimiter } from "../infrastructure/rate-limit/RateLimiter.js";
 import { ErrorHandler } from "../infrastructure/http/ErrorHandler.js";
 import { QuotaManager } from "../utils/QuotaManager.js";
 import { TIMEOUTS, USER_AGENT } from "../config/constants.js";
 import { logDebug } from "../utils/Logger.js";
 /** The years as Scopus's query takes them: `PUBYEAR = 2020`, or the years after one before the range and before one after it. */
+/**
+ * The issue's date at the precision Scopus shows it: its cover date is the issue's first day, and "December 2027" is
+ * that month, "2027" that year, "1 December 2027" the day. Scopus gives no online date; a cover date still to come
+ * is no date (PaperFactory.create).
+ */
+export function scopusCoverDate(cover, display) {
+    const date = calendarDate(cover);
+    if (!date || !display)
+        return date;
+    const rest = display.replace(/\b\d{4}\b/g, "");
+    if (/\b\d{1,2}\b/.test(rest))
+        return date;
+    return withPrecision(date, /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.test(rest) ? "month" : "year");
+}
+/** The years of a date window (`dayRange`, with `--year`), as Scopus's PUBYEAR takes them: it has no day to search by. */
+export function scopusWindowYears(options) {
+    const days = dayRange(options);
+    if (!days.from && !days.to)
+        return scopusYears(options.year);
+    return scopusYears(`${days.from?.slice(0, 4) ?? ""}-${days.to?.slice(0, 4) ?? ""}`.replace(/^-/, "0001-"));
+}
 export function scopusYears(year) {
     const range = yearRange(year);
     if (!range)
@@ -74,8 +95,9 @@ export class ScopusSearcher extends PaperSource {
         try {
             // Build Scopus search query
             let searchQuery = `TITLE-ABS-KEY(${query})`;
+            // AUTH, not AUTHOR: Scopus has no AUTHOR field and answered 400 "Error translating query" (2026-12-12).
             if (options.author) {
-                searchQuery += ` AND AUTHOR(${options.author})`;
+                searchQuery += ` AND AUTH(${options.author})`;
             }
             if (options.journal) {
                 searchQuery += ` AND SRCTITLE(${options.journal})`;
@@ -86,7 +108,7 @@ export class ScopusSearcher extends PaperSource {
             if (customOptions.subject) {
                 searchQuery += ` AND SUBJAREA(${customOptions.subject})`;
             }
-            searchQuery += scopusYears(options.year);
+            searchQuery += scopusWindowYears(options);
             if (customOptions.openAccess) {
                 searchQuery += " AND OPENACCESS(1)";
             }
@@ -131,6 +153,7 @@ export class ScopusSearcher extends PaperSource {
                 "dc:creator",
                 "prism:publicationName",
                 "prism:coverDate",
+                "prism:coverDisplayDate",
                 "prism:doi",
                 "prism:url",
                 "prism:volume",
@@ -169,9 +192,8 @@ export class ScopusSearcher extends PaperSource {
                 authors: authors ? authors.split(", ") : [],
                 abstract: "", // Abstract not included in search results, need separate API call
                 doi: entry["prism:doi"],
-                publishedDate: entry["prism:coverDate"]
-                    ? this.parseDate(entry["prism:coverDate"])
-                    : null,
+                publishedDate: scopusCoverDate(entry["prism:coverDate"], entry["prism:coverDisplayDate"]),
+                year: Number(entry["prism:coverDate"]?.slice(0, 4)) || undefined,
                 url: paperUrl,
                 source: "scopus",
                 journal: entry["prism:publicationName"],
@@ -182,6 +204,7 @@ export class ScopusSearcher extends PaperSource {
                     ? parseInt(entry["citedby-count"])
                     : undefined,
                 keywords: keywords,
+                publicationTypes: entry.subtypeDescription ? [entry.subtypeDescription] : [],
                 extra: {
                     scopusId: entry["dc:identifier"],
                     eid: entry.eid,
@@ -233,9 +256,8 @@ export class ScopusSearcher extends PaperSource {
                 authors: authors ? authors.split(", ") : [],
                 abstract: coredata["dc:description"] || "",
                 doi: coredata["prism:doi"],
-                publishedDate: coredata["prism:coverDate"]
-                    ? this.parseDate(coredata["prism:coverDate"])
-                    : null,
+                publishedDate: scopusCoverDate(coredata["prism:coverDate"], coredata["prism:coverDisplayDate"]),
+                year: Number(coredata["prism:coverDate"]?.slice(0, 4)) || undefined,
                 url: coredata["prism:doi"]
                     ? `https://doi.org/${coredata["prism:doi"]}`
                     : undefined,

@@ -182,29 +182,34 @@ export declare const DownloadBatchSchema: z.ZodEffects<z.ZodEffects<z.ZodObject<
         doi: z.ZodOptional<z.ZodString>;
         title: z.ZodOptional<z.ZodString>;
         savePath: z.ZodOptional<z.ZodString>;
+        article_type: z.ZodCatch<z.ZodOptional<z.ZodEnum<["research", "case_report", "review", "guideline", "letter", "editorial", "news", "correction", "retracted", "other", "unknown"]>>>;
     }, "strip", z.ZodTypeAny, {
         source?: string | undefined;
         doi?: string | undefined;
         title?: string | undefined;
         paperId?: string | undefined;
+        article_type?: "other" | "unknown" | "research" | "case_report" | "review" | "guideline" | "letter" | "editorial" | "news" | "correction" | "retracted" | undefined;
         savePath?: string | undefined;
     }, {
         source?: string | undefined;
         doi?: string | undefined;
         title?: string | undefined;
         paperId?: string | undefined;
+        article_type?: unknown;
         savePath?: string | undefined;
     }>, {
         source?: string | undefined;
         doi?: string | undefined;
         title?: string | undefined;
         paperId?: string | undefined;
+        article_type?: "other" | "unknown" | "research" | "case_report" | "review" | "guideline" | "letter" | "editorial" | "news" | "correction" | "retracted" | undefined;
         savePath?: string | undefined;
     }, {
         source?: string | undefined;
         doi?: string | undefined;
         title?: string | undefined;
         paperId?: string | undefined;
+        article_type?: unknown;
         savePath?: string | undefined;
     }>, "many">>>;
     resume: z.ZodOptional<z.ZodString>;
@@ -224,6 +229,7 @@ export declare const DownloadBatchSchema: z.ZodEffects<z.ZodEffects<z.ZodObject<
         doi?: string | undefined;
         title?: string | undefined;
         paperId?: string | undefined;
+        article_type?: "other" | "unknown" | "research" | "case_report" | "review" | "guideline" | "letter" | "editorial" | "news" | "correction" | "retracted" | undefined;
         savePath?: string | undefined;
     }[];
     useEntitledAccess: boolean;
@@ -246,6 +252,7 @@ export declare const DownloadBatchSchema: z.ZodEffects<z.ZodEffects<z.ZodObject<
         doi?: string | undefined;
         title?: string | undefined;
         paperId?: string | undefined;
+        article_type?: unknown;
         savePath?: string | undefined;
     }[] | undefined;
     savePath?: string | undefined;
@@ -260,6 +267,7 @@ export declare const DownloadBatchSchema: z.ZodEffects<z.ZodEffects<z.ZodObject<
         doi?: string | undefined;
         title?: string | undefined;
         paperId?: string | undefined;
+        article_type?: "other" | "unknown" | "research" | "case_report" | "review" | "guideline" | "letter" | "editorial" | "news" | "correction" | "retracted" | undefined;
         savePath?: string | undefined;
     }[];
     useEntitledAccess: boolean;
@@ -282,6 +290,7 @@ export declare const DownloadBatchSchema: z.ZodEffects<z.ZodEffects<z.ZodObject<
         doi?: string | undefined;
         title?: string | undefined;
         paperId?: string | undefined;
+        article_type?: unknown;
         savePath?: string | undefined;
     }[] | undefined;
     savePath?: string | undefined;
@@ -296,6 +305,7 @@ export declare const DownloadBatchSchema: z.ZodEffects<z.ZodEffects<z.ZodObject<
         doi?: string | undefined;
         title?: string | undefined;
         paperId?: string | undefined;
+        article_type?: "other" | "unknown" | "research" | "case_report" | "review" | "guideline" | "letter" | "editorial" | "news" | "correction" | "retracted" | undefined;
         savePath?: string | undefined;
     }[];
     useEntitledAccess: boolean;
@@ -321,6 +331,7 @@ export declare const DownloadBatchSchema: z.ZodEffects<z.ZodEffects<z.ZodObject<
         doi?: string | undefined;
         title?: string | undefined;
         paperId?: string | undefined;
+        article_type?: unknown;
         savePath?: string | undefined;
     }[] | undefined;
     savePath?: string | undefined;

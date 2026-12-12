@@ -5,29 +5,6 @@ export declare const SEARCH_PAPERS_TOOL: {
     inputSchema: {
         type: string;
         properties: {
-            query: {
-                type: string;
-                description: string;
-            };
-            platform: {
-                type: string;
-                enum: string[];
-                description: string;
-            };
-            sources: {
-                type: string;
-                description: string;
-            };
-            maxResults: {
-                type: string;
-                minimum: number;
-                maximum: number;
-                description: string;
-            };
-            year: {
-                type: string;
-                description: string;
-            };
             author: {
                 type: string;
                 description: string;
@@ -63,6 +40,37 @@ export declare const SEARCH_PAPERS_TOOL: {
             sortOrder: {
                 type: string;
                 enum: string[];
+                description: string;
+            };
+            from: {
+                type: string;
+                description: string;
+            };
+            to: {
+                type: string;
+                description: string;
+            };
+            query: {
+                type: string;
+                description: string;
+            };
+            platform: {
+                type: string;
+                enum: string[];
+                description: string;
+            };
+            sources: {
+                type: string;
+                description: string;
+            };
+            maxResults: {
+                type: string;
+                minimum: number;
+                maximum: number;
+                description: string;
+            };
+            year: {
+                type: string;
                 description: string;
             };
         };
@@ -102,29 +110,6 @@ export declare const METADATA_SEARCH_TOOLS: ({
     inputSchema: {
         type: string;
         properties: {
-            query: {
-                type: string;
-                description: string;
-            };
-            platform: {
-                type: string;
-                enum: string[];
-                description: string;
-            };
-            sources: {
-                type: string;
-                description: string;
-            };
-            maxResults: {
-                type: string;
-                minimum: number;
-                maximum: number;
-                description: string;
-            };
-            year: {
-                type: string;
-                description: string;
-            };
             author: {
                 type: string;
                 description: string;
@@ -160,6 +145,37 @@ export declare const METADATA_SEARCH_TOOLS: ({
             sortOrder: {
                 type: string;
                 enum: string[];
+                description: string;
+            };
+            from: {
+                type: string;
+                description: string;
+            };
+            to: {
+                type: string;
+                description: string;
+            };
+            query: {
+                type: string;
+                description: string;
+            };
+            platform: {
+                type: string;
+                enum: string[];
+                description: string;
+            };
+            sources: {
+                type: string;
+                description: string;
+            };
+            maxResults: {
+                type: string;
+                minimum: number;
+                maximum: number;
+                description: string;
+            };
+            year: {
+                type: string;
                 description: string;
             };
         };
@@ -201,29 +217,6 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             inputSchema: {
                 type: string;
                 properties: {
-                    query: {
-                        type: string;
-                        description: string;
-                    };
-                    platform: {
-                        type: string;
-                        enum: string[];
-                        description: string;
-                    };
-                    sources: {
-                        type: string;
-                        description: string;
-                    };
-                    maxResults: {
-                        type: string;
-                        minimum: number;
-                        maximum: number;
-                        description: string;
-                    };
-                    year: {
-                        type: string;
-                        description: string;
-                    };
                     author: {
                         type: string;
                         description: string;
@@ -261,16 +254,42 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
                         enum: string[];
                         description: string;
                     };
+                    from: {
+                        type: string;
+                        description: string;
+                    };
+                    to: {
+                        type: string;
+                        description: string;
+                    };
+                    query: {
+                        type: string;
+                        description: string;
+                    };
+                    platform: {
+                        type: string;
+                        enum: string[];
+                        description: string;
+                    };
+                    sources: {
+                        type: string;
+                        description: string;
+                    };
+                    maxResults: {
+                        type: string;
+                        minimum: number;
+                        maximum: number;
+                        description: string;
+                    };
+                    year: {
+                        type: string;
+                        description: string;
+                    };
                 };
                 required: string[];
             };
         };
         schema: import("zod").ZodEffects<import("zod").ZodObject<{
-            query: import("zod").ZodString;
-            platform: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodUnion<[import("zod").ZodEffects<import("zod").ZodString, string, string>, import("zod").ZodLiteral<"all">]>>>;
-            sources: import("zod").ZodOptional<import("zod").ZodString>;
-            maxResults: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodNumber>>;
-            year: import("zod").ZodOptional<import("zod").ZodString>;
             author: import("zod").ZodOptional<import("zod").ZodString>;
             journal: import("zod").ZodOptional<import("zod").ZodString>;
             category: import("zod").ZodOptional<import("zod").ZodString>;
@@ -279,25 +298,34 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             fieldsOfStudy: import("zod").ZodOptional<import("zod").ZodArray<import("zod").ZodString, "many">>;
             sortBy: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodEnum<["relevance", "date", "citations"]>>>;
             sortOrder: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodEnum<["asc", "desc"]>>>;
+            from: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            to: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            query: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodString>>;
+            platform: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodUnion<[import("zod").ZodEffects<import("zod").ZodString, string, string>, import("zod").ZodLiteral<"all">]>>>;
+            sources: import("zod").ZodOptional<import("zod").ZodString>;
+            maxResults: import("zod").ZodOptional<import("zod").ZodNumber>;
+            year: import("zod").ZodOptional<import("zod").ZodString>;
         }, "strip", import("zod").ZodTypeAny, {
             platform: string;
             query: string;
-            maxResults: number;
             sortBy: "date" | "relevance" | "citations";
             sortOrder: "asc" | "desc";
             journal?: string | undefined;
             year?: string | undefined;
+            maxResults?: number | undefined;
             author?: string | undefined;
             category?: string | undefined;
             days?: number | undefined;
             fetchDetails?: boolean | undefined;
             fieldsOfStudy?: string[] | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
             sources?: string | undefined;
         }, {
-            query: string;
             platform?: string | undefined;
             journal?: string | undefined;
             year?: string | undefined;
+            query?: string | undefined;
             maxResults?: number | undefined;
             author?: string | undefined;
             category?: string | undefined;
@@ -306,26 +334,30 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             days?: number | undefined;
             fetchDetails?: boolean | undefined;
             fieldsOfStudy?: string[] | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
             sources?: string | undefined;
         }>, {
             platform: string;
             query: string;
-            maxResults: number;
             sortBy: "date" | "relevance" | "citations";
             sortOrder: "asc" | "desc";
             journal?: string | undefined;
             year?: string | undefined;
+            maxResults?: number | undefined;
             author?: string | undefined;
             category?: string | undefined;
             days?: number | undefined;
             fetchDetails?: boolean | undefined;
             fieldsOfStudy?: string[] | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
             sources?: string | undefined;
         }, {
-            query: string;
             platform?: string | undefined;
             journal?: string | undefined;
             year?: string | undefined;
+            query?: string | undefined;
             maxResults?: number | undefined;
             author?: string | undefined;
             category?: string | undefined;
@@ -334,6 +366,8 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             days?: number | undefined;
             fetchDetails?: boolean | undefined;
             fieldsOfStudy?: string[] | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
             sources?: string | undefined;
         }>;
         handle: (args: any, searchers: import("../../registry/searchers.js").Searchers) => Promise<{
@@ -376,19 +410,19 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             dois: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodArray<import("zod").ZodString, "many">, string[], unknown>>;
             platform: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodEnum<["arxiv", "webofscience", "pubmed", "crossref", "openalex", "unpaywall", "pmc", "europepmc", "core", "all", "auto"]>>>;
         }, "strip", import("zod").ZodTypeAny, {
-            platform: "all" | "arxiv" | "europepmc" | "core" | "crossref" | "openalex" | "pmc" | "pubmed" | "unpaywall" | "webofscience" | "auto";
+            platform: "openalex" | "crossref" | "unpaywall" | "webofscience" | "core" | "arxiv" | "all" | "europepmc" | "pmc" | "pubmed" | "auto";
             doi?: string | undefined;
             dois?: string[] | undefined;
         }, {
-            platform?: "all" | "arxiv" | "europepmc" | "core" | "crossref" | "openalex" | "pmc" | "pubmed" | "unpaywall" | "webofscience" | "auto" | undefined;
+            platform?: "openalex" | "crossref" | "unpaywall" | "webofscience" | "core" | "arxiv" | "all" | "europepmc" | "pmc" | "pubmed" | "auto" | undefined;
             doi?: string | undefined;
             dois?: unknown;
         }>, {
-            platform: "all" | "arxiv" | "europepmc" | "core" | "crossref" | "openalex" | "pmc" | "pubmed" | "unpaywall" | "webofscience" | "auto";
+            platform: "openalex" | "crossref" | "unpaywall" | "webofscience" | "core" | "arxiv" | "all" | "europepmc" | "pmc" | "pubmed" | "auto";
             doi?: string | undefined;
             dois?: string[] | undefined;
         }, {
-            platform?: "all" | "arxiv" | "europepmc" | "core" | "crossref" | "openalex" | "pmc" | "pubmed" | "unpaywall" | "webofscience" | "auto" | undefined;
+            platform?: "openalex" | "crossref" | "unpaywall" | "webofscience" | "core" | "arxiv" | "all" | "europepmc" | "pmc" | "pubmed" | "auto" | undefined;
             doi?: string | undefined;
             dois?: unknown;
         }>;
@@ -406,6 +440,14 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             inputSchema: {
                 type: string;
                 properties: {
+                    from: {
+                        type: string;
+                        description: string;
+                    };
+                    to: {
+                        type: string;
+                        description: string;
+                    };
                     query: {
                         type: string;
                         description: string;
@@ -442,9 +484,11 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
                 required: string[];
             };
         };
-        schema: import("zod").ZodObject<{
-            query: import("zod").ZodString;
-            maxResults: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodNumber>>;
+        schema: import("zod").ZodEffects<import("zod").ZodObject<{
+            from: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            to: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            query: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodString>>;
+            maxResults: import("zod").ZodOptional<import("zod").ZodNumber>;
             category: import("zod").ZodOptional<import("zod").ZodString>;
             author: import("zod").ZodOptional<import("zod").ZodString>;
             year: import("zod").ZodOptional<import("zod").ZodString>;
@@ -452,13 +496,25 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             sortOrder: import("zod").ZodOptional<import("zod").ZodEnum<["asc", "desc"]>>;
         }, "strip", import("zod").ZodTypeAny, {
             query: string;
-            maxResults: number;
             year?: string | undefined;
+            maxResults?: number | undefined;
             author?: string | undefined;
             category?: string | undefined;
             sortBy?: "date" | "relevance" | "citations" | undefined;
             sortOrder?: "asc" | "desc" | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }, {
+            year?: string | undefined;
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            category?: string | undefined;
+            sortBy?: "date" | "relevance" | "citations" | undefined;
+            sortOrder?: "asc" | "desc" | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }>, {
             query: string;
             year?: string | undefined;
             maxResults?: number | undefined;
@@ -466,6 +522,18 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             category?: string | undefined;
             sortBy?: "date" | "relevance" | "citations" | undefined;
             sortOrder?: "asc" | "desc" | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }, {
+            year?: string | undefined;
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            category?: string | undefined;
+            sortBy?: "date" | "relevance" | "citations" | undefined;
+            sortOrder?: "asc" | "desc" | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }>;
         handle: (args: any, searchers: import("../../registry/searchers.js").Searchers) => Promise<{
             content: {
@@ -481,6 +549,14 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             inputSchema: {
                 type: string;
                 properties: {
+                    from: {
+                        type: string;
+                        description: string;
+                    };
+                    to: {
+                        type: string;
+                        description: string;
+                    };
                     query: {
                         type: string;
                         description: string;
@@ -517,9 +593,11 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
                 required: string[];
             };
         };
-        schema: import("zod").ZodObject<{
-            query: import("zod").ZodString;
-            maxResults: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodNumber>>;
+        schema: import("zod").ZodEffects<import("zod").ZodObject<{
+            from: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            to: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            query: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodString>>;
+            maxResults: import("zod").ZodOptional<import("zod").ZodNumber>;
             year: import("zod").ZodOptional<import("zod").ZodString>;
             author: import("zod").ZodOptional<import("zod").ZodString>;
             journal: import("zod").ZodOptional<import("zod").ZodString>;
@@ -527,13 +605,25 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             sortOrder: import("zod").ZodOptional<import("zod").ZodEnum<["asc", "desc"]>>;
         }, "strip", import("zod").ZodTypeAny, {
             query: string;
-            maxResults: number;
             journal?: string | undefined;
             year?: string | undefined;
+            maxResults?: number | undefined;
             author?: string | undefined;
             sortBy?: "journal" | "date" | "title" | "relevance" | "citations" | "author" | undefined;
             sortOrder?: "asc" | "desc" | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }, {
+            journal?: string | undefined;
+            year?: string | undefined;
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            sortBy?: "journal" | "date" | "title" | "relevance" | "citations" | "author" | undefined;
+            sortOrder?: "asc" | "desc" | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }>, {
             query: string;
             journal?: string | undefined;
             year?: string | undefined;
@@ -541,6 +631,18 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             author?: string | undefined;
             sortBy?: "journal" | "date" | "title" | "relevance" | "citations" | "author" | undefined;
             sortOrder?: "asc" | "desc" | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }, {
+            journal?: string | undefined;
+            year?: string | undefined;
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            sortBy?: "journal" | "date" | "title" | "relevance" | "citations" | "author" | undefined;
+            sortOrder?: "asc" | "desc" | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }>;
         handle: (args: any, searchers: import("../../registry/searchers.js").Searchers) => Promise<{
             content: {
@@ -556,6 +658,14 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             inputSchema: {
                 type: string;
                 properties: {
+                    from: {
+                        type: string;
+                        description: string;
+                    };
+                    to: {
+                        type: string;
+                        description: string;
+                    };
                     query: {
                         type: string;
                         description: string;
@@ -594,9 +704,11 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
                 required: string[];
             };
         };
-        schema: import("zod").ZodObject<{
-            query: import("zod").ZodString;
-            maxResults: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodNumber>>;
+        schema: import("zod").ZodEffects<import("zod").ZodObject<{
+            from: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            to: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            query: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodString>>;
+            maxResults: import("zod").ZodOptional<import("zod").ZodNumber>;
             year: import("zod").ZodOptional<import("zod").ZodString>;
             author: import("zod").ZodOptional<import("zod").ZodString>;
             journal: import("zod").ZodOptional<import("zod").ZodString>;
@@ -604,13 +716,25 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             sortBy: import("zod").ZodOptional<import("zod").ZodEnum<["relevance", "date"]>>;
         }, "strip", import("zod").ZodTypeAny, {
             query: string;
-            maxResults: number;
             journal?: string | undefined;
             year?: string | undefined;
+            maxResults?: number | undefined;
             author?: string | undefined;
             sortBy?: "date" | "relevance" | undefined;
             publicationType?: string[] | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }, {
+            journal?: string | undefined;
+            year?: string | undefined;
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            sortBy?: "date" | "relevance" | undefined;
+            publicationType?: string[] | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }>, {
             query: string;
             journal?: string | undefined;
             year?: string | undefined;
@@ -618,6 +742,18 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             author?: string | undefined;
             sortBy?: "date" | "relevance" | undefined;
             publicationType?: string[] | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }, {
+            journal?: string | undefined;
+            year?: string | undefined;
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            sortBy?: "date" | "relevance" | undefined;
+            publicationType?: string[] | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }>;
         handle: (args: any, searchers: import("../../registry/searchers.js").Searchers) => Promise<{
             content: {
@@ -633,6 +769,14 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             inputSchema: {
                 type: string;
                 properties: {
+                    from: {
+                        type: string;
+                        description: string;
+                    };
+                    to: {
+                        type: string;
+                        description: string;
+                    };
                     query: {
                         type: string;
                         description: string;
@@ -655,21 +799,41 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
                 required: string[];
             };
         };
-        schema: import("zod").ZodObject<{
+        schema: import("zod").ZodEffects<import("zod").ZodObject<{
+            from: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            to: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
             query: import("zod").ZodString;
-            maxResults: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodNumber>>;
+            maxResults: import("zod").ZodOptional<import("zod").ZodNumber>;
             days: import("zod").ZodOptional<import("zod").ZodNumber>;
             category: import("zod").ZodOptional<import("zod").ZodString>;
         }, "strip", import("zod").ZodTypeAny, {
             query: string;
-            maxResults: number;
+            maxResults?: number | undefined;
             category?: string | undefined;
             days?: number | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }, {
             query: string;
             maxResults?: number | undefined;
             category?: string | undefined;
             days?: number | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }>, {
+            query: string;
+            maxResults?: number | undefined;
+            category?: string | undefined;
+            days?: number | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }, {
+            query: string;
+            maxResults?: number | undefined;
+            category?: string | undefined;
+            days?: number | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }>;
         handle: (args: any, searchers: import("../../registry/searchers.js").Searchers) => Promise<{
             content: {
@@ -685,6 +849,14 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             inputSchema: {
                 type: string;
                 properties: {
+                    from: {
+                        type: string;
+                        description: string;
+                    };
+                    to: {
+                        type: string;
+                        description: string;
+                    };
                     query: {
                         type: string;
                         description: string;
@@ -707,21 +879,41 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
                 required: string[];
             };
         };
-        schema: import("zod").ZodObject<{
+        schema: import("zod").ZodEffects<import("zod").ZodObject<{
+            from: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            to: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
             query: import("zod").ZodString;
-            maxResults: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodNumber>>;
+            maxResults: import("zod").ZodOptional<import("zod").ZodNumber>;
             days: import("zod").ZodOptional<import("zod").ZodNumber>;
             category: import("zod").ZodOptional<import("zod").ZodString>;
         }, "strip", import("zod").ZodTypeAny, {
             query: string;
-            maxResults: number;
+            maxResults?: number | undefined;
             category?: string | undefined;
             days?: number | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }, {
             query: string;
             maxResults?: number | undefined;
             category?: string | undefined;
             days?: number | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }>, {
+            query: string;
+            maxResults?: number | undefined;
+            category?: string | undefined;
+            days?: number | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }, {
+            query: string;
+            maxResults?: number | undefined;
+            category?: string | undefined;
+            days?: number | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }>;
         handle: (args: any, searchers: import("../../registry/searchers.js").Searchers) => Promise<{
             content: {
@@ -737,6 +929,14 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             inputSchema: {
                 type: string;
                 properties: {
+                    from: {
+                        type: string;
+                        description: string;
+                    };
+                    to: {
+                        type: string;
+                        description: string;
+                    };
                     query: {
                         type: string;
                         description: string;
@@ -762,21 +962,41 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
                 required: string[];
             };
         };
-        schema: import("zod").ZodObject<{
+        schema: import("zod").ZodEffects<import("zod").ZodObject<{
+            from: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            to: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
             query: import("zod").ZodString;
-            maxResults: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodNumber>>;
+            maxResults: import("zod").ZodOptional<import("zod").ZodNumber>;
             year: import("zod").ZodOptional<import("zod").ZodString>;
             fieldsOfStudy: import("zod").ZodOptional<import("zod").ZodArray<import("zod").ZodString, "many">>;
         }, "strip", import("zod").ZodTypeAny, {
             query: string;
-            maxResults: number;
             year?: string | undefined;
+            maxResults?: number | undefined;
             fieldsOfStudy?: string[] | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }, {
             query: string;
             year?: string | undefined;
             maxResults?: number | undefined;
             fieldsOfStudy?: string[] | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }>, {
+            query: string;
+            year?: string | undefined;
+            maxResults?: number | undefined;
+            fieldsOfStudy?: string[] | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }, {
+            query: string;
+            year?: string | undefined;
+            maxResults?: number | undefined;
+            fieldsOfStudy?: string[] | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }>;
         handle: (args: any, searchers: import("../../registry/searchers.js").Searchers) => Promise<{
             content: {
@@ -792,6 +1012,14 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             inputSchema: {
                 type: string;
                 properties: {
+                    from: {
+                        type: string;
+                        description: string;
+                    };
+                    to: {
+                        type: string;
+                        description: string;
+                    };
                     query: {
                         type: string;
                         description: string;
@@ -810,18 +1038,36 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
                 required: string[];
             };
         };
-        schema: import("zod").ZodObject<{
+        schema: import("zod").ZodEffects<import("zod").ZodObject<{
+            from: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            to: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
             query: import("zod").ZodString;
-            maxResults: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodNumber>>;
+            maxResults: import("zod").ZodOptional<import("zod").ZodNumber>;
             fetchDetails: import("zod").ZodOptional<import("zod").ZodBoolean>;
         }, "strip", import("zod").ZodTypeAny, {
             query: string;
-            maxResults: number;
+            maxResults?: number | undefined;
             fetchDetails?: boolean | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }, {
             query: string;
             maxResults?: number | undefined;
             fetchDetails?: boolean | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }>, {
+            query: string;
+            maxResults?: number | undefined;
+            fetchDetails?: boolean | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }, {
+            query: string;
+            maxResults?: number | undefined;
+            fetchDetails?: boolean | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }>;
         handle: (args: any, searchers: import("../../registry/searchers.js").Searchers) => Promise<{
             content: {
@@ -837,6 +1083,14 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             inputSchema: {
                 type: string;
                 properties: {
+                    from: {
+                        type: string;
+                        description: string;
+                    };
+                    to: {
+                        type: string;
+                        description: string;
+                    };
                     query: {
                         type: string;
                         description: string;
@@ -863,22 +1117,44 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
                 required: string[];
             };
         };
-        schema: import("zod").ZodObject<{
-            query: import("zod").ZodString;
-            maxResults: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodNumber>>;
+        schema: import("zod").ZodEffects<import("zod").ZodObject<{
+            from: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            to: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            query: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodString>>;
+            maxResults: import("zod").ZodOptional<import("zod").ZodNumber>;
             yearLow: import("zod").ZodOptional<import("zod").ZodNumber>;
             yearHigh: import("zod").ZodOptional<import("zod").ZodNumber>;
             author: import("zod").ZodOptional<import("zod").ZodString>;
         }, "strip", import("zod").ZodTypeAny, {
             query: string;
-            maxResults: number;
+            maxResults?: number | undefined;
             author?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
             yearLow?: number | undefined;
             yearHigh?: number | undefined;
         }, {
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+            yearLow?: number | undefined;
+            yearHigh?: number | undefined;
+        }>, {
             query: string;
             maxResults?: number | undefined;
             author?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+            yearLow?: number | undefined;
+            yearHigh?: number | undefined;
+        }, {
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
             yearLow?: number | undefined;
             yearHigh?: number | undefined;
         }>;
@@ -998,6 +1274,14 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             inputSchema: {
                 type: string;
                 properties: {
+                    from: {
+                        type: string;
+                        description: string;
+                    };
+                    to: {
+                        type: string;
+                        description: string;
+                    };
                     query: {
                         type: string;
                         description: string;
@@ -1028,27 +1312,51 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
                 required: string[];
             };
         };
-        schema: import("zod").ZodObject<{
-            query: import("zod").ZodString;
-            maxResults: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodNumber>>;
+        schema: import("zod").ZodEffects<import("zod").ZodObject<{
+            from: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            to: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            query: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodString>>;
+            maxResults: import("zod").ZodOptional<import("zod").ZodNumber>;
             year: import("zod").ZodOptional<import("zod").ZodString>;
             author: import("zod").ZodOptional<import("zod").ZodString>;
             journal: import("zod").ZodOptional<import("zod").ZodString>;
             openAccess: import("zod").ZodOptional<import("zod").ZodBoolean>;
         }, "strip", import("zod").ZodTypeAny, {
             query: string;
-            maxResults: number;
             journal?: string | undefined;
             year?: string | undefined;
+            maxResults?: number | undefined;
             author?: string | undefined;
             openAccess?: boolean | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }, {
+            journal?: string | undefined;
+            year?: string | undefined;
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            openAccess?: boolean | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }>, {
             query: string;
             journal?: string | undefined;
             year?: string | undefined;
             maxResults?: number | undefined;
             author?: string | undefined;
             openAccess?: boolean | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }, {
+            journal?: string | undefined;
+            year?: string | undefined;
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            openAccess?: boolean | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }>;
         handle: (args: any, searchers: import("../../registry/searchers.js").Searchers) => Promise<{
             content: {
@@ -1064,6 +1372,14 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             inputSchema: {
                 type: string;
                 properties: {
+                    from: {
+                        type: string;
+                        description: string;
+                    };
+                    to: {
+                        type: string;
+                        description: string;
+                    };
                     query: {
                         type: string;
                         description: string;
@@ -1103,9 +1419,11 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
                 required: string[];
             };
         };
-        schema: import("zod").ZodObject<{
-            query: import("zod").ZodString;
-            maxResults: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodNumber>>;
+        schema: import("zod").ZodEffects<import("zod").ZodObject<{
+            from: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            to: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            query: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodString>>;
+            maxResults: import("zod").ZodOptional<import("zod").ZodNumber>;
             year: import("zod").ZodOptional<import("zod").ZodString>;
             author: import("zod").ZodOptional<import("zod").ZodString>;
             journal: import("zod").ZodOptional<import("zod").ZodString>;
@@ -1114,14 +1432,27 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             type: import("zod").ZodOptional<import("zod").ZodEnum<["Journal", "Book", "Chapter"]>>;
         }, "strip", import("zod").ZodTypeAny, {
             query: string;
-            maxResults: number;
             type?: "Journal" | "Book" | "Chapter" | undefined;
             journal?: string | undefined;
             year?: string | undefined;
+            maxResults?: number | undefined;
             author?: string | undefined;
             openAccess?: boolean | undefined;
             subject?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }, {
+            type?: "Journal" | "Book" | "Chapter" | undefined;
+            journal?: string | undefined;
+            year?: string | undefined;
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            openAccess?: boolean | undefined;
+            subject?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }>, {
             query: string;
             type?: "Journal" | "Book" | "Chapter" | undefined;
             journal?: string | undefined;
@@ -1130,6 +1461,19 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             author?: string | undefined;
             openAccess?: boolean | undefined;
             subject?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }, {
+            type?: "Journal" | "Book" | "Chapter" | undefined;
+            journal?: string | undefined;
+            year?: string | undefined;
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            openAccess?: boolean | undefined;
+            subject?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }>;
         handle: (args: any, searchers: import("../../registry/searchers.js").Searchers) => Promise<{
             content: {
@@ -1145,6 +1489,14 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             inputSchema: {
                 type: string;
                 properties: {
+                    from: {
+                        type: string;
+                        description: string;
+                    };
+                    to: {
+                        type: string;
+                        description: string;
+                    };
                     query: {
                         type: string;
                         description: string;
@@ -1188,9 +1540,11 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
                 required: string[];
             };
         };
-        schema: import("zod").ZodObject<{
-            query: import("zod").ZodString;
-            maxResults: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodNumber>>;
+        schema: import("zod").ZodEffects<import("zod").ZodObject<{
+            from: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            to: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            query: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodString>>;
+            maxResults: import("zod").ZodOptional<import("zod").ZodNumber>;
             year: import("zod").ZodOptional<import("zod").ZodString>;
             author: import("zod").ZodOptional<import("zod").ZodString>;
             journal: import("zod").ZodOptional<import("zod").ZodString>;
@@ -1200,15 +1554,29 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             documentType: import("zod").ZodOptional<import("zod").ZodEnum<["ar", "cp", "re", "bk", "ch"]>>;
         }, "strip", import("zod").ZodTypeAny, {
             query: string;
-            maxResults: number;
             journal?: string | undefined;
             year?: string | undefined;
+            maxResults?: number | undefined;
             author?: string | undefined;
             openAccess?: boolean | undefined;
             subject?: string | undefined;
             affiliation?: string | undefined;
             documentType?: "ar" | "cp" | "re" | "bk" | "ch" | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }, {
+            journal?: string | undefined;
+            year?: string | undefined;
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            openAccess?: boolean | undefined;
+            subject?: string | undefined;
+            affiliation?: string | undefined;
+            documentType?: "ar" | "cp" | "re" | "bk" | "ch" | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }>, {
             query: string;
             journal?: string | undefined;
             year?: string | undefined;
@@ -1218,6 +1586,20 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             subject?: string | undefined;
             affiliation?: string | undefined;
             documentType?: "ar" | "cp" | "re" | "bk" | "ch" | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }, {
+            journal?: string | undefined;
+            year?: string | undefined;
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            openAccess?: boolean | undefined;
+            subject?: string | undefined;
+            affiliation?: string | undefined;
+            documentType?: "ar" | "cp" | "re" | "bk" | "ch" | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }>;
         handle: (args: any, searchers: import("../../registry/searchers.js").Searchers) => Promise<{
             content: {
@@ -1233,6 +1615,14 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             inputSchema: {
                 type: string;
                 properties: {
+                    from: {
+                        type: string;
+                        description: string;
+                    };
+                    to: {
+                        type: string;
+                        description: string;
+                    };
                     query: {
                         type: string;
                         description: string;
@@ -1261,31 +1651,64 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
                         enum: string[];
                         description: string;
                     };
+                    journal: {
+                        type: string;
+                        description: string;
+                    };
                 };
                 required: string[];
             };
         };
-        schema: import("zod").ZodObject<{
-            query: import("zod").ZodString;
-            maxResults: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodNumber>>;
+        schema: import("zod").ZodEffects<import("zod").ZodObject<{
+            from: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            to: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            query: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodString>>;
+            maxResults: import("zod").ZodOptional<import("zod").ZodNumber>;
             year: import("zod").ZodOptional<import("zod").ZodString>;
             author: import("zod").ZodOptional<import("zod").ZodString>;
             sortBy: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodEnum<["relevance", "date", "citations"]>>>;
             sortOrder: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodEnum<["asc", "desc"]>>>;
+            journal: import("zod").ZodOptional<import("zod").ZodString>;
         }, "strip", import("zod").ZodTypeAny, {
             query: string;
-            maxResults: number;
             sortBy: "date" | "relevance" | "citations";
             sortOrder: "asc" | "desc";
+            journal?: string | undefined;
             year?: string | undefined;
+            maxResults?: number | undefined;
             author?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }, {
-            query: string;
+            journal?: string | undefined;
             year?: string | undefined;
+            query?: string | undefined;
             maxResults?: number | undefined;
             author?: string | undefined;
             sortBy?: "date" | "relevance" | "citations" | undefined;
             sortOrder?: "asc" | "desc" | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }>, {
+            query: string;
+            sortBy: "date" | "relevance" | "citations";
+            sortOrder: "asc" | "desc";
+            journal?: string | undefined;
+            year?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }, {
+            journal?: string | undefined;
+            year?: string | undefined;
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            sortBy?: "date" | "relevance" | "citations" | undefined;
+            sortOrder?: "asc" | "desc" | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }>;
         handle: (args: any, searchers: import("../../registry/searchers.js").Searchers) => Promise<{
             content: {
@@ -1301,6 +1724,14 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             inputSchema: {
                 type: string;
                 properties: {
+                    from: {
+                        type: string;
+                        description: string;
+                    };
+                    to: {
+                        type: string;
+                        description: string;
+                    };
                     query: {
                         type: string;
                         description: string;
@@ -1315,22 +1746,58 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
                         type: string;
                         description: string;
                     };
+                    author: {
+                        type: string;
+                        description: string;
+                    };
+                    journal: {
+                        type: string;
+                        description: string;
+                    };
                 };
                 required: string[];
             };
         };
-        schema: import("zod").ZodObject<{
-            query: import("zod").ZodString;
-            maxResults: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodNumber>>;
+        schema: import("zod").ZodEffects<import("zod").ZodObject<{
+            from: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            to: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            query: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodString>>;
+            maxResults: import("zod").ZodOptional<import("zod").ZodNumber>;
             year: import("zod").ZodOptional<import("zod").ZodString>;
+            author: import("zod").ZodOptional<import("zod").ZodString>;
+            journal: import("zod").ZodOptional<import("zod").ZodString>;
         }, "strip", import("zod").ZodTypeAny, {
             query: string;
-            maxResults: number;
-            year?: string | undefined;
-        }, {
-            query: string;
+            journal?: string | undefined;
             year?: string | undefined;
             maxResults?: number | undefined;
+            author?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }, {
+            journal?: string | undefined;
+            year?: string | undefined;
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }>, {
+            query: string;
+            journal?: string | undefined;
+            year?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }, {
+            journal?: string | undefined;
+            year?: string | undefined;
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }>;
         handle: (args: any, searchers: import("../../registry/searchers.js").Searchers) => Promise<{
             content: {
@@ -1346,6 +1813,14 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             inputSchema: {
                 type: string;
                 properties: {
+                    from: {
+                        type: string;
+                        description: string;
+                    };
+                    to: {
+                        type: string;
+                        description: string;
+                    };
                     query: {
                         type: string;
                         description: string;
@@ -1360,15 +1835,31 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
                 required: string[];
             };
         };
-        schema: import("zod").ZodObject<{
+        schema: import("zod").ZodEffects<import("zod").ZodObject<{
+            from: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            to: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
             query: import("zod").ZodString;
             maxResults: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodNumber>>;
         }, "strip", import("zod").ZodTypeAny, {
             query: string;
             maxResults: number;
+            from?: string | undefined;
+            to?: string | undefined;
         }, {
             query: string;
             maxResults?: number | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }>, {
+            query: string;
+            maxResults: number;
+            from?: string | undefined;
+            to?: string | undefined;
+        }, {
+            query: string;
+            maxResults?: number | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }>;
         handle: (args: any, searchers: import("../../registry/searchers.js").Searchers) => Promise<{
             content: {
@@ -1384,6 +1875,14 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             inputSchema: {
                 type: string;
                 properties: {
+                    from: {
+                        type: string;
+                        description: string;
+                    };
+                    to: {
+                        type: string;
+                        description: string;
+                    };
                     query: {
                         type: string;
                         description: string;
@@ -1398,22 +1897,58 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
                         type: string;
                         description: string;
                     };
+                    author: {
+                        type: string;
+                        description: string;
+                    };
+                    journal: {
+                        type: string;
+                        description: string;
+                    };
                 };
                 required: string[];
             };
         };
-        schema: import("zod").ZodObject<{
-            query: import("zod").ZodString;
-            maxResults: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodNumber>>;
+        schema: import("zod").ZodEffects<import("zod").ZodObject<{
+            from: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            to: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            query: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodString>>;
+            maxResults: import("zod").ZodOptional<import("zod").ZodNumber>;
             year: import("zod").ZodOptional<import("zod").ZodString>;
+            author: import("zod").ZodOptional<import("zod").ZodString>;
+            journal: import("zod").ZodOptional<import("zod").ZodString>;
         }, "strip", import("zod").ZodTypeAny, {
             query: string;
-            maxResults: number;
-            year?: string | undefined;
-        }, {
-            query: string;
+            journal?: string | undefined;
             year?: string | undefined;
             maxResults?: number | undefined;
+            author?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }, {
+            journal?: string | undefined;
+            year?: string | undefined;
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }>, {
+            query: string;
+            journal?: string | undefined;
+            year?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }, {
+            journal?: string | undefined;
+            year?: string | undefined;
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }>;
         handle: (args: any, searchers: import("../../registry/searchers.js").Searchers) => Promise<{
             content: {
@@ -1429,6 +1964,14 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             inputSchema: {
                 type: string;
                 properties: {
+                    from: {
+                        type: string;
+                        description: string;
+                    };
+                    to: {
+                        type: string;
+                        description: string;
+                    };
                     query: {
                         type: string;
                         description: string;
@@ -1443,22 +1986,58 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
                         type: string;
                         description: string;
                     };
+                    author: {
+                        type: string;
+                        description: string;
+                    };
+                    journal: {
+                        type: string;
+                        description: string;
+                    };
                 };
                 required: string[];
             };
         };
-        schema: import("zod").ZodObject<{
-            query: import("zod").ZodString;
-            maxResults: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodNumber>>;
+        schema: import("zod").ZodEffects<import("zod").ZodObject<{
+            from: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            to: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            query: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodString>>;
+            maxResults: import("zod").ZodOptional<import("zod").ZodNumber>;
             year: import("zod").ZodOptional<import("zod").ZodString>;
+            author: import("zod").ZodOptional<import("zod").ZodString>;
+            journal: import("zod").ZodOptional<import("zod").ZodString>;
         }, "strip", import("zod").ZodTypeAny, {
             query: string;
-            maxResults: number;
-            year?: string | undefined;
-        }, {
-            query: string;
+            journal?: string | undefined;
             year?: string | undefined;
             maxResults?: number | undefined;
+            author?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }, {
+            journal?: string | undefined;
+            year?: string | undefined;
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }>, {
+            query: string;
+            journal?: string | undefined;
+            year?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }, {
+            journal?: string | undefined;
+            year?: string | undefined;
+            query?: string | undefined;
+            maxResults?: number | undefined;
+            author?: string | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }>;
         handle: (args: any, searchers: import("../../registry/searchers.js").Searchers) => Promise<{
             content: {
@@ -1474,6 +2053,14 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             inputSchema: {
                 type: string;
                 properties: {
+                    from: {
+                        type: string;
+                        description: string;
+                    };
+                    to: {
+                        type: string;
+                        description: string;
+                    };
                     query: {
                         type: string;
                         description: string;
@@ -1493,25 +2080,35 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             };
         };
         schema: import("zod").ZodEffects<import("zod").ZodObject<{
+            from: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            to: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
             query: import("zod").ZodString;
-            maxResults: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodNumber>>;
+            maxResults: import("zod").ZodOptional<import("zod").ZodNumber>;
             year: import("zod").ZodOptional<import("zod").ZodString>;
         }, "strip", import("zod").ZodTypeAny, {
             query: string;
-            maxResults: number;
             year?: string | undefined;
+            maxResults?: number | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }, {
             query: string;
             year?: string | undefined;
             maxResults?: number | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }>, {
             query: string;
-            maxResults: number;
             year?: string | undefined;
+            maxResults?: number | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }, {
             query: string;
             year?: string | undefined;
             maxResults?: number | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }>;
         handle: (args: any, searchers: import("../../registry/searchers.js").Searchers) => Promise<{
             content: {
@@ -1527,6 +2124,14 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
             inputSchema: {
                 type: string;
                 properties: {
+                    from: {
+                        type: string;
+                        description: string;
+                    };
+                    to: {
+                        type: string;
+                        description: string;
+                    };
                     query: {
                         type: string;
                         description: string;
@@ -1545,18 +2150,36 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
                 required: string[];
             };
         };
-        schema: import("zod").ZodObject<{
+        schema: import("zod").ZodEffects<import("zod").ZodObject<{
+            from: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+            to: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
             query: import("zod").ZodString;
-            maxResults: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodNumber>>;
+            maxResults: import("zod").ZodOptional<import("zod").ZodNumber>;
             year: import("zod").ZodOptional<import("zod").ZodString>;
         }, "strip", import("zod").ZodTypeAny, {
             query: string;
-            maxResults: number;
             year?: string | undefined;
+            maxResults?: number | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }, {
             query: string;
             year?: string | undefined;
             maxResults?: number | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }>, {
+            query: string;
+            year?: string | undefined;
+            maxResults?: number | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
+        }, {
+            query: string;
+            year?: string | undefined;
+            maxResults?: number | undefined;
+            from?: string | undefined;
+            to?: string | undefined;
         }>;
         handle: (args: any, searchers: import("../../registry/searchers.js").Searchers) => Promise<{
             content: {
@@ -1569,9 +2192,11 @@ export declare const METADATA_SEARCH_TOOL_DEFINITIONS: {
 /** The generic search tools (search_dblp …, the registry's generic platforms and their aliases): one schema and handler, by platform. */
 export declare const GENERIC_SEARCH_TOOLS: import("../../registry/tools.js").CliTool[];
 export declare const GENERIC_SEARCH: {
-    schema: import("zod").ZodObject<{
-        query: import("zod").ZodString;
-        maxResults: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodNumber>>;
+    schema: import("zod").ZodEffects<import("zod").ZodObject<{
+        from: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+        to: import("zod").ZodOptional<import("zod").ZodEffects<import("zod").ZodString, string, string>>;
+        query: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodString>>;
+        maxResults: import("zod").ZodOptional<import("zod").ZodNumber>;
         year: import("zod").ZodOptional<import("zod").ZodString>;
         author: import("zod").ZodOptional<import("zod").ZodString>;
         journal: import("zod").ZodOptional<import("zod").ZodString>;
@@ -1582,19 +2207,21 @@ export declare const GENERIC_SEARCH: {
         sortOrder: import("zod").ZodDefault<import("zod").ZodOptional<import("zod").ZodEnum<["asc", "desc"]>>>;
     }, "strip", import("zod").ZodTypeAny, {
         query: string;
-        maxResults: number;
         sortBy: "date" | "relevance" | "citations";
         sortOrder: "asc" | "desc";
         journal?: string | undefined;
         year?: string | undefined;
+        maxResults?: number | undefined;
         author?: string | undefined;
         venue?: string | undefined;
         articleTitle?: string | undefined;
         startRecord?: number | undefined;
+        from?: string | undefined;
+        to?: string | undefined;
     }, {
-        query: string;
         journal?: string | undefined;
         year?: string | undefined;
+        query?: string | undefined;
         maxResults?: number | undefined;
         author?: string | undefined;
         venue?: string | undefined;
@@ -1602,6 +2229,34 @@ export declare const GENERIC_SEARCH: {
         sortOrder?: "asc" | "desc" | undefined;
         articleTitle?: string | undefined;
         startRecord?: number | undefined;
+        from?: string | undefined;
+        to?: string | undefined;
+    }>, {
+        query: string;
+        sortBy: "date" | "relevance" | "citations";
+        sortOrder: "asc" | "desc";
+        journal?: string | undefined;
+        year?: string | undefined;
+        maxResults?: number | undefined;
+        author?: string | undefined;
+        venue?: string | undefined;
+        articleTitle?: string | undefined;
+        startRecord?: number | undefined;
+        from?: string | undefined;
+        to?: string | undefined;
+    }, {
+        journal?: string | undefined;
+        year?: string | undefined;
+        query?: string | undefined;
+        maxResults?: number | undefined;
+        author?: string | undefined;
+        venue?: string | undefined;
+        sortBy?: "date" | "relevance" | "citations" | undefined;
+        sortOrder?: "asc" | "desc" | undefined;
+        articleTitle?: string | undefined;
+        startRecord?: number | undefined;
+        from?: string | undefined;
+        to?: string | undefined;
     }>;
     handle: typeof handleGenericSearch;
 };

@@ -29,6 +29,23 @@ def test_process_selection_does_not_include_daily_browsers_or_the_driver():
         assert foreground._browser_pids(page, {'browser_backend': 'chrome'}) == [101, 102]
 
 
+def test_mac_finds_the_browser_processes_inside_an_ai_tools_sandbox():
+    # WorkBuddy's Seatbelt profile allows by default; even so the kernel refuses its processes the setuid
+    # /bin/ps (2026-12-12: PermissionError, the capsule had no browser to raise).
+    import os
+    import subprocess
+    import sys
+    import pytest
+
+    if sys.platform != 'darwin' or not os.path.exists('/usr/bin/sandbox-exec'):
+        pytest.skip('macOS Seatbelt only')
+    code = ('import os; from paper_search_school.browser import foreground; '
+            'print(foreground._process_parents().get(os.getpid()) == os.getppid())')
+    run = subprocess.run(['/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)', sys.executable, '-c', code],
+                         capture_output=True, text=True, timeout=60, cwd=os.path.dirname(os.path.dirname(__file__)))
+    assert run.stdout.strip() == 'True', run.stderr[-500:]
+
+
 def test_invalid_driver_pid_never_inspects_unrelated_processes():
     import pytest
 

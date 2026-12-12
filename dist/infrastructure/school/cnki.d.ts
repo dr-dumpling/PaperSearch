@@ -5,6 +5,7 @@
  * of one always carries the title (and its DOI when it has one).
  */
 import type { SchoolReadiness } from "./types.js";
+import { type ArticleType } from "../../models/articleType.js";
 export declare function isCnkiId(value: unknown): value is string;
 /** The search page's fields, by CNKI's codes (主题, 篇关摘, 关键词, 篇名, 全文, 作者, 作者单位, 摘要, 文献来源, DOI). */
 export declare const CNKI_FIELDS: readonly ["SU", "TKA", "KY", "TI", "FT", "AU", "AF", "AB", "LY", "DOI"];
@@ -49,6 +50,8 @@ export interface CnkiSearchRequest {
 export interface CnkiRecord {
     id: string;
     title: string;
+    /** Its kind of paper from CNKI's 来源库 (articleKind: 报纸 news, 学位论文 and 会议 other, 期刊 unknown). */
+    article_type?: ArticleType;
     authors?: string[];
     source?: string;
     date?: string;

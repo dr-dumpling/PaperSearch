@@ -1,4 +1,15 @@
 import type { CliTool } from '../../registry/tools.js';
+/** The date window every search tool takes, as listed (schemas.ts `DATE_WINDOW`): search_papers and each source's own. */
+export declare const DATE_WINDOW_PROPERTIES: {
+    from: {
+        type: string;
+        description: string;
+    };
+    to: {
+        type: string;
+        description: string;
+    };
+};
 export declare const SOURCE_TOOLS: {
     search_arxiv: {
         name: string;
@@ -6,6 +17,14 @@ export declare const SOURCE_TOOLS: {
         inputSchema: {
             type: string;
             properties: {
+                from: {
+                    type: string;
+                    description: string;
+                };
+                to: {
+                    type: string;
+                    description: string;
+                };
                 query: {
                     type: string;
                     description: string;
@@ -48,6 +67,14 @@ export declare const SOURCE_TOOLS: {
         inputSchema: {
             type: string;
             properties: {
+                from: {
+                    type: string;
+                    description: string;
+                };
+                to: {
+                    type: string;
+                    description: string;
+                };
                 query: {
                     type: string;
                     description: string;
@@ -90,6 +117,14 @@ export declare const SOURCE_TOOLS: {
         inputSchema: {
             type: string;
             properties: {
+                from: {
+                    type: string;
+                    description: string;
+                };
+                to: {
+                    type: string;
+                    description: string;
+                };
                 query: {
                     type: string;
                     description: string;
@@ -134,6 +169,14 @@ export declare const SOURCE_TOOLS: {
         inputSchema: {
             type: string;
             properties: {
+                from: {
+                    type: string;
+                    description: string;
+                };
+                to: {
+                    type: string;
+                    description: string;
+                };
                 query: {
                     type: string;
                     description: string;
@@ -162,6 +205,14 @@ export declare const SOURCE_TOOLS: {
         inputSchema: {
             type: string;
             properties: {
+                from: {
+                    type: string;
+                    description: string;
+                };
+                to: {
+                    type: string;
+                    description: string;
+                };
                 query: {
                     type: string;
                     description: string;
@@ -190,6 +241,14 @@ export declare const SOURCE_TOOLS: {
         inputSchema: {
             type: string;
             properties: {
+                from: {
+                    type: string;
+                    description: string;
+                };
+                to: {
+                    type: string;
+                    description: string;
+                };
                 query: {
                     type: string;
                     description: string;
@@ -221,6 +280,14 @@ export declare const SOURCE_TOOLS: {
         inputSchema: {
             type: string;
             properties: {
+                from: {
+                    type: string;
+                    description: string;
+                };
+                to: {
+                    type: string;
+                    description: string;
+                };
                 query: {
                     type: string;
                     description: string;
@@ -245,6 +312,14 @@ export declare const SOURCE_TOOLS: {
         inputSchema: {
             type: string;
             properties: {
+                from: {
+                    type: string;
+                    description: string;
+                };
+                to: {
+                    type: string;
+                    description: string;
+                };
                 query: {
                     type: string;
                     description: string;
@@ -327,6 +402,14 @@ export declare const SOURCE_TOOLS: {
         inputSchema: {
             type: string;
             properties: {
+                from: {
+                    type: string;
+                    description: string;
+                };
+                to: {
+                    type: string;
+                    description: string;
+                };
                 query: {
                     type: string;
                     description: string;
@@ -363,6 +446,14 @@ export declare const SOURCE_TOOLS: {
         inputSchema: {
             type: string;
             properties: {
+                from: {
+                    type: string;
+                    description: string;
+                };
+                to: {
+                    type: string;
+                    description: string;
+                };
                 query: {
                     type: string;
                     description: string;
@@ -408,6 +499,14 @@ export declare const SOURCE_TOOLS: {
         inputSchema: {
             type: string;
             properties: {
+                from: {
+                    type: string;
+                    description: string;
+                };
+                to: {
+                    type: string;
+                    description: string;
+                };
                 query: {
                     type: string;
                     description: string;
@@ -457,6 +556,14 @@ export declare const SOURCE_TOOLS: {
         inputSchema: {
             type: string;
             properties: {
+                from: {
+                    type: string;
+                    description: string;
+                };
+                to: {
+                    type: string;
+                    description: string;
+                };
                 query: {
                     type: string;
                     description: string;
@@ -485,6 +592,10 @@ export declare const SOURCE_TOOLS: {
                     enum: string[];
                     description: string;
                 };
+                journal: {
+                    type: string;
+                    description: string;
+                };
             };
             required: string[];
         };
@@ -495,6 +606,14 @@ export declare const SOURCE_TOOLS: {
         inputSchema: {
             type: string;
             properties: {
+                from: {
+                    type: string;
+                    description: string;
+                };
+                to: {
+                    type: string;
+                    description: string;
+                };
                 query: {
                     type: string;
                     description: string;
@@ -509,6 +628,14 @@ export declare const SOURCE_TOOLS: {
                     type: string;
                     description: string;
                 };
+                author: {
+                    type: string;
+                    description: string;
+                };
+                journal: {
+                    type: string;
+                    description: string;
+                };
             };
             required: string[];
         };
@@ -519,6 +646,14 @@ export declare const SOURCE_TOOLS: {
         inputSchema: {
             type: string;
             properties: {
+                from: {
+                    type: string;
+                    description: string;
+                };
+                to: {
+                    type: string;
+                    description: string;
+                };
                 query: {
                     type: string;
                     description: string;
@@ -539,6 +674,14 @@ export declare const SOURCE_TOOLS: {
         inputSchema: {
             type: string;
             properties: {
+                from: {
+                    type: string;
+                    description: string;
+                };
+                to: {
+                    type: string;
+                    description: string;
+                };
                 query: {
                     type: string;
                     description: string;
@@ -550,6 +693,14 @@ export declare const SOURCE_TOOLS: {
                     description: string;
                 };
                 year: {
+                    type: string;
+                    description: string;
+                };
+                author: {
+                    type: string;
+                    description: string;
+                };
+                journal: {
                     type: string;
                     description: string;
                 };
@@ -563,6 +714,14 @@ export declare const SOURCE_TOOLS: {
         inputSchema: {
             type: string;
             properties: {
+                from: {
+                    type: string;
+                    description: string;
+                };
+                to: {
+                    type: string;
+                    description: string;
+                };
                 query: {
                     type: string;
                     description: string;
@@ -577,6 +736,14 @@ export declare const SOURCE_TOOLS: {
                     type: string;
                     description: string;
                 };
+                author: {
+                    type: string;
+                    description: string;
+                };
+                journal: {
+                    type: string;
+                    description: string;
+                };
             };
             required: string[];
         };
@@ -587,6 +754,14 @@ export declare const SOURCE_TOOLS: {
         inputSchema: {
             type: string;
             properties: {
+                from: {
+                    type: string;
+                    description: string;
+                };
+                to: {
+                    type: string;
+                    description: string;
+                };
                 query: {
                     type: string;
                     description: string;
@@ -611,6 +786,14 @@ export declare const SOURCE_TOOLS: {
         inputSchema: {
             type: string;
             properties: {
+                from: {
+                    type: string;
+                    description: string;
+                };
+                to: {
+                    type: string;
+                    description: string;
+                };
                 query: {
                     type: string;
                     description: string;

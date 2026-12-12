@@ -496,11 +496,28 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(api().act('show_browser', state['current'], 'r1'), '已切到下载浏览器')
             request.assert_not_called()
             activate.return_value = False
-            self.assertIn('未能切到', api().act('show_browser', state['current'], 'r1'))
+            with patch.object(capsule, '_browser_gone', return_value=False):
+                self.assertIn('未能切到', api().act('show_browser', state['current'], 'r1'))
             request.assert_not_called()
+            # Its processes gone (stuck and ended, 2026-12-12): said so, not sent to the taskbar for it.
+            with patch.object(capsule, '_browser_gone', return_value=True):
+                self.assertEqual(api().act('show_browser', state['current'], 'r1'), capsule.BROWSER_GONE)
+
+    def test_a_browser_that_has_quit_is_said_to_have_quit(self):
+        """User's Mac, 2026-12-12: the stuck browser was ended and the card's click said 未能切到下载浏览器，请从程序坞打开,
+        for a browser no longer there."""
+        state = running(run_id='r1', browser_pid=os.getpid())
+        with patch.object(capsule, 'read_state', return_value=state), \
+                patch.object(capsule.sys, 'platform', 'darwin'), \
+                patch('paper_search_school.browser.foreground.activate_mac', return_value=False), \
+                patch('paper_search_school.settings.entitlements.request_action'):
+            self.assertIn('未能切到', api().act('show_browser', state['current'], 'r1'))  # alive, not raised
+            with patch('paper_search_school.ui.progress_reporter._pid_alive', return_value=False):
+                self.assertEqual(api().act('show_browser', state['current'], 'r1'), capsule.BROWSER_GONE)
 
     def test_failed_native_activation_does_not_report_a_successful_request(self):
-        state = running(attention={'login': {'message': '请登录学校'}}, run_id='r1', browser_pid=101)
+        # The browser's process alive (this one): not raised, not said to have quit.
+        state = running(attention={'login': {'message': '请登录学校'}}, run_id='r1', browser_pid=os.getpid())
         with patch.object(capsule, 'read_state', return_value=state), \
                 patch.object(capsule.sys, 'platform', 'darwin'), \
                 patch('paper_search_school.browser.foreground.activate_mac', return_value=False), \

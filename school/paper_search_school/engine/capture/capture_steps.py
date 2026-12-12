@@ -17,6 +17,7 @@ from ...browser import watchdog
 import base64
 import json
 import re
+import threading
 import time
 from typing import Any
 from urllib.parse import urljoin, urlparse
@@ -24,7 +25,8 @@ from urllib.parse import urljoin, urlparse
 from ...adapters import page_rules
 from .. import access_rules
 from ..page_activity import transfer
-from .capture_channels import STREAM_PIECE_BYTES, STREAM_STALL_SEC, PdfCapture
+from .capture_channels import (LARGE_PDF_BYTES, LARGE_PDF_WAIT_SEC, STREAM_MIN_RATE, STREAM_PIECE_BYTES, STREAM_STALL_SEC,
+                               PdfCapture)
 from ..batch_common import (page_operation, POLL_MS, pump_until, settle, DownloadResult, _IN_REFERENCES_JS,
                             _REFERENCE_AREA, _is_browser_error)
 
@@ -91,6 +93,54 @@ _FIRST_PDF_CONTROL_JS = """
 }
 """
 
+
+
+def stall_allowance(size: int, received: int) -> float:
+    """How long the next piece of a PDF being read may take: STREAM_STALL_SEC, or for a PDF of known size, as long as
+    what is still to come would take at STREAM_MIN_RATE (a 69 MB PDF with 49 MB to come: 196 s)."""
+    left = max(0, int(size or 0) - int(received or 0))
+    return max(float(STREAM_STALL_SEC), left / STREAM_MIN_RATE) if size else float(STREAM_STALL_SEC)
+
+
+# One large PDF read at a time in this process's browser (its windows are threads of it).
+LARGE_PDF_WAIT_MARGIN_SEC = 10
+_large_reading = threading.Lock()
+
+
+class large_transfer:
+    """A PDF of LARGE_PDF_BYTES or more read alone: one already being read in another window is waited for, at most
+    ``wait_sec`` and never past the page's time less LARGE_PDF_WAIT_MARGIN_SEC (a call of this thread already sent keeps
+    the deadline it was sent with); past that it is read beside it. A smaller PDF, or one whose size is not given, goes
+    on at once. ``sleep``: how it waits between looks. Nothing is sent to the browser while it waits: the page's own
+    document is the paused answer, and a call to it (a script, its frame tree) stood 63 s (2026-12-12)."""
+
+    def __init__(self, size: int, sleep: Any = None, events: Any = None, result: Any = None,
+                 wait_sec: float | None = None) -> None:
+        self.size, self.sleep, self.events, self.result = int(size or 0), sleep, events, result
+        self.wait_sec = LARGE_PDF_WAIT_SEC if wait_sec is None else wait_sec
+        self.held = False
+
+    def __enter__(self) -> "large_transfer":
+        if self.size < LARGE_PDF_BYTES:
+            return self
+        self.held = _large_reading.acquire(blocking=False)
+        if self.held or self.sleep is None:
+            return self
+        started = time.monotonic()
+        left = watchdog.operation_remaining()
+        limit = self.wait_sec if left is None else min(self.wait_sec, max(0.0, left - LARGE_PDF_WAIT_MARGIN_SEC))
+        while not self.held and time.monotonic() - started < limit:
+            self.sleep(0.25)
+            self.held = _large_reading.acquire(blocking=False)
+        if self.events is not None and self.result is not None:
+            self.events.event(self.result, "large_pdf_waited" if self.held else "large_pdf_wait_over",
+                              f"{self.size // (1024 * 1024)} MB; another window's large PDF; {time.monotonic() - started:.0f} s")
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        if self.held:
+            self.held = False
+            _large_reading.release()
 
 class PdfStep:
     """The PDF step (see the module)."""
@@ -344,26 +394,34 @@ class PdfStep:
 
     def read_paused_pdf(self, cdp_session: Any, request_id: str, result: DownloadResult,
                          captured: dict[str, Any], size: int = 0) -> bytes:
-        """A large paused PDF response, read in pieces: while they arrive, the PDF step's time
-        goes on (``watchdog.extend_operation``); a piece that takes STREAM_STALL_SEC ends it.
-        ``size``: its stated length, shown with what has come on the window's card."""
+        """A large paused PDF response, read in pieces: while they arrive, the PDF step's time goes on
+        (``watchdog.extend_operation``), each piece given ``stall_allowance`` (a PDF of known size, as long as the
+        rest would take at STREAM_MIN_RATE). A PDF of LARGE_PDF_BYTES or more is read after another window's large
+        one has come (``large_transfer``). ``size``: its stated length, shown with what has come on the window's card.
+        What has come is kept on the result (``_pdf_transfer``): a time running out then is a slow large PDF
+        (pdf_transfer_timeout, bridge.py), not 原因不明."""
         captured["receiving"] = True
         handle = ""
         pieces: list[bytes] = []
-        started = time.monotonic()
+        received = 0
+        result._pdf_transfer = {"size": int(size or 0), "received": 0}
         try:
-            with transfer(result), progress_reporter.Transfer("pdf", size) as arriving:
-                handle = cdp_session.send("Fetch.takeResponseBodyAsStream", {"requestId": request_id})["stream"]
-                while True:
-                    watchdog.extend_operation(STREAM_STALL_SEC)
-                    piece = cdp_session.send("IO.read", {"handle": handle, "size": STREAM_PIECE_BYTES})
-                    data = piece.get("data") or ""
-                    if data:
-                        # CDP's plain stream chunks are UTF-8 text, not Latin-1 bytes.
-                        pieces.append(base64.b64decode(data) if piece.get("base64Encoded") else data.encode("utf-8"))
-                        arriving.add(len(pieces[-1]))
-                    if piece.get("eof"):
-                        break
+            with large_transfer(size, time.sleep, self.article.events, result):
+                started = time.monotonic()
+                with transfer(result), progress_reporter.Transfer("pdf", size) as arriving:
+                    handle = cdp_session.send("Fetch.takeResponseBodyAsStream", {"requestId": request_id})["stream"]
+                    while True:
+                        watchdog.extend_operation(stall_allowance(size, received))
+                        piece = cdp_session.send("IO.read", {"handle": handle, "size": STREAM_PIECE_BYTES})
+                        data = piece.get("data") or ""
+                        if data:
+                            # CDP's plain stream chunks are UTF-8 text, not Latin-1 bytes.
+                            pieces.append(base64.b64decode(data) if piece.get("base64Encoded") else data.encode("utf-8"))
+                            received += len(pieces[-1])
+                            result._pdf_transfer["received"] = received
+                            arriving.add(len(pieces[-1]))
+                        if piece.get("eof"):
+                            break
             body = b"".join(pieces)
             self.article.events.event(result, "pdf_read_in_pieces", f"{len(body)} bytes in {time.monotonic() - started:.0f} s")
             return body

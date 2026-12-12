@@ -70,20 +70,10 @@ export declare const ZoteroSaveSchema: z.ZodObject<{
             title: z.ZodString;
         }, z.ZodTypeAny, "passthrough">>>;
     }, "strip", z.ZodTypeAny, {
-        doi?: string | undefined;
-        year?: string | undefined;
-        title?: string | undefined;
-        supplements?: (string | {
-            file: string;
-            label?: string | undefined;
-        })[] | undefined;
-        pdf?: string | undefined;
-        pmid?: string | undefined;
         cnki?: z.objectOutputType<{
             id: z.ZodString;
             title: z.ZodString;
         }, z.ZodTypeAny, "passthrough"> | undefined;
-    }, {
         doi?: string | undefined;
         year?: string | undefined;
         title?: string | undefined;
@@ -93,10 +83,20 @@ export declare const ZoteroSaveSchema: z.ZodObject<{
         })[] | undefined;
         pdf?: string | undefined;
         pmid?: string | undefined;
+    }, {
         cnki?: z.objectInputType<{
             id: z.ZodString;
             title: z.ZodString;
         }, z.ZodTypeAny, "passthrough"> | undefined;
+        doi?: string | undefined;
+        year?: string | undefined;
+        title?: string | undefined;
+        supplements?: (string | {
+            file: string;
+            label?: string | undefined;
+        })[] | undefined;
+        pdf?: string | undefined;
+        pmid?: string | undefined;
     }>, "many">>;
     collection: z.ZodOptional<z.ZodString>;
     tags: z.ZodOptional<z.ZodEffects<z.ZodArray<z.ZodString, "many">, string[], unknown>>;
@@ -108,6 +108,10 @@ export declare const ZoteroSaveSchema: z.ZodObject<{
     supplements?: boolean | undefined;
     folder?: string | undefined;
     papers?: {
+        cnki?: z.objectOutputType<{
+            id: z.ZodString;
+            title: z.ZodString;
+        }, z.ZodTypeAny, "passthrough"> | undefined;
         doi?: string | undefined;
         year?: string | undefined;
         title?: string | undefined;
@@ -117,10 +121,6 @@ export declare const ZoteroSaveSchema: z.ZodObject<{
         })[] | undefined;
         pdf?: string | undefined;
         pmid?: string | undefined;
-        cnki?: z.objectOutputType<{
-            id: z.ZodString;
-            title: z.ZodString;
-        }, z.ZodTypeAny, "passthrough"> | undefined;
     }[] | undefined;
     pmids?: string[] | undefined;
     tags?: string[] | undefined;
@@ -133,6 +133,10 @@ export declare const ZoteroSaveSchema: z.ZodObject<{
     supplements?: boolean | undefined;
     folder?: string | undefined;
     papers?: {
+        cnki?: z.objectInputType<{
+            id: z.ZodString;
+            title: z.ZodString;
+        }, z.ZodTypeAny, "passthrough"> | undefined;
         doi?: string | undefined;
         year?: string | undefined;
         title?: string | undefined;
@@ -142,10 +146,6 @@ export declare const ZoteroSaveSchema: z.ZodObject<{
         })[] | undefined;
         pdf?: string | undefined;
         pmid?: string | undefined;
-        cnki?: z.objectInputType<{
-            id: z.ZodString;
-            title: z.ZodString;
-        }, z.ZodTypeAny, "passthrough"> | undefined;
     }[] | undefined;
     pmids?: unknown;
     tags?: unknown;
@@ -168,7 +168,7 @@ export declare const ZoteroEditSchema: z.ZodObject<{
     parent: z.ZodOptional<z.ZodString>;
     dryRun: z.ZodOptional<z.ZodBoolean>;
 }, "strip", z.ZodTypeAny, {
-    action: "tag" | "note" | "metrics" | "update" | "collect" | "uncollect" | "trash" | "restore" | "create_collection" | "rename_collection" | "move_collection";
+    action: "note" | "tag" | "metrics" | "update" | "collect" | "uncollect" | "trash" | "restore" | "create_collection" | "rename_collection" | "move_collection";
     name?: string | undefined;
     text?: string | undefined;
     fields?: Record<string, string> | undefined;
@@ -180,7 +180,7 @@ export declare const ZoteroEditSchema: z.ZodObject<{
     dryRun?: boolean | undefined;
     remove?: string[] | undefined;
 }, {
-    action: "tag" | "note" | "metrics" | "update" | "collect" | "uncollect" | "trash" | "restore" | "create_collection" | "rename_collection" | "move_collection";
+    action: "note" | "tag" | "metrics" | "update" | "collect" | "uncollect" | "trash" | "restore" | "create_collection" | "rename_collection" | "move_collection";
     name?: string | undefined;
     text?: string | undefined;
     fields?: Record<string, string | number> | undefined;

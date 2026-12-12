@@ -4,31 +4,18 @@
  */
 import axios from 'axios';
 import * as xml2js from 'xml2js';
-import { PaperFactory } from '../models/Paper.js';
-import { PaperSource, withSearchInfo, inTitleAbstract, yearRange, fourDigits } from './PaperSource.js';
+import { PaperFactory, partialDate } from '../models/Paper.js';
+import { PaperSource, withSearchInfo, newestWords, NEWEST_POOL, yearRange, fourDigits, orderPool } from './PaperSource.js';
 import { RateLimiter } from '../infrastructure/rate-limit/RateLimiter.js';
-import { ncbiKeylessPace } from './ncbiShared.js';
+import { ncbiKeylessPace, firstOut, spanMonth, textOf } from './ncbiShared.js';
 import { ErrorHandler } from '../infrastructure/http/ErrorHandler.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
 import { logDebug } from '../utils/Logger.js';
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const listOf = (value) => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
-const textOf = (value) => (typeof value === 'string' ? value : typeof value?._ === 'string' ? value._ : '').trim();
-/** "2024-11" from a PubMed date ("Nov" or "11"), "2024" without a month. */
-function pubmedMonth(date) {
-    const year = textOf(date?.Year);
-    if (!/^\d{4}$/.test(year))
-        return undefined;
-    const month = textOf(date?.Month).toLowerCase();
-    const number = /^\d{1,2}$/.test(month) ? Number(month) : MONTHS.indexOf(month.slice(0, 3)) + 1;
-    return number >= 1 && number <= 12 ? `${year}-${String(number).padStart(2, '0')}` : year;
-}
-/** When the paper first came out: the earlier of its electronic date and its issue's (a paper's file name). */
-function pubmedIssued(articleData) {
-    const dates = [...listOf(articleData?.ArticleDate), articleData?.Journal?.JournalIssue?.PubDate]
-        .map((date) => pubmedMonth(date)).filter((date) => !!date);
-    // A month known beats a year alone of the same year; otherwise the earliest.
-    return dates.sort((a, b) => a.slice(0, 4).localeCompare(b.slice(0, 4)) || b.length - a.length || a.localeCompare(b))[0];
+/** When the paper first came out: its electronic date (ArticleDate) or its issue's, whichever was first. */
+function pubmedFirstOut(articleData) {
+    const online = listOf(articleData?.ArticleDate).filter((date) => !date?.$?.DateType || date.$.DateType === 'Electronic');
+    return firstOut([...online, articleData?.Journal?.JournalIssue?.PubDate]);
 }
 /** NLM's abbreviation of the journal ("Sci Transl Med"). */
 function nlmAbbreviation(medlineCitation, articleData) {
@@ -49,6 +36,18 @@ export function pubmedYears(year) {
     }
     const upTo = /^-(\d{4})$/.exec(year || '');
     return upTo ? ` AND 1900:${upTo[1]}[Publication Date]` : '';
+}
+/**
+ * The date window as PubMed's query takes it: entered in PubMed (`[edat]`) or published online (`[epdat]`) in it. Not
+ * the publication date (`[dp]`), which also matches the print issue's date and let months-old papers in a new issue
+ * crowd out the window (2026-12-12); the papers are kept to their first appearance afterwards (`inDateWindow`).
+ */
+export function pubmedDates(options) {
+    if (!options.dateFrom && !options.dateTo)
+        return '';
+    const day = (value, open) => (value ? value.replace(/-/g, '/') : open);
+    const range = `${day(options.dateFrom, '1000/01/01')}:${day(options.dateTo, '3000/12/31')}`;
+    return ` AND (${range}[edat] OR ${range}[epdat])`;
 }
 export class PubMedSearcher extends PaperSource {
     baseApiUrl;
@@ -79,8 +78,16 @@ export class PubMedSearcher extends PaperSource {
         try {
             logDebug(`PubMed Search Starting: query="${query}"`, options);
             // 第一步：使用ESearch获取PMID列表
-            const { pmids, hits, queryRun } = await this.searchPMIDs(query, options);
-            const info = { ...(hits === undefined ? {} : { hits }), ...(queryRun ? { queryRun } : {}) };
+            // The newest first: among up to NEWEST_POOL of its matches in the order PubMed added them, the newest by when they
+            // first came out (their summaries' dates), not the first N it added (newestPmids).
+            const newest = options.sortBy === 'date';
+            const listed = await this.searchPMIDs(query, options, newest ? NEWEST_POOL : undefined);
+            const { hits, queryRun } = listed;
+            const pmids = newest ? await this.newestPmids(listed.pmids, options.maxResults || 10) : listed.pmids;
+            const info = {
+                ...(hits === undefined ? {} : { hits }), ...(queryRun ? { queryRun } : {}),
+                ...(newest && hits !== undefined && hits > listed.pmids.length ? { pool: listed.pmids.length, poolBy: 'added to it most recently' } : {})
+            };
             if (pmids.length === 0) {
                 return withSearchInfo([], info);
             }
@@ -91,8 +98,10 @@ export class PubMedSearcher extends PaperSource {
                 const batchPapers = await this.fetchPaperDetails(batch);
                 papers.push(...batchPapers);
             }
+            // Newest first by the date shown (published_date): PubMed added a few a day or more after they came out.
+            const ordered = options.sortBy === 'date' ? orderPool(papers, 'date') : papers;
             // Records PubMed listed that neither EFetch nor ESummary gave back are counted, not dropped unseen.
-            return withSearchInfo(papers, { ...info, ...(papers.length < pmids.length ? { unread: pmids.length - papers.length } : {}) });
+            return withSearchInfo(ordered, { ...info, ...(papers.length < pmids.length ? { unread: pmids.length - papers.length } : {}) });
         }
         catch (error) {
             logDebug('PubMed Search Error:', error.message);
@@ -102,13 +111,13 @@ export class PubMedSearcher extends PaperSource {
     /**
      * 搜索获取PMID列表
      */
-    async searchPMIDs(query, options) {
+    async searchPMIDs(query, options, retmax) {
         await this.rateLimiter.waitForPermission();
         const searchQuery = this.buildSearchQuery(query, options);
         const params = {
             db: 'pubmed',
             term: searchQuery,
-            retmax: (options.maxResults || 10).toString(),
+            retmax: String(retmax ?? (options.maxResults || 10)),
             retmode: 'xml',
             sort: this.mapSortField(options.sortBy || 'relevance')
         };
@@ -173,6 +182,20 @@ export class PubMedSearcher extends PaperSource {
         const byId = new Map([...parsed, ...summaries].map(paper => [paper.paperId, paper]));
         return pmids.map(pmid => byId.get(pmid)).filter((paper) => !!paper);
     }
+    /**
+     * The `count` newest of `pmids` by when they first came out (ESummary's online and issue dates, firstOut), read 200
+     * at a time; equals keep PubMed's order, and undated ones go last.
+     */
+    async newestPmids(pmids, count) {
+        if (pmids.length <= 1)
+            return pmids;
+        const dated = [];
+        for (let i = 0; i < pmids.length; i += 200) {
+            const found = await this.summariesByPmid(pmids.slice(i, i + 200));
+            dated.push(...pmids.slice(i, i + 200).map(pmid => found.get(pmid)).filter((paper) => !!paper));
+        }
+        return orderPool(dated, 'date').slice(0, count).map(paper => paper.paperId);
+    }
     /** Records from ESummary: title, authors, journal or book, date, DOI and PMCID. */
     async fetchSummaries(pmids) {
         try {
@@ -212,13 +235,14 @@ export class PubMedSearcher extends PaperSource {
         const idOf = (type) => ids.find(id => id.idtype === type)?.value || '';
         const pmc = idOf('pmc');
         const year = Number(String(summary.pubdate || '').match(/\d{4}/)?.[0]);
+        const firstOutSpan = firstOut([summary.epubdate, summary.pubdate]);
         return PaperFactory.create({
             paperId: String(summary.uid),
             title: this.cleanText(title),
             authors: listOf(summary.authors).map((author) => String(author?.name || '')).filter(Boolean),
             abstract: '',
             doi: idOf('doi'),
-            publishedDate: Number.isFinite(year) ? new Date(Date.UTC(year, 0, 1)) : null,
+            publishedDate: firstOutSpan?.start ?? (Number.isFinite(year) ? partialDate(year) : null),
             pdfUrl: pmc ? `https://www.ncbi.nlm.nih.gov/pmc/articles/${pmc}/pdf/` : '',
             url: `https://pubmed.ncbi.nlm.nih.gov/${summary.uid}/`,
             source: 'pubmed',
@@ -227,6 +251,7 @@ export class PubMedSearcher extends PaperSource {
             issue: summary.issue || undefined,
             pages: summary.pages || undefined,
             year: Number.isFinite(year) ? year : undefined,
+            publicationTypes: listOf(summary.pubtype).map(String),
             extra: { pmid: String(summary.uid), pmc: pmc || undefined }
         });
     }
@@ -234,18 +259,17 @@ export class PubMedSearcher extends PaperSource {
      * 构建搜索查询
      */
     buildSearchQuery(query, options) {
-        // The newest first are matched in the title or abstract (inTitleAbstract); relevance keeps PubMed's own mapping.
-        let searchQuery = options.sortBy === 'date' ? inTitleAbstract(query) : query;
-        // 添加作者过滤
-        if (options.author) {
-            searchQuery += ` AND ${options.author}[Author]`;
-        }
-        // 添加期刊过滤
-        if (options.journal) {
-            searchQuery += ` AND "${options.journal}"[Journal]`;
-        }
+        // The newest first are matched in the title or abstract unless a journal or an author narrows them (newestWords);
+        // relevance keeps PubMed's own mapping. Without words, the journal or the author alone (2026-12-12).
+        const words = (options.sortBy === 'date' ? newestWords(query, options) : query).trim();
+        const limits = [
+            ...(options.author ? [`${options.author}[Author]`] : []),
+            ...(options.journal ? [`"${options.journal}"[Journal]`] : [])
+        ];
+        let searchQuery = [...(words ? [words] : []), ...limits].join(' AND ');
         // 添加年份过滤
         searchQuery += pubmedYears(options.year);
+        searchQuery += pubmedDates(options);
         // 添加文献类型过滤
         if (options.publicationType && options.publicationType.length > 0) {
             const typeQuery = options.publicationType
@@ -261,7 +285,9 @@ export class PubMedSearcher extends PaperSource {
     mapSortField(sortBy) {
         const fieldMap = {
             'relevance': 'relevance',
-            'date': 'pub+date',
+            // PubMed's "most recent" (when the record was added) follows when papers came out online; its
+            // publication date order puts a paper online in May among its December issue's (2026-12-12).
+            'date': 'most recent',
             'citations': 'relevance' // PubMed不直接支持按被引排序
         };
         return fieldMap[sortBy] || 'relevance';
@@ -320,8 +346,10 @@ export class PubMedSearcher extends PaperSource {
             const abstract = this.extractAbstract(articleData.Abstract);
             // 提取期刊信息
             const journal = articleData.Journal.Title || articleData.Journal.ISOAbbreviation || '';
-            // 提取发布日期
-            const publishedDate = this.extractPublishedDate(articleData.Journal.JournalIssue.PubDate);
+            // published_date: when the paper first came out (online or in its issue); the year stays its issue's.
+            const issueDate = this.extractPublishedDate(articleData.Journal.JournalIssue.PubDate);
+            const firstOutSpan = pubmedFirstOut(articleData);
+            const publishedDate = firstOutSpan?.start ?? issueDate;
             // 提取DOI和其他ID
             // A record with one identifier (often an older one without a DOI) has an object here, not a
             // list: spreading it threw, and the record was left out of the results (until 2026-12-07).
@@ -348,12 +376,13 @@ export class PubMedSearcher extends PaperSource {
                 volume: articleData.Journal.JournalIssue.Volume || undefined,
                 issue: articleData.Journal.JournalIssue.Issue || undefined,
                 pages: pages || undefined,
-                year: publishedDate?.getUTCFullYear(),
+                year: (issueDate ?? publishedDate)?.getUTCFullYear(),
+                publicationTypes: listOf(articleData.PublicationTypeList?.PublicationType).map(textOf).filter(Boolean),
                 extra: {
                     pmid: pmid,
                     pmc: pmc || undefined,
                     ...(nlmAbbreviation(medlineCitation, articleData) ? { journalAbbreviation: nlmAbbreviation(medlineCitation, articleData) } : {}),
-                    ...(pubmedIssued(articleData) ? { issued: pubmedIssued(articleData) } : {}),
+                    ...(spanMonth(firstOutSpan) ? { issued: spanMonth(firstOutSpan) } : {}),
                     ...(pubmedIssns(articleData).length ? { issn: pubmedIssns(articleData) } : {}),
                 }
             });
@@ -370,12 +399,15 @@ export class PubMedSearcher extends PaperSource {
         if (!Array.isArray(authorList)) {
             return [];
         }
+        // A name with attributes (<CollectiveName Investigators="ID…">) is parsed as {_: text, $: {…}}:
+        // kept as that object it reached the results, and the search across sources failed on it (43059603, 2026-12-12).
         return authorList.map(author => {
-            if (author.CollectiveName) {
-                return author.CollectiveName;
+            const collectiveName = textOf(author?.CollectiveName);
+            if (collectiveName) {
+                return collectiveName;
             }
-            const lastName = author.LastName || '';
-            const foreName = author.ForeName || author.Initials || '';
+            const lastName = textOf(author?.LastName);
+            const foreName = textOf(author?.ForeName) || textOf(author?.Initials);
             if (lastName && foreName) {
                 return `${lastName}, ${foreName}`;
             }
@@ -416,11 +448,10 @@ export class PubMedSearcher extends PaperSource {
         const month = pubDate.Month;
         const day = pubDate.Day;
         if (year) {
-            const monthNum = month ? this.parseMonth(month) : 1;
-            const dayNum = day ? parseInt(day, 10) : 1;
             // That day at midnight UTC: local time showed it a day early east of Greenwich (34812863,
             // 2021 Nov 23, as 2021-11-22 on a Mac at UTC+8; the 1st of January as the 31st of December).
-            return new Date(Date.UTC(parseInt(year, 10), monthNum - 1, dayNum));
+            // A year or a month alone stays one (partialDate).
+            return partialDate(parseInt(year, 10), month ? this.parseMonth(month) : undefined, day ? parseInt(day, 10) : undefined);
         }
         return null;
     }

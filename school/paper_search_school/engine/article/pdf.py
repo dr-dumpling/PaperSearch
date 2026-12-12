@@ -38,6 +38,13 @@ _PDF_PATH = re.compile(
     r"|viewmedia\.cfm$|/article/file$|" + PLATFORM_FILE_PATH.pattern, re.I)
 
 
+# An object store's answer that the file is not there (Amazon S3's and Google Cloud Storage's NoSuchKey, Azure's
+# BlobNotFound): Nature's news, video and highlight items answer their PDF address so, signed in or not, while its
+# papers redirect a reader without access to the article page (2026-12-12).
+_STORE_MISSING = re.compile(
+    rb"<Code>\s*(?:NoSuchKey|NoSuchObject|BlobNotFound)\s*</Code>|The specified (?:key|blob) does not exist", re.I)
+
+
 def _plain_url(url: str) -> str:
     return str(url or "").split("#", 1)[0].split("?", 1)[0]
 
@@ -58,6 +65,20 @@ class ArticlePdf:
 
     def should_use_async_pdf_navigation(self, url: str) -> bool:
         return self.adapter.async_pdf_navigation and self.is_pdf_candidate_url(url)
+
+    @staticmethod
+    def missing_in_store(response: Any) -> bool:
+        """A 404 whose body is the file store saying there is no such file (``_STORE_MISSING``): the publisher keeps
+        no PDF at that address for anyone, which no school's login changes."""
+        try:
+            if getattr(response, "status", None) != 404:
+                return False
+            kind = str((getattr(response, "headers", None) or {}).get("content-type", "")).lower()
+            if kind and "xml" not in kind and "text" not in kind:
+                return False
+            return bool(_STORE_MISSING.search(response.body()[:4096]))
+        except Exception:
+            return False
 
     @staticmethod
     def is_download_navigation_abort(exc: Exception) -> bool:

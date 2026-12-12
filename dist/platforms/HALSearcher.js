@@ -4,7 +4,7 @@
  * https://api.archives-ouvertes.fr/docs/search. Every word must match.
  */
 import { PaperFactory } from '../models/Paper.js';
-import { hasAuthor, withSearchInfo } from './PaperSource.js';
+import { dayRange, hasAuthor, withSearchInfo } from './PaperSource.js';
 import { MetadataOnlySource } from './MetadataOnlySource.js';
 const FIELDS = 'docid,halId_s,title_s,authFullName_s,abstract_s,producedDateY_i,producedDate_s,doiId_s,journalTitle_s,volume_s,issue_s,page_s,uri_s,fileMain_s,docType_s,keyword_s,language_s';
 export class HALSearcher extends MetadataOnlySource {
@@ -16,7 +16,11 @@ export class HALSearcher extends MetadataOnlySource {
         try {
             const filters = [];
             const years = MetadataOnlySource.years(options.year);
-            if (years)
+            // A date window (with the years, one range of days) by the date it was produced (its published_date), else the years.
+            const days = options.dateFrom || options.dateTo ? dayRange(options) : undefined;
+            if (days)
+                filters.push(`producedDate_tdate:[${days.from ? `${days.from}T00:00:00Z` : '*'} TO ${days.to ? `${days.to}T23:59:59Z` : '*'}]`);
+            else if (years)
                 filters.push(`producedDateY_i:[${years[0]} TO ${years[1]}]`);
             if (options.author)
                 filters.push(`authFullName_t:"${options.author.replace(/"/g, '')}"`);
@@ -65,6 +69,7 @@ export class HALSearcher extends MetadataOnlySource {
             pages: doc.page_s || undefined,
             year: doc.producedDateY_i || year || undefined,
             keywords: doc.keyword_s || [],
+            publicationTypes: doc.docType_s ? [doc.docType_s] : [],
             extra: { docType: doc.docType_s || '', language: (doc.language_s || []).join(', ') }
         });
     }

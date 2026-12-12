@@ -58,7 +58,7 @@ const EXPECTED_SCHEMA_SUMMARY: Record<
 > = {
   search_arxiv: {
     required: ["query"],
-    properties: ["query", "maxResults", "category", "author", "year", "sortBy", "sortOrder"],
+    properties: ["query", "maxResults", "category", "author", "year", "sortBy", "sortOrder", "from", "to"],
   },
   search_papers: {
     required: ["query"],
@@ -68,6 +68,8 @@ const EXPECTED_SCHEMA_SUMMARY: Record<
       "sources",
       "maxResults",
       "year",
+      "from",
+      "to",
       "author",
       "journal",
       "category",
@@ -88,6 +90,8 @@ const EXPECTED_SCHEMA_SUMMARY: Record<
       "journal",
       "sortBy",
       "sortOrder",
+      "from",
+      "to",
     ],
   },
   search_pubmed: {
@@ -100,19 +104,21 @@ const EXPECTED_SCHEMA_SUMMARY: Record<
       "journal",
       "publicationType",
       "sortBy",
+      "from",
+      "to",
     ],
   },
   search_biorxiv: {
     required: ["query"],
-    properties: ["query", "maxResults", "days", "category"],
+    properties: ["query", "maxResults", "days", "category", "from", "to"],
   },
   search_medrxiv: {
     required: ["query"],
-    properties: ["query", "maxResults", "days", "category"],
+    properties: ["query", "maxResults", "days", "category", "from", "to"],
   },
   search_semantic_scholar: {
     required: ["query"],
-    properties: ["query", "maxResults", "year", "fieldsOfStudy"],
+    properties: ["query", "maxResults", "year", "fieldsOfStudy", "from", "to"],
   },
   search_semantic_snippets: {
     required: ["query"],
@@ -143,7 +149,7 @@ const EXPECTED_SCHEMA_SUMMARY: Record<
   },
   search_iacr: {
     required: ["query"],
-    properties: ["query", "maxResults", "fetchDetails"],
+    properties: ["query", "maxResults", "fetchDetails", "from", "to"],
   },
   download_paper: {
     required: ["paperId", "platform"],
@@ -151,7 +157,7 @@ const EXPECTED_SCHEMA_SUMMARY: Record<
   },
   search_google_scholar: {
     required: ["query"],
-    properties: ["query", "maxResults", "yearLow", "yearHigh", "author"],
+    properties: ["query", "maxResults", "yearLow", "yearHigh", "author", "from", "to"],
   },
   get_paper_by_doi: {
     required: [],
@@ -182,6 +188,8 @@ const EXPECTED_SCHEMA_SUMMARY: Record<
       "author",
       "journal",
       "openAccess",
+      "from",
+      "to",
     ],
   },
   search_springer: {
@@ -195,6 +203,8 @@ const EXPECTED_SCHEMA_SUMMARY: Record<
       "subject",
       "openAccess",
       "type",
+      "from",
+      "to",
     ],
   },
   search_scopus: {
@@ -209,6 +219,8 @@ const EXPECTED_SCHEMA_SUMMARY: Record<
       "subject",
       "openAccess",
       "documentType",
+      "from",
+      "to",
     ],
   },
   search_crossref: {
@@ -220,31 +232,34 @@ const EXPECTED_SCHEMA_SUMMARY: Record<
       "author",
       "sortBy",
       "sortOrder",
+      "journal",
+      "from",
+      "to",
     ],
   },
   search_openalex: {
     required: ["query"],
-    properties: ["query", "maxResults", "year"],
+    properties: ["query", "maxResults", "year", "author", "journal", "from", "to"],
   },
   search_unpaywall: {
     required: ["query"],
-    properties: ["query", "maxResults"],
+    properties: ["query", "maxResults", "from", "to"],
   },
   search_pmc: {
     required: ["query"],
-    properties: ["query", "maxResults", "year"],
+    properties: ["query", "maxResults", "year", "author", "journal", "from", "to"],
   },
   search_europepmc: {
     required: ["query"],
-    properties: ["query", "maxResults", "year"],
+    properties: ["query", "maxResults", "year", "author", "journal", "from", "to"],
   },
   search_core: {
     required: ["query"],
-    properties: ["query", "maxResults", "year"],
+    properties: ["query", "maxResults", "year", "from", "to"],
   },
   search_openaire: {
     required: ["query"],
-    properties: ["query", "maxResults", "year"],
+    properties: ["query", "maxResults", "year", "from", "to"],
   },
   download_with_fallback: {
     required: ["source", "paperId"],
@@ -279,6 +294,8 @@ const EXPECTED_SCHEMA_SUMMARY: Record<
       "startRecord",
       "sortBy",
       "sortOrder",
+      "from",
+      "to",
     ],
   },
   search_ieee: {
@@ -294,6 +311,8 @@ const EXPECTED_SCHEMA_SUMMARY: Record<
       "startRecord",
       "sortBy",
       "sortOrder",
+      "from",
+      "to",
     ],
   },
   search_acm: {
@@ -309,6 +328,8 @@ const EXPECTED_SCHEMA_SUMMARY: Record<
       "startRecord",
       "sortBy",
       "sortOrder",
+      "from",
+      "to",
     ],
   },
   search_usenix: {
@@ -324,6 +345,8 @@ const EXPECTED_SCHEMA_SUMMARY: Record<
       "startRecord",
       "sortBy",
       "sortOrder",
+      "from",
+      "to",
     ],
   },
   search_openreview: {
@@ -339,6 +362,8 @@ const EXPECTED_SCHEMA_SUMMARY: Record<
       "startRecord",
       "sortBy",
       "sortOrder",
+      "from",
+      "to",
     ],
   },
   search_springerlink: {
@@ -354,6 +379,8 @@ const EXPECTED_SCHEMA_SUMMARY: Record<
       "startRecord",
       "sortBy",
       "sortOrder",
+      "from",
+      "to",
     ],
   },
   zotero_items: {

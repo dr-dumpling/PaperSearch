@@ -37,6 +37,8 @@ interface UnpaywallRecord {
   oa_status?: string;
   journal_name?: string;
   publisher?: string;
+  /** Crossref's type of it: journal-article, posted-content, book-chapter, … */
+  genre?: string;
 }
 
 export class UnpaywallSearcher extends PaperSource {
@@ -76,7 +78,10 @@ export class UnpaywallSearcher extends PaperSource {
 
   async search(query: string, _options: SearchOptions = {}): Promise<Paper[]> {
     const doi = this.extractDoi(query);
-    if (!doi || !this.email) return [];
+    // Said, not an empty list (2026-12-12): words were never searched, and Unpaywall retired its search by title on
+    // 2026-09-18.
+    if (!doi) throw new Error('unpaywall: it looks a paper up by its DOI and has no search by words (retired on 2026-09-18); give a DOI, or search OpenAlex');
+    if (!this.email) throw new Error('unpaywall: an email address is needed to look up a DOI (UNPAYWALL_EMAIL)');
 
     const paper = await this.getPaperByDoi(doi);
     return paper ? [paper] : [];
@@ -162,6 +167,7 @@ export class UnpaywallSearcher extends PaperSource {
       url: best.url || record.doi_url || `https://doi.org/${doi}`,
       source: 'unpaywall',
       journal: record.journal_name || '',
+      publicationTypes: record.genre ? [record.genre] : [],
       extra: {
         isOpenAccess: Boolean(record.is_oa),
         oaStatus: record.oa_status || '',

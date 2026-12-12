@@ -7,12 +7,12 @@
  * Documentation: https://api.crossref.org/
  */
 import axios from 'axios';
-import { PaperFactory } from '../models/Paper.js';
-import { PaperSource, yearRange, hasAuthor, withSearchInfo, relevancePool, orderPool } from './PaperSource.js';
+import { PaperFactory, partialDate } from '../models/Paper.js';
+import { PaperSource, yearRange, dayRange, hasAuthor, hasJournal, withSearchInfo, relevancePool, orderPool } from './PaperSource.js';
 import { sanitizeDoi, withTimeout } from '../infrastructure/security/SecurityUtils.js';
 import { API_ENDPOINTS, DEFAULT_MAILTO, TIMEOUTS, USER_AGENT } from '../config/constants.js';
 import { logDebug } from '../utils/Logger.js';
-import { plainText } from '../utils/plainText.js';
+import { plainText } from '../models/plainText.js';
 import { withCrossref } from './crossrefShared.js';
 import { ErrorHandler } from '../infrastructure/http/ErrorHandler.js';
 import { RequestCache } from '../infrastructure/cache/RequestCache.js';
@@ -70,7 +70,7 @@ export class CrossrefSearcher extends PaperSource {
             fullText: false,
             citations: true,
             requiresApiKey: false,
-            supportedOptions: ['maxResults', 'year', 'author', 'sortBy', 'sortOrder']
+            supportedOptions: ['maxResults', 'year', 'author', 'journal', 'sortBy', 'sortOrder']
         };
     }
     /**
@@ -108,19 +108,29 @@ export class CrossrefSearcher extends PaperSource {
         const wanted = ordered ? relevancePool(maxResults) : maxResults;
         // An author is a field query, which only weighs the ranking: the papers without that author are
         // left out below, so more rows are asked for (the filter was not sent before 2026-12-07).
-        const rows = options.author ? Math.min(Math.max(wanted * 3, 50), 1000) : wanted;
+        // A journal is a field query too (`query.container-title`): records of other journals are left out below.
+        const rows = options.author || options.journal ? Math.min(Math.max(wanted * 3, 50), 1000) : wanted;
         const params = {
-            query,
+            // Without words, the journal or the author alone (2026-12-12).
+            ...(query.trim() ? { query } : {}),
             rows,
             mailto: this.mailto,
             ...(options.author ? { 'query.author': options.author } : {}),
+            ...(options.journal ? { 'query.container-title': options.journal } : {}),
             sort: 'relevance',
             order: !ordered && options.sortOrder === 'asc' ? 'asc' : 'desc'
         };
         // Build filters: the caller's, the years, and the record types that are papers.
         const filters = [...extraFilters];
-        // Year filter
-        if (options.year) {
+        // A date window (with the years, one range): Crossref's pub-date is the earliest of print and online.
+        const days = options.dateFrom || options.dateTo ? dayRange(options) : undefined;
+        if (days) {
+            if (days.from)
+                filters.push(`from-pub-date:${days.from}`);
+            if (days.to)
+                filters.push(`until-pub-date:${days.to}`);
+        }
+        else if (options.year) {
             // One year is that year only (it used to mean "from that year on"); `2018-` is open-ended.
             const years = yearRange(options.year);
             if (years) {
@@ -158,7 +168,8 @@ export class CrossrefSearcher extends PaperSource {
                 listed += items.length;
                 for (const paper of this.parseSearchResponse(response.data)) {
                     const key = (paper.doi || paper.paperId).toLowerCase();
-                    if (seen.has(key) || !hasAuthor(paper.authors, options.author))
+                    if (seen.has(key) || !hasAuthor(paper.authors, options.author)
+                        || !hasJournal([paper.journal, paper.extra?.journalAbbreviation], options.journal))
                         continue;
                     seen.add(key);
                     kept.push(paper);
@@ -171,7 +182,8 @@ export class CrossrefSearcher extends PaperSource {
                 ...(total !== undefined ? { hits: total } : {}),
                 ...(ordered ? { pool: found.length } : {}),
                 // Fewer than asked for because records were left out, not because Crossref had no more.
-                ...(found.length < maxResults && listed > found.length ? { listed } : {})
+                ...(found.length < maxResults && listed > found.length
+                    ? { listed, ...(options.journal ? { listedMatch: `${options.author ? 'by the author and ' : ''}in the journal asked for` } : {}) } : {})
             });
             // Cache results
             this.cache.set(cacheKey, papers);
@@ -334,14 +346,8 @@ export class CrossrefSearcher extends PaperSource {
                 const dateParts = dateData['date-parts'][0];
                 if (dateParts.length > 0 && typeof dateParts[0] === 'number') {
                     year = dateParts[0];
-                    const month = dateParts[1] || 1;
-                    const day = dateParts[2] || 1;
-                    try {
-                        publishedDate = new Date(Date.UTC(year, month - 1, day)); // UTC: no slip into the day before
-                    }
-                    catch {
-                        // Ignore date parsing errors
-                    }
+                    // UTC: no slip into the day before; a year or a month alone stays one (SSRN's are years).
+                    publishedDate = partialDate(year, dateParts[1], dateParts[2]);
                 }
             }
             // Extract journal name
@@ -377,6 +383,8 @@ export class CrossrefSearcher extends PaperSource {
                 issue: issue,
                 pages: pages,
                 citationCount: citationCount,
+                // journal-article is a paper, a news item or an editorial alike: its kind stays unknown (articleKind).
+                publicationTypes: docType ? [docType] : [],
                 extra: {
                     publisher: publisher,
                     type: docType,

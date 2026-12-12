@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { PaperFactory } from '../models/Paper.js';
-import { PaperSource } from './PaperSource.js';
+import { PaperSource, calendarDate, withSearchInfo, yearRange } from './PaperSource.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
 import { ErrorHandler } from '../infrastructure/http/ErrorHandler.js';
 export class OpenReviewSearcher extends PaperSource {
@@ -34,11 +34,16 @@ export class OpenReviewSearcher extends PaperSource {
                 limit: options.year || options.author || options.journal || options.venue ? 100 : Math.min(options.maxResults || 10, 100)
             };
             const response = await ErrorHandler.retryWithBackoff(() => this.client.get('/notes/search', { params }), { context: 'OpenReview note search' });
-            return (response.data.notes || [])
+            const maxResults = options.maxResults || 10;
+            const listed = (response.data.notes || [])
                 .map(note => this.parseNote(note))
-                .filter((paper) => Boolean(paper))
-                .filter(paper => this.matchesOptions(paper, options))
-                .slice(0, options.maxResults || 10);
+                .filter((paper) => Boolean(paper));
+            const papers = listed.filter(paper => this.matchesOptions(paper, options)).slice(0, maxResults);
+            // Fewer than asked for because records were left out here: how many it listed, and by what (as OSF says it;
+            // OpenReview said "nothing found" after none of its 100 was by the author, 2026-12-12).
+            return withSearchInfo(papers, papers.length < maxResults && listed.length > papers.length
+                ? { listed: listed.length, ...(OpenReviewSearcher.checkedFor(options) ? { listedMatch: OpenReviewSearcher.checkedFor(options) } : {}) }
+                : {});
         }
         catch (error) {
             this.handleHttpError(error, 'search');
@@ -63,7 +68,8 @@ export class OpenReviewSearcher extends PaperSource {
         const htmlValue = this.asString(this.contentValue(content, 'html'));
         const doi = this.extractDoi(htmlValue) || this.extractDoi(this.asString(this.contentValue(content, 'doi')));
         const timestamp = note.pdate || note.cdate || note.tcdate || note.tmdate;
-        const publishedDate = timestamp ? new Date(timestamp) : null;
+        // The day (UTC) it was published or posted, as every source gives a date: not its time of day.
+        const publishedDate = timestamp ? calendarDate(new Date(timestamp).toISOString().slice(0, 10)) : null;
         const year = publishedDate?.getUTCFullYear();
         const url = note.forum || note.id ? `https://openreview.net/forum?id=${note.forum || note.id}` : htmlValue;
         return PaperFactory.create({
@@ -98,13 +104,23 @@ export class OpenReviewSearcher extends PaperSource {
             return false;
         return true;
     }
+    /** `2020`, `2018-2022`, and `2018-` from 2018 on (it was 2018 alone). */
     yearMatches(year, filter) {
-        const match = filter.match(/^(\d{4})(?:-(\d{4})?)?$/);
-        if (!match)
+        const range = yearRange(filter);
+        if (!range)
             return true;
-        const start = Number(match[1]);
-        const end = match[2] ? Number(match[2]) : start;
-        return year >= start && year <= end;
+        return year >= range[0] && (range[1] === undefined || year <= range[1]);
+    }
+    /**
+     * What the records it listed were checked for here, besides the author alone (which the report says itself):
+     * `by the author and at the venue asked for`, `in the years asked for`.
+     */
+    static checkedFor(options) {
+        const parts = [options.author && 'by the author', options.year && 'in the years', (options.venue || options.journal) && 'at the venue']
+            .filter(Boolean);
+        if (!parts.length || (parts.length === 1 && options.author))
+            return undefined;
+        return `${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]} asked for`;
     }
     contentValue(content, key) {
         const value = content[key];

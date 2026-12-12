@@ -1,6 +1,6 @@
 {
   "name": "papersearch",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "description": "PaperSearch: search papers, check journals, trace citations, download full texts and supplements, and save them to Zotero, from one sentence to your AI.",
   "main": "dist/cli.js",
   "type": "module",
@@ -8,6 +8,11 @@
   "paperSearch": {
     "proFeatures": false,
     "releaseSummaries": {
+      "0.9.4": {
+        "zh": "本版检索新增日期范围、按期刊或作者列出文章和文献类型，并修复学校订阅下载中大 PDF 超时、浏览器中途退出和知网验证无提醒的问题。",
+        "zh-Hant": "本版檢索新增日期範圍、按期刊或作者列出文章和文獻類型，並修復學校訂閱下載中大 PDF 超時、瀏覽器中途退出和知網驗證無提醒的問題。",
+        "en": "This release adds date ranges, journal or author listings and paper types to search, and fixes large PDFs timing out, the browser quitting mid-batch and missing CNKI verification prompts in school subscription downloads."
+      },
       "0.9.3": {
         "zh": "本版修复在 AI 工具的沙箱里学校订阅下载起不来，以及同时下载时浏览器退出后连续报“原因不明”的问题。",
         "zh-Hant": "本版修復在 AI 工具的沙箱裡學校訂閱下載起不來，以及同時下載時瀏覽器退出後連續報「原因不明」的問題。",
@@ -52,11 +57,6 @@
         "zh": "本版新增批量并行下载：同一个下载浏览器里多篇同时下载，学校只登录一次。",
         "zh-Hant": "本版新增批次平行下載：同一個下載瀏覽器裡多篇同時下載，學校只登入一次。",
         "en": "This release adds parallel batch downloads: several papers download at once in one download browser, with a single school sign-in."
-      },
-      "0.8.0": {
-        "zh": "本版新增 YesCaptcha 图片验证识别和“失败后自动重试”开关，提高学校订阅下载的成功率和失败原因的准确性，并提供六种语言的文档。",
-        "zh-Hant": "本版新增 YesCaptcha 圖片驗證識別和「失敗後自動重試」開關，提高學校訂閱下載的成功率和失敗原因的準確性，並提供六種語言的文檔。",
-        "en": "This release adds YesCaptcha recognition of picture verifications and an Auto-retry failures switch, makes school subscription downloads succeed more often with more accurate failure reasons, and offers the documentation in six languages."
       }
     }
   },

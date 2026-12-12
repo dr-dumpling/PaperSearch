@@ -45,6 +45,8 @@ const CLASS_OF_CODE = {
     login_page_closed: "user_side",
     browser_closed: "user_side",
     profile_busy: "user_side",
+    // The batch's later papers once the profile stayed held: not tried, left for 接着下.
+    profile_busy_untried: "user_side",
     browser_busy: "user_side",
     // A Markdown missing figures, not kept, as the institutional download, which reads the
     // page, never ran (2026-11-16).
@@ -122,6 +124,10 @@ const CLASS_OF_CODE = {
     // An article open to all that its site gives as a web page only: nothing on its page names a PDF
     // (CAA Reviews, 2026-11-24).
     pdf_not_offered: "external",
+    // A large PDF that had begun to come when the time ran out: the line's speed, tried again at the batch's end.
+    pdf_transfer_timeout: "external",
+    // The publisher's institution search listed nothing for the school's name (its site's search): tried again at the end.
+    institution_list_not_shown: "external",
     // An open-access address that answered with a web page, not a verification page and not its PDF, whose
     // page declares no PDF either: a dead link's "not found" page, a record page, a viewer wrapping the PDF
     // (the open stages, 2026-12-07; called a challenge page until then). The site's, as pdf_not_offered.

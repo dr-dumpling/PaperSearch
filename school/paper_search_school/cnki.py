@@ -30,6 +30,7 @@ from .engine.batch import DownloadResult, PublisherBatchDownloader
 from .engine.batch_common import _is_browser_error, open_page, settle
 from .engine.waits.navigation import Navigation
 from .engine.waits.verification import VerificationWaits
+from .ui import progress_reporter
 from .utils.log import get_logger
 
 log = get_logger()
@@ -49,6 +50,8 @@ KIND_MISSING = "cnki_kind_missing"
 OVERSEAS = "cnki_overseas_site"
 #: The 专业检索 page had no 出版年度 boxes for the years asked for.
 DATE_BOXES_MISSING = "cnki_date_boxes_missing"
+# How long the 出版年度 boxes are waited for on the 专业检索 page.
+DATE_BOXES_WAIT_MS = 6_000
 #: A combined search's conditions, years or degree it cannot take (pages.expert_expression).
 BAD_CONDITIONS = "cnki_bad_conditions"
 
@@ -195,7 +198,7 @@ class CnkiDownloader(PublisherBatchDownloader):
 
     def search(self, page: Any, result: DownloadResult, query: str, *, field: str = "SU", pages_wanted: int = 1,
                records: bool = True, kind: str = "all", expression: str = "", years: tuple[int, int] = (0, 0),
-               degree: str = "") -> dict[str, Any] | None:
+               degree: str = "", report_pages: bool = False) -> dict[str, Any] | None:
         """CNKI's search for ``query`` in ``field`` (pages.FIELDS), or for an ``expression`` (pages.expert_expression) on
         its 专业检索 page, ``years`` (from, to; 0 = open) in its 出版年度 boxes; ``pages_wanted`` results pages of 20:
         their rows and, with ``records``, each row's record from the export API. ``kind`` (pages.KINDS) keeps to one kind
@@ -219,7 +222,10 @@ class CnkiDownloader(PublisherBatchDownloader):
             found.update(expression=expression, **({"years": list(years)} if any(years) else {}))
         if degree in pages.DEGREES:
             found["degree"] = degree
-        for number in range(1, max(1, min(int(pages_wanted), MAX_PAGES)) + 1):
+        last = max(1, min(int(pages_wanted), MAX_PAGES))
+        for number in range(1, last + 1):
+            if report_pages:
+                progress_reporter.update(phase=f"知网检索第 {number}/{last} 页")
             data = page.evaluate(pages.ROWS_JS)
             found.setdefault("total", pages.total_of(data.get("total")))
             rows = [r for r in data.get("rows") or () if isinstance(r, dict)]
@@ -233,10 +239,34 @@ class CnkiDownloader(PublisherBatchDownloader):
                                            f"{len(found['rows'])} of {found.get('total')}")
         return found
 
-    def _search_on_search_page(self, page: Any, result: DownloadResult, query: str, field: str) -> bool:
-        open_page(page, pages.SEARCH_PAGE, timeout_ms=60_000)
+    def _open_form(self, page: Any, result: DownloadResult, url: str) -> bool:
+        """A search page of CNKI's opened and its verification passed; after one, opened again clean: the page the
+        verification returns to (``…&captchaId=…``) lacked the 专业检索 page's year boxes, and the search ended as
+        cnki_date_boxes_missing right after the user passed the slider (WorkBuddy, 2026-12-12)."""
+        open_page(page, url, timeout_ms=60_000)
         settle(page, 3_000)
+        verified = self.webpage.kinds.is_challenge_page(page) is True
         if not self._passed_verification(page, result):
+            return False
+        if verified or "captchaid=" in str(page.url).lower():
+            self.article.events.event(result, "cnki_form_reopened", f"after the verification: {str(page.url)[:120]}")
+            open_page(page, url, timeout_ms=60_000)
+            settle(page, 3_000)
+            return self._passed_verification(page, result)
+        return True
+
+    def _date_boxes_shown(self, page: Any) -> bool:
+        """The 出版年度 boxes there, waited for a few seconds (drawn after the expression box)."""
+        try:
+            page.locator(pages.DATE_BOXES[0]).first.wait_for(state="attached", timeout=DATE_BOXES_WAIT_MS)
+            return True
+        except Exception as exc:
+            if not _is_browser_error(exc):
+                raise
+            return False
+
+    def _search_on_search_page(self, page: Any, result: DownloadResult, query: str, field: str) -> bool:
+        if not self._open_form(page, result, pages.SEARCH_PAGE):
             return False
         box = page.locator(pages.SEARCH_INPUT).first
         box.wait_for(state="visible", timeout=20_000)
@@ -251,13 +281,16 @@ class CnkiDownloader(PublisherBatchDownloader):
         """The expression in the 专业检索 box, the years in its 出版年度 boxes, then its search button. False on a
         verification not passed, or (``DATE_BOXES_MISSING``) a page without its year boxes: years asked for are never
         left out unsaid."""
-        open_page(page, pages.EXPERT_PAGE, timeout_ms=60_000)
-        settle(page, 3_000)
-        if not self._passed_verification(page, result):
-            return False
-        box = page.locator(pages.EXPERT_INPUT).first
-        box.wait_for(state="visible", timeout=20_000)
-        box.fill(expression)
+        # The year boxes waited for, and the page opened once more without them, before they are said missing.
+        for attempt in (1, 2):
+            if not self._open_form(page, result, pages.EXPERT_PAGE):
+                return False
+            box = page.locator(pages.EXPERT_INPUT).first
+            box.wait_for(state="visible", timeout=20_000)
+            box.fill(expression)
+            if not any(years) or self._date_boxes_shown(page):
+                break
+            self.article.events.event(result, "cnki_date_boxes_waited", f"attempt {attempt}: {str(page.url)[:120]}")
         dates = (f"{years[0]}-01-01" if years[0] else "", f"{years[1]}-12-31" if years[1] else "")
         for selector, value in zip(pages.DATE_BOXES, dates):
             if value and page.evaluate(pages.DATE_SET_JS, [selector, value]) is not True:
@@ -400,6 +433,20 @@ class CnkiDownloader(PublisherBatchDownloader):
         return result
 
 
+# A search that ended on CNKI's verification, not passed (its wait asked the user, as a download's does).
+VERIFICATION_NOT_PASSED = "cnki_verification_not_passed"
+
+
+def _still_verifying(downloader: Any, page: Any) -> bool:
+    """The page is still CNKI's verification (its slider, its own check page)."""
+    try:
+        return bool(downloader.webpage.kinds.is_challenge_page(page))
+    except Exception as exc:
+        if not _is_browser_error(exc):
+            raise
+        return False
+
+
 def search(query: str, *, field: str = "SU", pages_wanted: int = 1, config: dict | None = None,
            diagnostics_dir: str | None = None, kind: str = "all", conditions: Any = None, year_from: int = 0,
            year_to: int = 0, degree: str = "") -> dict[str, Any]:
@@ -444,13 +491,20 @@ def search(query: str, *, field: str = "SU", pages_wanted: int = 1, config: dict
     run_dir.mkdir(parents=True, exist_ok=True)
     downloader = CnkiDownloader(config, require_interactive_browser=True)
     batch = active_batch.get() if supports("batch_window", config) else None
+    # The search in the progress window, as a download is (its own task, none of a batch's running): what it searches,
+    # page by page, and a verification on the way asks the user there (需要你操作), as for a download. A search ran
+    # with no window, and CNKI's slider stood unseen in the browser (WorkBuddy, 2026-12-12).
+    shown = batch is None and not progress_reporter.batch_id()
+    said = (query or expression)[:60]
+    if shown:
+        progress_reporter.start_task("知网检索", total=1, current=said, phase="正在打开知网")
     context = batch.open(downloader) if batch is not None else downloader.browser_session.launch_context()
     page = batch.page if batch is not None else context.new_page()
     result = downloader._start(page, run_dir)
     try:
         downloader.waits.navigation.warm_session(page, result)
         found = downloader.search(page, result, query, field=field, pages_wanted=pages_wanted, kind=kind,
-                                  expression=expression, years=years, degree=degree)
+                                  expression=expression, years=years, degree=degree, report_pages=shown)
         if found is None:
             downloader.webpage.access.write_diagnostic(page, result, run_dir)
     except Exception as exc:
@@ -459,11 +513,17 @@ def search(query: str, *, field: str = "SU", pages_wanted: int = 1, config: dict
         found = None
         result.reason = result.reason or f"browser_error: {type(exc).__name__}"
     finally:
+        if found is None and not result.reason and _still_verifying(downloader, page):
+            # Ended on CNKI's verification, not passed: said so, not an empty search.
+            result.reason = VERIFICATION_NOT_PASSED
         if batch is None:
             try:
                 context.close()
             except Exception:
                 pass
+        if shown:
+            progress_reporter.advance(found is not None, current=said, phase="知网检索完成" if found is not None else "知网检索未完成")
+            progress_reporter.finish()
     if found is None:
         return {"success": False, "query": query, "reason": result.reason or result.state or "cnki_search_failed",
                 "events": [f"{e['state']}: {e.get('detail', '')}"[:200] for e in result.events[-8:]]}

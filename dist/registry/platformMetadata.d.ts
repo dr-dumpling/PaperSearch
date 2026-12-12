@@ -58,6 +58,18 @@ export interface PlatformMetadata {
      * 2026-12-07. A source asked for one it does not take keeps its `listOrder`, and the report says so.
      */
     sorts?: ('date' | 'citations')[];
+    /**
+     * `days`: the source searches a date window (`--from`/`--to`) by its days itself, so papers in it are not crowded out
+     * by others. Without it, a source that takes `year` is searched in the window's years, and one that does not is
+     * not narrowed at all; either way the days are checked on what it gives, and its line says so (2026-12-12). `none`:
+     * it takes `year` but checks it on the records it fetched (OpenReview), so it cannot search by date either.
+     */
+    dateWindow?: 'days' | 'none';
+    /**
+     * What the source can search by without search words (a journal's or an author's papers, 2026-12-12). A search with no
+     * words is not sent to a source that cannot take its journal or author alone; its line says it needs search words.
+     */
+    withoutWords?: ('journal' | 'author')[];
 }
 export declare const PLATFORM_METADATA: PlatformMetadata[];
 export declare const SEARCH_PLATFORM_VALUES: string[];

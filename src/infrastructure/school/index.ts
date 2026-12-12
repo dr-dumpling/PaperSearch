@@ -25,7 +25,7 @@ export {
 
 export { blockedBySite, blockedUntriedDetails, type BlockedUntried, CHALLENGE_TYPE_LABELS, CHROME_BLOCKED_HINT, CHROME_SANDBOX_BLOCKED,
   schoolAttemptDetails, schoolShortReason, stoppedNote,
-  schoolReasonDetail, schoolReasonWithDetail, supplementShortReason, unrecognisedVerification } from "./SchoolAttempt.js";
+  schoolReasonDetail, schoolReasonWithDetail, supplementShortReason, transferReason, unrecognisedVerification } from "./SchoolAttempt.js";
 export { backendBaseEnvironment } from "./StdioRpcClient.js";
 export { autoSignInSchools } from "./savedSignIns.js";
 export { languageOf, systemLanguage, systemLocale, WINDOW_LANGUAGES, windowLanguage, type SystemProbe, type WindowLanguage } from "./windowLanguage.js";

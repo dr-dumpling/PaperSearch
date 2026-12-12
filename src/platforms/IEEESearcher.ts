@@ -1,5 +1,5 @@
 import axios, { AxiosInstance } from 'axios';
-import { Paper, PaperFactory } from '../models/Paper.js';
+import { Paper, PaperFactory, partialDate } from '../models/Paper.js';
 import { DownloadOptions, PaperSource, PlatformCapabilities, SearchOptions, yearRange } from './PaperSource.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
 import { ErrorHandler } from '../infrastructure/http/ErrorHandler.js';
@@ -142,7 +142,7 @@ export class IEEESearcher extends PaperSource {
         .filter(Boolean),
       abstract: this.cleanText(article.abstract || ''),
       doi,
-      publishedDate: year ? new Date(Date.UTC(year, 0, 1)) : null,
+      publishedDate: year ? partialDate(year) : null,
       pdfUrl: article.pdf_url || '',
       url: article.html_url || (doi ? `https://doi.org/${doi}` : ''),
       source: 'ieee',
@@ -153,6 +153,7 @@ export class IEEESearcher extends PaperSource {
       year,
       citationCount: Number(article.citing_paper_count) || 0,
       keywords: this.extractKeywords(article),
+      publicationTypes: article.content_type ? [article.content_type] : [],
       extra: {
         articleNumber,
         contentType: article.content_type || '',

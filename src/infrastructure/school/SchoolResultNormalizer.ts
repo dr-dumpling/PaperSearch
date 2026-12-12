@@ -241,6 +241,13 @@ function backendTrace(value: unknown, outputDir?: string, diagnosticsDir?: strin
   if (typeof artifacts.challenge_type === "string" && Object.hasOwn(CHALLENGE_TYPE_LABELS, artifacts.challenge_type)) {
     trace.challengeType = artifacts.challenge_type;
   }
+  const sizeMb = Number(artifacts.pdf_size_mb);
+  if (Number.isSafeInteger(sizeMb) && sizeMb > 0 && sizeMb <= 100_000) trace.pdfSizeMb = sizeMb;
+  // The page's own types where it has no PDF: page text, kept to words (articleType.ts's pageKind reads them).
+  if (typeof artifacts.page_kind === "string") {
+    const said = artifacts.page_kind.replace(/[^\p{L}\p{N} &;:.'/()-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+    if (said) trace.pageKind = said;
+  }
   if (typeof artifacts.challenge_host === "string" && artifacts.challenge_host.length <= 253
     && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(artifacts.challenge_host)) {
     trace.challengeHost = artifacts.challenge_host;

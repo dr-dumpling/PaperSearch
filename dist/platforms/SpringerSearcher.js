@@ -222,6 +222,7 @@ export class SpringerSearcher extends PaperSource {
                 volume: result.volume,
                 issue: result.number,
                 pages: pages,
+                publicationTypes: [...[].concat(result.genre ?? []), result.contentType || ''],
                 extra: {
                     isbn: result.isbn,
                     issn: result.issn,

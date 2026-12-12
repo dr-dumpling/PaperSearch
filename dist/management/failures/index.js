@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { classifyFailureCode, describeFailure, FAILURE_CLASSES, FAILURE_CLASS_LABELS, hostOf, pdfToCheck, } from "../../infrastructure/runlog/failureClass.js";
 import { picturesOf } from "../../infrastructure/runlog/RunLedger.js";
 import { CHALLENGE_TYPE_LABELS, CHROME_BLOCKED_HINT, CHROME_SANDBOX_BLOCKED, schoolReasonDetail, schoolShortReason, supplementShortReason } from "../../infrastructure/school/index.js";
+import { noPdfKind } from "../../models/articleType.js";
 /**
  * The codes of a paper the batch left untried while its publisher was paused (被网站拦截, 学校登录中途失效): its run
  * record has the school stage the batch gave it, no visit (batch.ts ``untried``).
@@ -79,6 +80,9 @@ export function selectFailures(root, query = {}, options = {}) {
                 site: hostOf(detail.final_url) || hostOf(detail.article_url) || "-", code,
                 ...(!part && typeof trace.challengeType === "string" && Object.hasOwn(CHALLENGE_TYPE_LABELS, trace.challengeType)
                     ? { challengeType: trace.challengeType } : {}),
+                ...(!part && code === "pdf_transfer_timeout" && typeof trace.pdfSizeMb === "number" ? { kind: `${trace.pdfSizeMb} MB` } : {}),
+                ...(!part && code === "pdf_not_offered" && noPdfKind(typeof trace.pageKind === "string" ? trace.pageKind : undefined, typeof item.articleType === "string" ? item.articleType : undefined)
+                    ? { kind: noPdfKind(typeof trace.pageKind === "string" ? trace.pageKind : undefined, typeof item.articleType === "string" ? item.articleType : undefined).label } : {}),
                 ...(part ? { part } : {}),
                 ...(paperSaved ? { paperSaved: true } : {}),
                 ...(typeof diagnostic === "string" && diagnostic ? { diagnostic } : {}),
@@ -106,8 +110,8 @@ export function summarizeFailures(root, query = {}) {
     const shortfalls = new Map();
     let failed = 0;
     for (const paper of papers) {
-        const { failureClass, publisher, site, code, challengeType } = paper;
-        const key = [failureClass, publisher, site, code, challengeType ?? ""].join("\u0000");
+        const { failureClass, publisher, site, code, challengeType, kind } = paper;
+        const key = [failureClass, publisher, site, code, challengeType ?? "", kind ?? ""].join("\u0000");
         const entry = { doi: paper.doi, runId: paper.runId,
             ...(paper.evidence ? { evidence: paper.evidence } : {}),
             ...(paper.stoppedAt ? { stoppedAt: paper.stoppedAt } : {}),
@@ -129,7 +133,7 @@ export function summarizeFailures(root, query = {}) {
         failed += 1;
         classes[failureClass] += 1;
         const group = groups.get(key) ?? { failureClass, publisher, site, code,
-            ...(challengeType ? { challengeType } : {}), count: 0, items: [] };
+            ...(challengeType ? { challengeType } : {}), ...(kind ? { kind } : {}), count: 0, items: [] };
         group.count += 1;
         if (!group.evidence && paper.evidence)
             group.evidence = paper.evidence;
@@ -204,7 +208,7 @@ export function renderFailuresText(summary, options = {}) {
             continue;
         lines.push("", `${FAILURE_CLASS_LABELS[failureClass]}  ${summary.classes[failureClass]}`);
         for (const group of groups) {
-            const kind = group.challengeType ? ` · ${CHALLENGE_TYPE_LABELS[group.challengeType]}` : "";
+            const kind = group.challengeType ? ` · ${CHALLENGE_TYPE_LABELS[group.challengeType]}` : group.kind ? ` · ${group.kind}` : "";
             lines.push(`  ${group.publisher} · ${group.site} · ${group.code}${kind}  ${group.count}`);
             if (failureClass === "no_access" && group.evidence)
                 lines.push(`    依据：${group.evidence}`);

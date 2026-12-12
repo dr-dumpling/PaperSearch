@@ -21,7 +21,8 @@ import { resolveRunLogRoot } from "../../../infrastructure/runlog/RunLedger.js";
 import { RUN_FOLDER } from "../../../infrastructure/runlog/runFolder.js";
 import { markdownDoubt, markdownMissing } from "../content/markdown/shortfall.js";
 import { latestPapers } from "./resume.js";
-import { schoolReasonDetail, schoolReasonWithDetail, schoolShortReason, supplementShortReason } from "../../../infrastructure/school/index.js";
+import { schoolReasonDetail, schoolReasonWithDetail, schoolShortReason, supplementShortReason, transferReason } from "../../../infrastructure/school/index.js";
+import { noPdfKind, withKind } from "../../../models/articleType.js";
 export const INDEX_FILE = "article_index.csv";
 /** The list is written again after this many papers. */
 const INDEX_EVERY = 25;
@@ -185,6 +186,10 @@ function stoppedReason(paper) {
  * for the site, or none listed), its Markdown's reason (a paper of a batch of the files and the Markdown, wintest44).
  */
 function failedReason(paper) {
+    if (paper.reason === "pdf_transfer_timeout")
+        return transferReason(paper.pdfSizeMb);
+    if (paper.reason === "pdf_not_offered")
+        return withKind(schoolReasonWithDetail(paper.reason), noPdfKind(paper.pageKind, paper.articleType));
     if (paper.reason)
         return schoolReasonWithDetail(paper.reason, paper.reason);
     const markdown = paper.markdown;

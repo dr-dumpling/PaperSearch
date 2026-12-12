@@ -21,6 +21,7 @@ import { networkReachable } from "./networkLoss.js";
 import { downloadPerItem } from "./perItemBatch.js";
 import { downloadSerialBatch } from "./serialBatch.js";
 import { downloadTwoPhase } from "./twoPhase/run.js";
+import { withoutKind } from "../../../models/articleType.js";
 
 /**
  * One item of a caller's own serial batch: reported with the batch's totals after it, wherever it came from, so the
@@ -105,7 +106,10 @@ export async function downloadBatch(
     const failed = failedAs(item, result.content);
     if (!failed) continue;
     const byReason = reasons.get(failed.cls) ?? new Map<string, number>();
-    byReason.set(failed.reason, (byReason.get(failed.reason) ?? 0) + 1);
+    // Papers without a PDF counted together, whatever their kind (网站没有 PDF（新闻） in the lists).
+    // A slow large PDF counted together whatever its size (PDF 很大（69 MB），传输超时 in the lists).
+    const counted = withoutKind(failed.reason).replace(/^PDF 很大（\d+ MB），传输超时$/, "PDF 很大传输超时");
+    byReason.set(counted, (byReason.get(counted) ?? 0) + 1);
     reasons.set(failed.cls, byReason);
   }
   const byClass = Object.entries(result.failureClasses ?? {})

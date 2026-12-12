@@ -63,6 +63,8 @@ export async function handleSearchCnki(
       ? " The combined search's conditions, years or degree could not be used: see detail, fix them and search again."
       : outcome.reason === "cnki_verification_repeated"
       ? " CNKI asked for a verification twice within ten minutes: stopped so that CNKI does not block the school's network; try again after ten minutes or more."
+      : outcome.reason === "cnki_verification_not_passed"
+      ? " CNKI's verification (its slider or check page) was not passed within the wait: the progress window asked the user; complete it in the download browser and search again, or try later."
       : outcome.reason === OVERSEAS ? ` ${OVERSEAS_ADVICE}`
       : outcome.reason === BROWSER_MISSING ? ` ${BROWSER_ADVICE}` : "";
     return failedResponse(`CNKI search did not finish: ${outcome.reason}.${why}\n\n${JSON.stringify(outcome, null, 2)}`);
@@ -86,10 +88,18 @@ export async function handleDownloadCnki(
     savePath?: string;
     folderName?: string;
     school?: string;
+    content?: string | string[];
   },
   searchers: Searchers,
   backend?: SchoolBackend,
 ) {
+  // CNKI gives a PDF only: anything else asked for is said, not refused (download_batch's content, 2026-12-12).
+  const asked = (Array.isArray(args.content) ? args.content : String(args.content ?? "").split(/[,\s]+/))
+    .map((kind) => kind.trim().toLowerCase()).filter(Boolean);
+  const notThere = asked.filter((kind) => !["pdf", "main"].includes(kind));
+  if (notThere.length) {
+    process.stderr.write(`[知网] 知网只提供 PDF，${notThere.join("、")} 没有下载（只下 PDF）\n`);
+  }
   if (!backend) return jsonTextResponse(`CNKI download unavailable. ${NO_EXTENSION}`);
   const items: DownloadBatchItem[] = args.items.map((item) => ({
     source: "cnki",

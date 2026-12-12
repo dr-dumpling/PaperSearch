@@ -7,7 +7,7 @@
  */
 
 import { Paper, PaperFactory } from '../models/Paper.js';
-import { SearchOptions, hasAuthor, withSearchInfo } from './PaperSource.js';
+import { SearchOptions, dayRange, hasAuthor, withSearchInfo } from './PaperSource.js';
 import { MetadataOnlySource } from './MetadataOnlySource.js';
 
 type Value = Array<{ '@value'?: string; '@id'?: string }>;
@@ -44,6 +44,37 @@ export class OSFPreprintsSearcher extends MetadataOnlySource {
     this.publisher = OSF_SERVERS[id];
   }
 
+  /**
+   * The months (`2025-03`) or the years a search is kept to, as SHARE's dateCreated filter takes them (at most 80):
+   * a date window's months, with the years one range (dayRange); the years alone without a window. A window was
+   * applied only to the top papers by relevance before (2026-12-12).
+   */
+  static createdIn(options: SearchOptions, today: string = new Date().toISOString().slice(0, 10)): string[] {
+    const days = dayRange(options);
+    if ((options.dateFrom || options.dateTo) && days.from) {
+      const end = days.to && days.to < today ? days.to : today;
+      const months: string[] = [];
+      let year = Number(days.from.slice(0, 4));
+      let month = Number(days.from.slice(5, 7));
+      while (months.length <= 80) {
+        const value = `${year}-${String(month).padStart(2, '0')}`;
+        if (value > end.slice(0, 7)) break;
+        months.push(value);
+        month += 1;
+        if (month > 12) {
+          month = 1;
+          year += 1;
+        }
+      }
+      if (months.length <= 80) return months;
+    }
+    const years = MetadataOnlySource.years(options.year)
+      ?? (days.from ? [Number(days.from.slice(0, 4)), Number((days.to ?? today).slice(0, 4))] as [number, number] : undefined);
+    const list: string[] = [];
+    for (let year = years?.[0] ?? 1; years && year <= years[1] && list.length < 80; year += 1) list.push(String(year));
+    return list;
+  }
+
   async search(query: string, options: SearchOptions = {}): Promise<Paper[]> {
     try {
       const maxResults = Math.min(options.maxResults || 10, 100);
@@ -56,12 +87,8 @@ export class OSFPreprintsSearcher extends MetadataOnlySource {
       };
       if (this.publisher) params['cardSearchFilter[publisher]'] = this.publisher;
       if (options.sortBy === 'date') params.sort = '-dateCreated';
-      const years = MetadataOnlySource.years(options.year);
-      if (years) {
-        const list: number[] = [];
-        for (let year = years[0]; year <= years[1] && list.length < 80; year += 1) list.push(year);
-        params['cardSearchFilter[dateCreated]'] = list.join(',');
-      }
+      const created = OSFPreprintsSearcher.createdIn(options);
+      if (created.length) params['cardSearchFilter[dateCreated]'] = created.join(',');
 
       const { data } = await this.getJson<any>('/index-card-search', params, 'OSF Preprints search');
       const hits = Number(data?.meta?.total);

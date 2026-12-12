@@ -27,7 +27,7 @@ from ..browser import watchdog
 from ..settings.entitlements import UserMarkedNoEntitlement, UserSkippedArticle, UserStoppedBatch
 from .batch_common import (ArticleNotYetPublished, DownloadResult, PaperRecord, PublisherAccessBlocked, PublisherContentError,
                            PdfFoundWhileWaiting, PublisherPlatformUnsupported, PublisherServerError, UserProvidedPdf, _block_state,
-                           _is_network_failure, browser_closed, page_operation, safe_name, settle)
+                           _is_network_failure, browser_closed, browser_gone, page_operation, safe_name, settle)
 from .login.login_flow import GENERIC_ENTRY_MISSING, NO_INSTITUTION_ENTRY
 
 # Why a school login that ended without the article ended, set by the login itself: kept as the
@@ -180,9 +180,10 @@ class ItemDownload:
             d.article.events.event(result, "publisher_unreachable", f"{str(exc).splitlines()[0][:300]} | {where}")
             d.webpage.access.write_diagnostic(page, result, run_dir)
             return result
-        if browser_closed(exc):
+        if browser_closed(exc) or browser_gone(page):
             # The user closed the download browser, or it quit: said as such, not
-            # as an unexplained error (Elsevier at the school's login page, 2026-11-09).
+            # as an unexplained error (Elsevier at the school's login page, 2026-11-09); whatever the error was when
+            # the browser is no longer there (a KeyError from the driver, 2026-12-12): the batch downloads it again.
             result.reason = result.state = "browser_closed"
             d.article.events.event(result, "browser_closed", f"{type(exc).__name__}: {str(exc)[:200]} | {where}")
             d.webpage.access.write_diagnostic(page, result, run_dir)
@@ -209,6 +210,7 @@ class ItemDownload:
         if d.article.settings.config.get("login_only"):
             return self._access_only()
         d.webpage.access.snapshot(page, result, "article access checked")
+        result.page_kind = self._page_types(page)
         # Whether this capture comes after the school's login, and its first attempt.
         signed_in, attempts_from = d.article.places.school_login_done(), len(result.pdf_attempts)
         pdf_bytes, pdf_url, ip_block = d.pdf_step.capture_pdf(page, record.doi, result)
@@ -228,6 +230,31 @@ class ItemDownload:
 
         self._fulltext_after_pdf_login(page, record.doi, result)
         return self._save_captured_pdf(page, record, result, run_dir, pdf_bytes, pdf_url)
+
+    # The page's own types: JSON-LD @type (the page's and its main entity's), dc.type, citation_article_type,
+    # prism.section, og:type. Nature's news items say "News", "Research Highlight", "Nature Video" (2026-12-12).
+    _PAGE_TYPES_JS = """() => {
+      const out = [];
+      const add = (v) => { if (typeof v === 'string' && v.trim()) out.push(v.trim()); else if (Array.isArray(v)) v.forEach(add); };
+      const walk = (o) => { if (!o || typeof o !== 'object') return; if (Array.isArray(o)) { o.forEach(walk); return; }
+        add(o['@type']); walk(o['@graph']); walk(o.mainEntity); };
+      for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
+        try { walk(JSON.parse(s.textContent || '')); } catch (e) {}
+      }
+      for (const name of ['dc.type', 'DC.type', 'citation_article_type', 'prism.section', 'og:type']) {
+        for (const m of document.querySelectorAll(`meta[name="${name}"], meta[property="${name}"]`)) add(m.content);
+      }
+      return [...new Set(out)].slice(0, 8).join('; ').slice(0, 200);
+    }"""
+
+    def _page_types(self, page: Any) -> str:
+        """The article page's own types (``_PAGE_TYPES_JS``), "" when they cannot be read."""
+        try:
+            return " ".join(str(page.evaluate(self._PAGE_TYPES_JS) or "").split())[:200]
+        except Exception as exc:
+            if exc is watchdog.interrupted:
+                raise  # the window's skip or stop
+            return ""
 
     def _access_only(self) -> DownloadResult:
         d, page, record, result = self.d, self.page, self.record, self.result
@@ -264,10 +291,13 @@ class ItemDownload:
         asked of a page that asks for a sign-in or a subscription before the school's login (wintest35: such a page,
         signed out, drew no "Download PDF" and ended as 网站没有 PDF, no school tried)."""
         d, page, result = self.d, self.page, self.result
-        if not d.adapter.page_offers_no_pdf(page):
+        missing = str(getattr(result, "_pdf_not_at_publisher", "") or "")
+        if not missing and not d.adapter.page_offers_no_pdf(page):
             return None
+        why = (f"the publisher's store has no file at the article's PDF address {missing[:160]}" if missing
+               else "the publisher's page type has no PDF")
         d.article.events.event(result, PDF_NOT_OFFERED, f"{str(getattr(page, 'url', '') or '')[:160]} | "
-                               f"{d.webpage.controls.title(page)[:80]} | the publisher's page type has no PDF{when}")
+                               f"{d.webpage.controls.title(page)[:80]} | {why}{when}")
         return self._ended(PDF_NOT_OFFERED)
 
     def after_pdf_missed(self, ip_block: str | None, signed_in: bool, attempts_from: int) -> DownloadResult | tuple[Any, Any]:
@@ -287,7 +317,8 @@ class ItemDownload:
                                if (result.reason == "institution_pdf_entitlement_missing"
                                    or d.webpage.access.institution_pdf_entitlement_missing(page)) else _block_state(ip_block))
         wall = d.waits.verification.pdf_step_login_required(result) or d.webpage.access.looks_logged_out(page)
-        ended = None if wall else self._page_type_without_pdf("")
+        # The publisher's store said its article PDF is not there: so for everyone, signed in or not.
+        ended = None if wall and not getattr(result, "_pdf_not_at_publisher", "") else self._page_type_without_pdf("")
         if ended is not None:
             return ended
         # The PDF was tried first (nothing said either way, or only the
@@ -368,7 +399,8 @@ class ItemDownload:
             return self._ended("institution_pdf_entitlement_missing"
                                if (result.reason == "institution_pdf_entitlement_missing"
                                    or d.webpage.access.institution_pdf_entitlement_missing(page)) else _block_state(ip_block))
-        ended = self._page_type_without_pdf(", signed in") if logged_in and not pdf_bytes else None
+        ended = (self._page_type_without_pdf(", signed in")
+                 if not pdf_bytes and (logged_in or getattr(result, "_pdf_not_at_publisher", "")) else None)
         if ended is not None:
             return ended
         block_reason = self._block_reason_after_login(page, result)

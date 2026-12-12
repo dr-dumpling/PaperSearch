@@ -333,6 +333,10 @@ export interface SchoolTrace {
   loginWaitPage?: string;
   /** The kind of the last verification page the paper waited on (a key of CHALLENGE_TYPE_LABELS). */
   challengeType?: string;
+  /** pdf_not_offered: the article page's own types (JSON-LD @type, dc.type, …: "Nature Video; WebPage"), for pageKind. */
+  pageKind?: string;
+  /** pdf_transfer_timeout: the PDF's size in whole MB. */
+  pdfSizeMb?: number;
   /** That page's site, a host name only: a verification the program does not know is named by it. */
   challengeHost?: string;
   /**

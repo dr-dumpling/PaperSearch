@@ -203,6 +203,36 @@ def browser_closed(exc: BaseException) -> bool:
             or "Target page, context or browser has been closed" in str(exc))
 
 
+def browser_gone(page: Any) -> bool:
+    """The browser under ``page`` is no longer there, whatever its last call raised: the page closed, gone from its
+    context, its browser disconnected, or a call to it fails at once. A browser killed while the article page opened
+    made the driver raise a KeyError, not its TargetClosedError, and the paper was said 原因不明 (mac59, 2026-12-12):
+    the browser is asked, not the exception's type."""
+    from ..browser import watchdog
+
+    if page is None:
+        return False
+    try:
+        pages = page.context.pages
+        browser = getattr(page.context, "browser", None)
+        if (page.is_closed() is True or (isinstance(pages, list) and page not in pages)
+                or (browser is not None and browser.is_connected() is False)):
+            return True
+    except Exception as exc:
+        if exc is watchdog.interrupted:
+            raise
+        return _is_browser_error(exc)  # its context or connection no longer there to ask
+    try:
+        with watchdog.call_limit(3):
+            page.evaluate("() => 1")
+        return False
+    except Exception as exc:
+        if exc is watchdog.interrupted:
+            raise
+        # The driver's own errors, and the KeyError it raised for a browser killed under a call.
+        return _is_browser_error(exc) or isinstance(exc, (KeyError, watchdog.CallAbandoned))
+
+
 def page_title(page: Any) -> str:
     """Read optional title text without consuming the whole page budget."""
     try:
@@ -412,6 +442,9 @@ class DownloadResult:
     #: The kind of the last verification page this item waited on (a key of
     #: ``browser.challenge.kinds.LABELS``), for the record (``Events.note_challenge_type``).
     challenge_type: str = ""
+    #: The article page's own types (JSON-LD @type, dc.type, citation_article_type, prism.section, og:type), read when
+    #: it was checked: an article ended as pdf_not_offered is said with its kind (PaperSearch's pageKind).
+    page_kind: str = ""
     #: How the browser of this item started: who held its profile, the wait for
     #: it, the launch's seconds, a relaunch (``BrowserSession.launch_context``).
     browser_start: dict[str, Any] = field(default_factory=dict)

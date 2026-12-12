@@ -5,7 +5,7 @@ import type {
   SchoolReadiness,
   SchoolToolDefinition,
 } from "./types.js";
-import { plainText } from "../../utils/plainText.js";
+import { plainText } from "../../models/plainText.js";
 
 const DOWNLOAD_TOOL = "school_download";
 const CACHE_CLEAR_TOOL = "school_cache_clear";

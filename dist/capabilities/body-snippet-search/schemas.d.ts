@@ -18,9 +18,9 @@ export declare const SearchSemanticSnippetsSchema: z.ZodObject<{
     venue?: string | string[] | undefined;
     fieldsOfStudy?: string | string[] | undefined;
     fields?: string | string[] | undefined;
+    publicationDateOrYear?: string | undefined;
     paperIds?: string | string[] | undefined;
     minCitationCount?: number | undefined;
-    publicationDateOrYear?: string | undefined;
 }, {
     query: string;
     year?: string | undefined;
@@ -29,9 +29,9 @@ export declare const SearchSemanticSnippetsSchema: z.ZodObject<{
     fieldsOfStudy?: string | string[] | undefined;
     limit?: number | undefined;
     fields?: string | string[] | undefined;
+    publicationDateOrYear?: string | undefined;
     paperIds?: string | string[] | undefined;
     minCitationCount?: number | undefined;
-    publicationDateOrYear?: string | undefined;
 }>;
 export declare const SearchSnippetsSchema: z.ZodObject<{
     query: z.ZodString;

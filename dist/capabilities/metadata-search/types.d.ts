@@ -10,10 +10,10 @@ export interface SourceSearchDetail {
      */
     hits_kind: 'exact' | 'ranked' | 'unknown';
     /**
-     * Which papers it took: by relevance, the newest, the most cited, the first posted since `since`
-     * (`oldest`), or in the source's own order.
+     * Which papers it took: by relevance, the newest, the most cited, the oldest or the least cited (`--sort-order asc`),
+     * the first posted since `since` (`oldest`), or in the source's own order.
      */
-    order?: 'relevance' | 'relevance-recent' | 'newest' | 'most-cited' | 'oldest' | 'unknown';
+    order?: 'relevance' | 'relevance-recent' | 'newest' | 'most-cited' | 'oldest-first' | 'least-cited' | 'oldest' | 'unknown';
     /** With `oldest`: the first day of the postings it listed. */
     since?: string;
     /** The source has more than it returned: `hits` is larger, or a list without a total came back full. */
@@ -27,8 +27,34 @@ export interface SourceSearchDetail {
      * papers, or not by the author asked for): how many records it listed in all.
      */
     listed?: number;
+    /** With `listed`: what its records were checked for, when not the author alone (`in the years asked for`). */
+    listed_match?: string;
     /** The newest or the most cited were chosen from its top `pool` papers by relevance. */
     pool?: number;
+    /**
+     * With a date window: the window (`2026-11-12 to 2026-12-12`), and the papers it took that were left out as
+     * first published outside it or as having no date (`returned` counts those kept).
+     */
+    date_window?: string;
+    outside_window?: number;
+    undated?: number;
+    /** With a date window: papers dated only by a year or a month that runs over its edge, left out apart. */
+    imprecise?: number;
+    /**
+     * With a date window, when the source could not search by its days: `years` (it searched the window's years, and the
+     * days were checked on what it gave) or `none` (it cannot search by date: the window was checked on what it gave).
+     */
+    window_by?: 'years' | 'none';
+    /** Records it listed that were more records or versions of a paper it gave (merged into that paper). */
+    merged?: number;
+    /** With `pool`: which of its papers the pool was, when not its top by relevance (`added to it most recently`). */
+    pool_by?: string;
+    /** Why it was not searched (`it needs search words`). */
+    not_searched?: string;
+    /** How many more of its matches it has than it gave (its total less those it took), where it counts every match. */
+    more_available?: number;
+    /** The order asked for that it could not give (`sorting by citations`, `oldest first`). */
+    sort_not_applied?: string;
     /** Limits given (`author`, `journal`, `year`, ...) that this source did not apply. */
     not_applied?: string[];
     /** Why the source gave nothing, when it failed. */
@@ -55,6 +81,14 @@ export interface MultiSourceSearchResult {
      * sources that have more. Sources without their key are left out.
      */
     summary: string;
+    /** With `--from`/`--to`: the window, and the papers left out in all as first published outside it or undated. */
+    date_window?: {
+        from: string | null;
+        to: string | null;
+        outside: number;
+        undated: number;
+        imprecise?: number;
+    };
     errors: Record<string, string>;
     failed_sources: string[];
     warnings: string[];

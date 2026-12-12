@@ -266,6 +266,8 @@ class LoginFlow:
             self.event(result, result.reason, f"no route for the school at this publisher, found meanwhile ({earlier})")
             return False
         over, self.outside_since = login.waits.deadlines.page_wait_over(page, self.outside_since)
+        if over and isinstance(getattr(result, "_user_reminded_at", None), float) and login.waits.deadlines.reminded_lately(result):
+            over = False  # reminded lately: a whole page wait from the reminder
         if over and self.unknown_since and (wait.paused or time.time() - self.unknown_since < login.waits.deadlines.page_wait_sec):
             # A page the wait does not know has a page wait of its own, from when it came: it is asked of
             # the user within it (WaitDeadlines.unknown_page_asked), and it holds while they act.

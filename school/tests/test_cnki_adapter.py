@@ -442,6 +442,7 @@ class CombinedSearchTests(unittest.TestCase):
         d = cnki.CnkiDownloader({})
         stand_in_methods(d, _passed_verification=lambda page, result: True)
         d.webpage.controls.click_control = MagicMock()
+        self.enterContext(patch.object(d.webpage.kinds, "is_challenge_page", return_value=False))  # no verification here
         page = MagicMock(url=pages.EXPERT_PAGE)
         page.evaluate.return_value = True
         result = DownloadResult(doi="cnki-search", status="failed")

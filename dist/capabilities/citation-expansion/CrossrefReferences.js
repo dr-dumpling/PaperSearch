@@ -2,7 +2,7 @@ import axios from 'axios';
 import { DEFAULT_MAILTO, TIMEOUTS, USER_AGENT } from '../../config/constants.js';
 import { ErrorHandler } from '../../infrastructure/http/ErrorHandler.js';
 import { logWarn } from '../../utils/Logger.js';
-import { plainText } from '../../utils/plainText.js';
+import { plainText } from '../../models/plainText.js';
 import { doiKey } from './OpenAlexGraph.js';
 /**
  * Each reference's number in the paper, read from the keys the publisher deposited with Crossref:

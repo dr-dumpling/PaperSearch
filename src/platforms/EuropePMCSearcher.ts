@@ -1,6 +1,6 @@
 import axios, { AxiosInstance } from 'axios';
 import { Paper, PaperFactory } from '../models/Paper.js';
-import { PaperSource, SearchOptions, DownloadOptions, PlatformCapabilities, withSearchInfo } from './PaperSource.js';
+import { PaperSource, SearchOptions, DownloadOptions, PlatformCapabilities, dayRange, newestWords, withSearchInfo } from './PaperSource.js';
 import { ErrorHandler } from '../infrastructure/http/ErrorHandler.js';
 import { TIMEOUTS, USER_AGENT } from '../config/constants.js';
 import { downloadPdfFromUrl, safeFilename } from '../infrastructure/pdf/PdfDownload.js';
@@ -22,6 +22,8 @@ interface EuropePmcItem {
   /** A preprint's posting day; a paper's earliest online or print date (`2025-05-19`). */
   firstPublicationDate?: string;
   journalInfo?: { printPublicationDate?: string; journal?: { title?: string } };
+  /** Its publication types, PubMed's and PMC's ("Journal Article", "research-article"); one is given bare. */
+  pubTypeList?: { pubType?: string | string[] };
   authorList?: { author?: Array<{ fullName?: string }> | string[] };
   fullTextUrlList?: { fullTextUrl?: EuropePmcUrl[] | EuropePmcUrl };
   journalTitle?: string;
@@ -56,7 +58,7 @@ export class EuropePMCSearcher extends PaperSource {
       fullText: true,
       citations: true,
       requiresApiKey: false,
-      supportedOptions: ['maxResults', 'year', 'author', 'sortBy']
+      supportedOptions: ['maxResults', 'year', 'author', 'journal', 'sortBy']
     };
   }
 
@@ -64,15 +66,25 @@ export class EuropePMCSearcher extends PaperSource {
   async search(query: string, options: SearchOptions = {}, clauses: string[] = []): Promise<Paper[]> {
     try {
       // Europe PMC has no year or author parameter: they go into the query itself.
-      const limits = [...clauses, EuropePMCSearcher.yearClause(options.year), EuropePMCSearcher.authorClause(options.author)].filter(Boolean);
-      const words = options.sortBy === 'date' || options.sortBy === 'citations' ? EuropePMCSearcher.inTitleAbstract(query) : query;
+      // The years and a date window as one range of first-publication days (dayRange), the date shown as published_date:
+      // the years were its citation year (PUB_YEAR), and papers first published the year before came under them. The
+      // newest first are up to today: issues still to come (2027) came first (2026-12-12).
+      const days = dayRange(options);
+      const until = days.to ?? (options.sortBy === 'date' ? new Date().toISOString().slice(0, 10) : undefined);
+      const dates = days.from || until ? EuropePMCSearcher.dateClause({ dateFrom: days.from, dateTo: until }) : undefined;
+      const limits = [...clauses, dates, EuropePMCSearcher.authorClause(options.author), EuropePMCSearcher.journalClause(options.journal)]
+        .filter(Boolean);
+      // The newest or the most cited in the title or abstract, unless a journal or an author narrows them (newestWords);
+      // without words, the journal or the author alone (2026-12-12).
+      const words = (options.sortBy === 'date' || options.sortBy === 'citations'
+        ? newestWords(query, options, EuropePMCSearcher.inTitleAbstract) : query).trim();
       const params = {
-        query: limits.length ? `(${words}) AND ${limits.join(' AND ')}` : words,
+        query: !words ? limits.join(' AND ') : limits.length ? `(${words}) AND ${limits.join(' AND ')}` : words,
         pageSize: Math.min(options.maxResults || 10, 100),
         format: 'json',
         resultType: 'core',
         // Its own relevance (which puts recent papers first) unless the newest or the most cited are asked for.
-        ...(options.sortBy === 'date' ? { sort: 'P_PDATE_D desc' } : {}),
+        ...(options.sortBy === 'date' ? { sort: 'FIRST_PDATE_D desc' } : {}),
         ...(options.sortBy === 'citations' ? { sort: 'CITED desc' } : {})
       };
       // Europe PMC's search is slow at times (tens of seconds) and answers 503 now and then;
@@ -92,12 +104,16 @@ export class EuropePMCSearcher extends PaperSource {
     }
   }
 
-  /** `2020` → `PUB_YEAR:2020`; `2018-2022` → `PUB_YEAR:[2018 TO 2022]`; `2018-` → from 2018 on. */
-  static yearClause(year?: string): string | undefined {
-    const match = (year || '').trim().match(/^(\d{4})(?:\s*-\s*(\d{4})?)?$/);
-    if (!match) return undefined;
-    if (!(year || '').includes('-')) return `PUB_YEAR:${match[1]}`;
-    return `PUB_YEAR:[${match[1]} TO ${match[2] || '3000'}]`;
+  /** The date window as Europe PMC's first publication date: `FIRST_PDATE:[2026-11-12 TO 2026-12-12]`, either end open. */
+  static dateClause(options: SearchOptions): string | undefined {
+    if (!options.dateFrom && !options.dateTo) return undefined;
+    return `FIRST_PDATE:[${options.dateFrom || '1000-01-01'} TO ${options.dateTo || '3000-12-31'}]`;
+  }
+
+  /** `Arthritis Rheumatol` → `JOURNAL:"Arthritis Rheumatol"`: the journal's title or its abbreviation. */
+  static journalClause(journal?: string): string | undefined {
+    const name = (journal || '').replace(/["()]/g, ' ').replace(/\s+/g, ' ').trim();
+    return name ? `JOURNAL:"${name}"` : undefined;
   }
 
   /**
@@ -174,6 +190,7 @@ export class EuropePMCSearcher extends PaperSource {
       keywords: Array.isArray(keywords) ? keywords : keywords ? [keywords] : [],
       citationCount: Number(item.citedByCount || 0),
       year: item.pubYear ? Number(item.pubYear) || undefined : undefined,
+      publicationTypes: ([] as string[]).concat(item.pubTypeList?.pubType ?? []),
       extra: {
         issn: item.journalISSN || '',
         isOpenAccess: item.isOpenAccess === 'Y',

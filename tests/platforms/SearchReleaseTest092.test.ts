@@ -51,27 +51,28 @@ describe('limits: applied where the source takes them, said where it does not', 
     await new EuropePMCSearcher().search('knee osteoarthritis', { author: 'Hunter', year: '2021' });
     await new BioRxivSearcher('medrxiv').search('long covid', { author: 'Hunter' });
 
-    expect((get.mock.calls[0][1] as any).params.query).toBe('(knee osteoarthritis) AND PUB_YEAR:2021 AND AUTH:"Hunter"');
+    expect((get.mock.calls[0][1] as any).params.query).toBe('(knee osteoarthritis) AND FIRST_PDATE:[2021-01-01 TO 2021-12-31] AND AUTH:"Hunter"');
     expect((get.mock.calls[1][1] as any).params.query).toBe('(long covid) AND SRC:PPR AND PUBLISHER:"medRxiv" AND AUTH:"Hunter"');
   });
 
   it('a source that cannot apply a limit says so on its line, and in its details', async () => {
+    // OpenAlex, PubMed Central and Crossref take a journal and an author since 2026-12-12: DOAJ, HAL and Semantic Scholar do not.
     const localSearchers = {
-      openalex: { search: async () => withSearchInfo([paper('a')], { hits: 61 }) },
-      pmc: { search: async () => withSearchInfo([paper('b')], { hits: 42 }) },
-      crossref: { search: async () => [paper('c')] }
+      doaj: { search: async () => withSearchInfo([paper('a')], { hits: 61 }) },
+      hal: { search: async () => withSearchInfo([paper('b')], { hits: 42 }) },
+      semantic: { search: async () => [paper('c')] }
     } as any;
 
-    const result = await searchMultipleSources(localSearchers, 'q', 'openalex,pmc,crossref',
+    const result = await searchMultipleSources(localSearchers, 'q', 'doaj,hal,semantic',
       { maxResults: 1, author: 'Hunter', journal: 'JAMA', year: '2021' }, 1000, {});
 
     expect(result.summary.split('\n').slice(1, 4)).toEqual([
-      'OpenAlex: 61 matches; took the top 1 by relevance; journal limit not applied',
-      'PubMed Central: 42 matches; took the top 1 by relevance; author and journal limits not applied',
-      'Crossref: took the top 1 by relevance; journal limit not applied'
+      'DOAJ: 61 matches; took the top 1 by relevance; journal limit not applied; 60 more match; raise --max-results (up to 100) or narrow --from/--to',
+      'HAL: 42 matches; took the top 1 by relevance; journal limit not applied; 41 more match; raise --max-results (up to 100) or narrow --from/--to',
+      'Semantic Scholar: took the top 1 by relevance; author and journal limits not applied'
     ]);
-    expect(result.source_details.pmc.not_applied).toEqual(['author', 'journal']);
-    expect(result.source_details.openalex.not_applied).toEqual(['journal']);
+    expect(result.source_details.semantic.not_applied).toEqual(['author', 'journal']);
+    expect(result.source_details.doaj.not_applied).toEqual(['journal']);
   });
 
   it('DBLP takes one year, not a range: the range is said not applied', async () => {
@@ -282,13 +283,15 @@ describe('Europe PMC: the newest or most cited matched in the title or abstract'
     await new BioRxivSearcher('biorxiv').search('base editing', { sortBy: 'date', maxResults: 5 });
 
     const sent = get.mock.calls.map(call => [(call[1] as any).params.query, (call[1] as any).params.sort]);
+    // The newest by their first publication (the date shown), up to today (2026-12-12).
+    const upToToday = `FIRST_PDATE:[1000-01-01 TO ${new Date().toISOString().slice(0, 10)}]`;
     expect(sent).toEqual([
       ['TITLE_ABS:(sarcopenia resistance training)', 'CITED desc'],
-      ['(TITLE_ABS:(sarcopenia resistance training)) AND PUB_YEAR:2024', 'P_PDATE_D desc'],
+      ['(TITLE_ABS:(sarcopenia resistance training)) AND FIRST_PDATE:[2024-01-01 TO 2024-12-31]', 'FIRST_PDATE_D desc'],
       ['sarcopenia resistance training', undefined],
       // A query with its own operators or quotes is left as it is.
-      ['"resistance training" AND sarcopenia', 'P_PDATE_D desc'],
-      ['(TITLE_ABS:(base editing)) AND SRC:PPR AND PUBLISHER:"bioRxiv"', 'P_PDATE_D desc']
+      [`("resistance training" AND sarcopenia) AND ${upToToday}`, 'FIRST_PDATE_D desc'],
+      [`(TITLE_ABS:(base editing)) AND SRC:PPR AND PUBLISHER:"bioRxiv" AND ${upToToday}`, 'FIRST_PDATE_D desc']
     ]);
   });
 });
